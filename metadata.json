@@ -1,0 +1,6 @@
+{
+  "name": "INFINOX Trading Academy",
+  "description": "أكاديمية INFINOX التعليمية — منصة تعليمية متكاملة للتداول والأسواق المالية باللغتين العربية (RTL) والإنجليزية (LTR)، مبنية على Next.js وNestJS وPostgreSQL وFlutter مع تكامل FXBackOffice وحماية متقدمة للفيديو.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

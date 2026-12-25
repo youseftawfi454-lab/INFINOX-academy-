@@ -1,0 +1,36 @@
+# Dependencies & Build Artifacts
+node_modules/
+.next/
+dist/
+build/
+coverage/
+*.tsbuildinfo
+
+# Mobile / Flutter Artifacts & Keystores
+apps/mobile/.dart_tool/
+apps/mobile/.flutter-plugins
+apps/mobile/.flutter-plugins-dependencies
+apps/mobile/build/
+*.jks
+*.keystore
+*.p12
+*.mobileprovision
+*.ipa
+*.apk
+*.aab
+
+# Environment Secrets & Local Data
+.env
+.env.*
+!.env.example
+!apps/api/.env.example
+!apps/web/.env.example
+backups/
+*.sql.gz
+*.sql.gz.enc
+*.sha256
+
+# Logs & OS Files
+*.log
+.DS_Store
+Thumbs.db

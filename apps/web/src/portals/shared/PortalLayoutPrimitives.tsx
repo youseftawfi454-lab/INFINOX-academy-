@@ -1,0 +1,499 @@
+'use client';
+
+import { useState } from 'react';
+import Link from 'next/link';
+import {
+  AlertTriangle,
+  Inbox,
+  Loader2,
+  Search,
+  ShieldAlert,
+  X,
+} from 'lucide-react';
+import { useLocale } from '@/lib/i18n/locale-context';
+
+export function KpiCard({
+  label,
+  value,
+  hint,
+  icon: Icon,
+  accent = 'copper',
+  ltrValue = false,
+}: {
+  label: string;
+  value: string | number;
+  hint?: string;
+  icon: React.ComponentType<{ className?: string }>;
+  accent?: 'copper' | 'gold' | 'emerald' | 'neutral';
+  ltrValue?: boolean;
+}) {
+  const accentRing =
+    accent === 'gold'
+      ? 'border-gold-cta/50 bg-gold-cta/15 text-gold-cta'
+      : accent === 'emerald'
+        ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-500 dark:text-emerald-400'
+        : accent === 'neutral'
+          ? 'border-portal-border bg-portal-elevated text-portal-secondary'
+          : 'border-copper-core/50 bg-portal-accentSurface text-portal-accentInk';
+
+  return (
+    <div className="rounded-card border border-portal-border bg-portal-card p-5 transition-colors hover:border-copper-core/60">
+      <div className="flex items-start justify-between gap-3">
+        <div className="space-y-1.5">
+          <p className="text-xs font-medium text-portal-secondary">{label}</p>
+          <p
+            dir={ltrValue ? 'ltr' : undefined}
+            className="text-2xl font-bold tracking-tight text-portal-ink tabular-nums sm:text-3xl"
+          >
+            {value}
+          </p>
+        </div>
+        <span className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border ${accentRing}`}>
+          <Icon className="h-5 w-5" aria-hidden="true" />
+        </span>
+      </div>
+      {hint ? <p className="mt-3 text-[11px] text-portal-muted">{hint}</p> : null}
+    </div>
+  );
+}
+
+export function StatusBadge({
+  status,
+  label,
+}: {
+  status: string;
+  label?: string;
+}) {
+  const normalized = status.toUpperCase();
+  let tone = 'border-portal-border bg-portal-elevated text-portal-secondary';
+
+  if (
+    [
+      'ACTIVE',
+      'APPROVED',
+      'PUBLISHED',
+      'ENCRYPTED',
+      'VALID',
+      'CONFIRMED',
+      'PROCESSED',
+      'PASSED',
+      'RESOLVED',
+      'CLOSED',
+      'HEALTHY',
+      'VERIFIED',
+      'ACCEPTED',
+    ].includes(normalized)
+  ) {
+    tone = 'border-emerald-500/40 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300';
+  } else if (
+    [
+      'PENDING',
+      'IN_PROGRESS',
+      'WAITLISTED',
+      'PROCESSING',
+      'REVIEW',
+      'RESUBMISSION_REQUIRED',
+      'HALF_OPEN',
+      'DRAFT',
+    ].includes(normalized)
+  ) {
+    tone = 'border-gold-cta/60 bg-gold-cta/15 text-amber-800 dark:text-gold-cta';
+  } else if (
+    [
+      'SUSPENDED',
+      'LOCKED',
+      'REJECTED',
+      'FAILED',
+      'DLQ',
+      'REVOKED',
+      'OPEN',
+      'CRITICAL',
+      'HIGH',
+      'ARCHIVED',
+    ].includes(normalized)
+  ) {
+    tone = 'border-copper-glow/60 bg-portal-accentSurface text-portal-accentInk';
+  }
+
+  return (
+    <span
+      className={`inline-flex items-center rounded border px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap ${tone}`}
+    >
+      {label ?? status}
+    </span>
+  );
+}
+
+export function FilterBar({
+  searchValue,
+  onSearchChange,
+  searchPlaceholder,
+  children,
+}: {
+  searchValue: string;
+  onSearchChange: (next: string) => void;
+  searchPlaceholder: string;
+  children?: React.ReactNode;
+}) {
+  return (
+    <div className="flex flex-col gap-3 rounded-card border border-portal-border bg-portal-card p-4 md:flex-row md:items-center">
+      <div className="relative flex-1">
+        <Search
+          className="pointer-events-none absolute inset-y-0 start-3 my-auto h-4 w-4 text-portal-muted"
+          aria-hidden="true"
+        />
+        <input
+          type="search"
+          value={searchValue}
+          onChange={(e) => onSearchChange(e.target.value)}
+          placeholder={searchPlaceholder}
+          className="h-10 w-full rounded-cta border border-portal-border bg-portal-input ps-9 pe-3 text-xs text-portal-ink placeholder:text-portal-muted focus:border-gold-cta focus:outline-none"
+        />
+      </div>
+      {children ? <div className="flex flex-wrap items-center gap-2">{children}</div> : null}
+    </div>
+  );
+}
+
+export interface DataColumn<T> {
+  key: string;
+  header: string;
+  render: (row: T) => React.ReactNode;
+  hideOnMobileLabel?: boolean;
+}
+
+export function ResponsiveDataTable<T extends { id?: string }>({
+  rows,
+  columns,
+  emptyTitle,
+  emptyDescription,
+  keyExtractor,
+}: {
+  rows: T[];
+  columns: DataColumn<T>[];
+  emptyTitle: string;
+  emptyDescription: string;
+  keyExtractor?: (row: T, idx: number) => string;
+}) {
+  if (rows.length === 0) {
+    return (
+      <div className="rounded-card border border-portal-border bg-portal-card px-6 py-12 text-center">
+        <Inbox className="mx-auto mb-2.5 h-6 w-6 text-portal-muted" aria-hidden="true" />
+        <p className="text-sm font-semibold text-portal-ink">{emptyTitle}</p>
+        <p className="mt-1 text-xs text-portal-secondary">{emptyDescription}</p>
+      </div>
+    );
+  }
+
+  const getKey = (row: T, idx: number) => keyExtractor?.(row, idx) ?? row.id ?? String(idx);
+
+  return (
+    <>
+      <div className="hidden overflow-x-auto rounded-card border border-portal-border bg-portal-card md:block">
+        <table className="w-full text-start text-xs">
+          <thead className="border-b border-portal-border bg-portal-elevated text-portal-secondary">
+            <tr>
+              {columns.map((col) => (
+                <th key={col.key} className="whitespace-nowrap px-4 py-3 text-start font-semibold">
+                  {col.header}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-portal-border">
+            {rows.map((row, idx) => (
+              <tr key={getKey(row, idx)} className="transition-colors hover:bg-portal-hover">
+                {columns.map((col) => (
+                  <td key={col.key} className="px-4 py-3.5 align-middle text-portal-ink">
+                    {col.render(row)}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      <div className="grid gap-3 md:hidden">
+        {rows.map((row, idx) => (
+          <div
+            key={getKey(row, idx)}
+            className="rounded-card border border-portal-border bg-portal-card p-4 space-y-2.5"
+          >
+            {columns.map((col) => (
+              <div key={col.key} className="flex items-start justify-between gap-3 text-xs">
+                {!col.hideOnMobileLabel ? (
+                  <span className="shrink-0 font-medium text-portal-muted">{col.header}</span>
+                ) : null}
+                <div className={col.hideOnMobileLabel ? 'w-full' : 'text-end text-portal-ink'}>
+                  {col.render(row)}
+                </div>
+              </div>
+            ))}
+          </div>
+        ))}
+      </div>
+    </>
+  );
+}
+
+export function ConfirmActionModal({
+  open,
+  title,
+  description,
+  confirmLabel,
+  requireReason = false,
+  reasonLabel,
+  busy = false,
+  danger = true,
+  onCancel,
+  onConfirm,
+}: {
+  open: boolean;
+  title: string;
+  description: string;
+  confirmLabel: string;
+  requireReason?: boolean;
+  reasonLabel?: string;
+  busy?: boolean;
+  danger?: boolean;
+  onCancel: () => void;
+  onConfirm: (reason: string) => void;
+}) {
+  const { messages } = useLocale();
+  const [reason, setReason] = useState('');
+
+  if (!open) return null;
+
+  const canConfirm = !requireReason || reason.trim().length >= 5;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+      role="dialog"
+      aria-modal="true"
+    >
+      <div className="w-full max-w-md rounded-card border border-portal-border bg-portal-card p-6 shadow-2xl space-y-4">
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <AlertTriangle
+              className={`h-5 w-5 shrink-0 ${danger ? 'text-copper-glow' : 'text-gold-cta'}`}
+            />
+            <h3 className="text-base font-bold text-portal-ink">{title}</h3>
+          </div>
+          <button
+            type="button"
+            onClick={onCancel}
+            aria-label={messages.common.close}
+            className="text-portal-muted hover:text-portal-ink"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        <p className="text-xs leading-relaxed text-portal-secondary">{description}</p>
+
+        {requireReason ? (
+          <div className="space-y-1.5">
+            <label className="block text-xs font-medium text-portal-secondary">
+              {reasonLabel ?? messages.dashboard.auditReasonLabel}
+            </label>
+            <textarea
+              rows={3}
+              maxLength={500}
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              placeholder={messages.dashboard.auditReasonPlaceholder}
+              className="w-full resize-none rounded-lg border border-portal-border bg-portal-input px-3 py-2 text-xs text-portal-ink focus:border-gold-cta focus:outline-none"
+            />
+          </div>
+        ) : null}
+
+        <div className="flex items-center justify-end gap-2 pt-2">
+          <button
+            type="button"
+            disabled={busy}
+            onClick={onCancel}
+            className="inline-flex h-10 items-center rounded-cta border border-portal-border px-4 text-xs font-semibold text-portal-ink hover:border-copper-core"
+          >
+            {messages.common.cancel}
+          </button>
+          <button
+            type="button"
+            disabled={busy || !canConfirm}
+            onClick={() => {
+              onConfirm(reason.trim());
+              setReason('');
+            }}
+            className={`inline-flex h-10 items-center gap-1.5 rounded-cta px-5 text-xs font-bold disabled:opacity-50 ${
+              danger
+                ? 'bg-copper-core text-white hover:bg-copper-glow'
+                : 'bg-gold-cta text-ink-onGold hover:bg-gold-hover'
+            }`}
+          >
+            {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
+            <span>{confirmLabel}</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function MfaRecommendationBanner({ setupHref }: { setupHref: string }) {
+  const { messages } = useLocale();
+  const [dismissed, setDismissed] = useState(false);
+
+  if (dismissed) return null;
+
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3 rounded-card border border-copper-core/60 bg-portal-accentSurface px-4 py-3 text-xs">
+      <div className="flex items-center gap-2.5 text-portal-ink">
+        <ShieldAlert className="h-4 w-4 shrink-0 text-gold-cta" />
+        <span>{messages.dashboard.mfaRecommendBanner}</span>
+      </div>
+      <div className="flex items-center gap-2">
+        <Link
+          href={setupHref}
+          className="inline-flex h-8 items-center rounded-cta bg-gold-cta px-3 text-[11px] font-bold text-ink-onGold hover:bg-gold-hover"
+        >
+          {messages.auth.mfaSetupNow}
+        </Link>
+        <button
+          type="button"
+          onClick={() => setDismissed(true)}
+          aria-label={messages.common.close}
+          className="inline-flex h-8 w-8 items-center justify-center rounded border border-portal-border text-portal-muted hover:text-portal-ink"
+        >
+          <X className="h-3.5 w-3.5" />
+        </button>
+      </div>
+    </div>
+  );
+}
+
+export function ChartContainer({
+  title,
+  subtitle,
+  children,
+}: {
+  title: string;
+  subtitle?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <section className="rounded-card border border-portal-border bg-portal-card p-5 space-y-4">
+      <div>
+        <h3 className="text-sm font-bold text-portal-ink">{title}</h3>
+        {subtitle ? <p className="mt-0.5 text-[11px] text-portal-muted">{subtitle}</p> : null}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+export function HorizontalBarChart({
+  data,
+}: {
+  data: Array<{ label: string; value: number; colorClass?: string }>;
+}) {
+  const maxVal = Math.max(1, ...data.map((d) => d.value));
+
+  return (
+    <div className="space-y-3">
+      {data.map((item) => {
+        const pct = Math.round((item.value / maxVal) * 100);
+        return (
+          <div key={item.label} className="space-y-1.5">
+            <div className="flex items-center justify-between text-xs">
+              <span className="truncate text-portal-secondary">{item.label}</span>
+              <span dir="ltr" className="font-mono font-bold text-portal-ink tabular-nums">
+                {item.value}
+              </span>
+            </div>
+            <div className="h-2 w-full overflow-hidden rounded-full bg-portal-elevated">
+              <div
+                className={`h-full rounded-full transition-all duration-500 ${
+                  item.colorClass ?? 'bg-gradient-to-r from-copper-core via-copper-glow to-gold-cta'
+                }`}
+                style={{ width: `${Math.max(item.value > 0 ? 4 : 0, pct)}%` }}
+              />
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+export function DonutRingChart({
+  percent,
+  label,
+  sublabel,
+}: {
+  percent: number;
+  label: string;
+  sublabel?: string;
+}) {
+  const clamped = Math.max(0, Math.min(100, percent));
+  const radius = 44;
+  const circumference = 2 * Math.PI * radius;
+  const dashOffset = circumference * (1 - clamped / 100);
+
+  return (
+    <div className="flex items-center gap-5">
+      <div className="relative h-28 w-28 shrink-0">
+        <svg viewBox="0 0 110 110" className="h-full w-full -rotate-90" aria-hidden="true">
+          <circle
+            cx="55"
+            cy="55"
+            r={radius}
+            className="stroke-portal-elevated"
+            strokeWidth="10"
+            fill="none"
+          />
+          <circle
+            cx="55"
+            cy="55"
+            r={radius}
+            stroke="url(#infinoxPortalRingGrad)"
+            strokeWidth="10"
+            strokeLinecap="round"
+            fill="none"
+            strokeDasharray={circumference}
+            strokeDashoffset={dashOffset}
+          />
+          <defs>
+            <linearGradient id="infinoxPortalRingGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" stopColor="#C44800" />
+              <stop offset="55%" stopColor="#FF6A00" />
+              <stop offset="100%" stopColor="#F5C400" />
+            </linearGradient>
+          </defs>
+        </svg>
+        <div className="absolute inset-0 flex items-center justify-center">
+          <span dir="ltr" className="font-mono text-lg font-bold text-portal-ink">
+            {clamped}%
+          </span>
+        </div>
+      </div>
+      <div className="space-y-1">
+        <p className="text-sm font-bold text-portal-ink">{label}</p>
+        {sublabel ? <p className="text-xs text-portal-secondary">{sublabel}</p> : null}
+      </div>
+    </div>
+  );
+}
+
+export function PortalCardSkeleton({ rows = 3 }: { rows?: number }) {
+  return (
+    <div className="space-y-3" aria-busy="true">
+      {Array.from({ length: rows }).map((_, idx) => (
+        <div
+          key={idx}
+          className="h-24 animate-pulse rounded-card border border-portal-border bg-portal-card"
+        />
+      ))}
+    </div>
+  );
+}

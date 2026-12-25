@@ -1,0 +1,31 @@
+import { defineConfig } from "eslint/config";
+import next from "eslint-config-next";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+export default defineConfig([
+  {
+    ignores: [
+      "apps/api/**",
+      "apps/mobile/**",
+      "packages/**",
+      "infra/**",
+      ".next/**",
+      "node_modules/**",
+    ],
+  },
+  {
+    extends: [...next],
+    linterOptions: {
+      reportUnusedDisableDirectives: "off",
+    },
+    rules: {
+      "react-hooks/refs": "off",
+      "react-hooks/set-state-in-effect": "off",
+      "react-hooks/exhaustive-deps": "off",
+    },
+  },
+]);

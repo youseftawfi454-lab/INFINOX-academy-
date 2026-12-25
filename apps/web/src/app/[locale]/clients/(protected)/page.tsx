@@ -1,0 +1,481 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import Link from 'next/link';
+import { useParams } from 'next/navigation';
+import {
+  ArrowLeft,
+  ArrowRight,
+  Award,
+  Bell,
+  BookOpen,
+  CalendarClock,
+  GraduationCap,
+  Laptop,
+  Play,
+  Radio,
+  ShieldCheck,
+  Sparkles,
+  Trophy,
+} from 'lucide-react';
+import {
+  DonutRingChart,
+  KpiCard,
+  PortalCardSkeleton,
+  StatusBadge,
+} from '@/portals/shared/PortalLayoutPrimitives';
+import { ProblemAlert, TierBadge } from '@/components/ui/StateBlocks';
+import { clientsApi } from '@/portals/clients/api';
+import { useClientAuth } from '@/portals/clients/auth-context';
+import type {
+  ActiveVideoSessionItem,
+  ClientAnnouncementRecord,
+  ClientCertificateRecord,
+  ClientCourseListItem,
+  ClientKycStatusResponse,
+  ClientLoyaltyOverview,
+  LiveSessionItem,
+} from '@/portals/clients/types';
+import { useLocale, type SupportedLocale } from '@/lib/i18n/locale-context';
+
+function formatCountdown(targetIso: string, nowMs: number, isAr: boolean): string {
+  const diff = new Date(targetIso).getTime() - nowMs;
+  if (diff <= 0) return isAr ? 'مباشر الآن' : 'Live Now';
+  const totalSec = Math.floor(diff / 1000);
+  const days = Math.floor(totalSec / 86400);
+  const hours = Math.floor((totalSec % 86400) / 3600);
+  const mins = Math.floor((totalSec % 3600) / 60);
+  if (days > 0) {
+    return isAr ? `${days}ي ${hours}س` : `${days}d ${hours}h`;
+  }
+  return `${String(hours).padStart(2, '0')}:${String(mins).padStart(2, '0')}`;
+}
+
+export default function ClientOverviewPage() {
+  const params = useParams<{ locale: string }>();
+  const locale: SupportedLocale = params?.locale === 'en' ? 'en' : 'ar';
+  const isAr = locale === 'ar';
+  const { dir } = useLocale();
+  const { user } = useClientAuth();
+
+  const [courses, setCourses] = useState<ClientCourseListItem[]>([]);
+  const [certs, setCerts] = useState<ClientCertificateRecord[]>([]);
+  const [sessions, setSessions] = useState<LiveSessionItem[]>([]);
+  const [videoSessions, setVideoSessions] = useState<ActiveVideoSessionItem[]>([]);
+  const [announcements, setAnnouncements] = useState<ClientAnnouncementRecord[]>([]);
+  const [kyc, setKyc] = useState<ClientKycStatusResponse | null>(null);
+  const [loyalty, setLoyalty] = useState<ClientLoyaltyOverview | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<unknown>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  const ArrowIcon = dir === 'rtl' ? ArrowLeft : ArrowRight;
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowMs(Date.now()), 30000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    Promise.all([
+      clientsApi.listCourses({ page: 1, limit: 8 }),
+      clientsApi.listMyCertificates().catch(() => [] as ClientCertificateRecord[]),
+      clientsApi.listLiveSessions().catch(() => [] as LiveSessionItem[]),
+      clientsApi.listActiveVideoSessions().catch(() => [] as ActiveVideoSessionItem[]),
+      clientsApi.listAnnouncements().catch(() => [] as ClientAnnouncementRecord[]),
+      clientsApi.getMyKyc().catch(() => null),
+      clientsApi.getMyLoyalty({ page: 1, limit: 5 }).catch(() => null),
+    ])
+      .then(([coursesRes, certsRes, liveRes, vidRes, annRes, kycRes, loyaltyRes]) => {
+        if (!active) return;
+        setCourses(coursesRes.items ?? []);
+        setCerts(Array.isArray(certsRes) ? certsRes : []);
+        setSessions(Array.isArray(liveRes) ? liveRes : []);
+        setVideoSessions(Array.isArray(vidRes) ? vidRes : []);
+        setAnnouncements(Array.isArray(annRes) ? annRes : []);
+        setKyc(kycRes);
+        setLoyalty(loyaltyRes);
+      })
+      .catch((err) => {
+        if (active) setError(err);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const upcomingBooked = sessions
+    .filter(
+      (s) =>
+        s.status !== 'ENDED' &&
+        s.status !== 'CANCELLED' &&
+        (s.myBookingStatus === 'CONFIRMED' || s.myBookingStatus === 'WAITLISTED'),
+    )
+    .sort((a, b) => new Date(a.startAt).getTime() - new Date(b.startAt).getTime())
+    .slice(0, 3);
+
+  const validCerts = certs.filter((c) => !c.revokedAt && c.status !== 'REVOKED');
+  const enrolledCourses = courses.filter((c) => c.isEnrolled || typeof c.progressPercent === 'number');
+  const overallProgress =
+    enrolledCourses.length > 0
+      ? Math.round(
+          enrolledCourses.reduce((acc, c) => acc + (c.progressPercent ?? 0), 0) /
+            enrolledCourses.length,
+        )
+      : validCerts.length > 0 && courses.length > 0
+        ? Math.min(100, Math.round((validCerts.length / courses.length) * 100))
+        : 0;
+
+  const continueCourse =
+    enrolledCourses.find((c) => (c.progressPercent ?? 0) < 100) ?? courses[0] ?? null;
+
+  const base = `/${locale}/clients`;
+
+  return (
+    <div className="space-y-6">
+      {/* Hero Banner */}
+      <section className="relative overflow-hidden rounded-card border border-portal-border bg-portal-card p-6">
+        <div className="pointer-events-none absolute -end-20 -top-20 h-60 w-60 rounded-full bg-copper-core/20 blur-3xl" />
+        <div className="relative flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
+          <div className="space-y-2">
+            <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-portal-accentInk">
+              <Sparkles className="h-3.5 w-3.5 text-gold-cta" />
+              <span>{isAr ? 'مرحباً بعودتك إلى مسارك التعليمي' : 'Welcome back to your learning journey'}</span>
+            </p>
+            <h2 className="text-xl font-bold text-portal-ink sm:text-2xl">
+              {user?.fullName ?? (isAr ? 'لوحة الطالب والعميل' : 'Client Dashboard')}
+            </h2>
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              {user ? <TierBadge tier={user.accountTierCode} /> : null}
+              {user?.academyId ? (
+                <span
+                  dir="ltr"
+                  className="inline-flex items-center rounded border border-portal-border bg-portal-elevated px-2.5 py-1 font-mono text-[11px] font-semibold text-portal-secondary"
+                >
+                  ID: {user.academyId}
+                </span>
+              ) : null}
+              {kyc ? (
+                <StatusBadge
+                  status={kyc.status}
+                  label={
+                    isAr
+                      ? `حالة التوثيق KYC: ${kyc.status}`
+                      : `KYC: ${kyc.status}`
+                  }
+                />
+              ) : null}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3">
+            {continueCourse ? (
+              <Link
+                href={`${base}/courses/${continueCourse.slug}`}
+                className="inline-flex h-11 items-center gap-2 rounded-cta bg-gold-cta px-5 text-xs font-bold text-ink-onGold hover:bg-gold-hover"
+              >
+                <Play className="h-4 w-4" />
+                <span>{isAr ? 'متابعة آخر درس' : 'Continue Last Lesson'}</span>
+              </Link>
+            ) : (
+              <Link
+                href={`${base}/courses`}
+                className="inline-flex h-11 items-center gap-2 rounded-cta bg-gold-cta px-5 text-xs font-bold text-ink-onGold hover:bg-gold-hover"
+              >
+                <span>{isAr ? 'استكشف الكورسات' : 'Explore Courses'}</span>
+                <ArrowIcon className="h-4 w-4" />
+              </Link>
+            )}
+            <Link
+              href={`${base}/live-sessions`}
+              className="inline-flex h-11 items-center gap-2 rounded-cta border border-portal-border bg-portal-elevated px-4 text-xs font-semibold text-portal-ink hover:border-copper-glow"
+            >
+              <Radio className="h-4 w-4 text-copper-amber" />
+              <span>{isAr ? 'الجلسات المباشرة' : 'Live Sessions'}</span>
+            </Link>
+          </div>
+        </div>
+      </section>
+
+      <ProblemAlert error={error} />
+
+      {loading ? (
+        <PortalCardSkeleton rows={4} />
+      ) : (
+        <>
+          {/* KPIs */}
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <KpiCard
+              label={isAr ? 'نسبة التقدم الإجمالية' : 'Overall Progress'}
+              value={`${overallProgress}%`}
+              hint={
+                isAr
+                  ? `${courses.length} كورس متاح في الكتالوج`
+                  : `${courses.length} published courses available`
+              }
+              icon={GraduationCap}
+              accent="gold"
+              ltrValue
+            />
+            <KpiCard
+              label={isAr ? 'الشهادات المعتمدة' : 'Issued Certificates'}
+              value={validCerts.length}
+              hint={isAr ? 'قابلة للتحقق عبر رمز QR' : 'Verifiable via public QR link'}
+              icon={Award}
+              accent="copper"
+              ltrValue
+            />
+            <KpiCard
+              label={isAr ? 'جلساتك المباشرة القادمة' : 'Upcoming Booked Live'}
+              value={upcomingBooked.length}
+              hint={isAr ? 'حجوزات مؤكدة أو بقائمة الانتظار' : 'Confirmed or waitlisted seats'}
+              icon={CalendarClock}
+              accent="emerald"
+              ltrValue
+            />
+            {loyalty?.settings?.isEnabled ? (
+              <KpiCard
+                label={isAr ? 'رصيد نقاط الولاء' : 'Loyalty Balance'}
+                value={loyalty.pointsBalance}
+                hint={
+                  loyalty.settings.contestsEnabled
+                    ? isAr
+                      ? 'المسابقات التعليمية مفعّلة'
+                      : 'Educational contests active'
+                    : isAr
+                      ? 'برنامج النقاط مفعّل'
+                      : 'Loyalty program active'
+                }
+                icon={Trophy}
+                accent="gold"
+                ltrValue
+              />
+            ) : (
+              <KpiCard
+                label={isAr ? 'أجهزة المشاهدة النشطة' : 'Active Video Devices'}
+                value={videoSessions.length}
+                hint={isAr ? 'جلسات البث المشفّر الحالية' : 'Concurrent protected stream sessions'}
+                icon={Laptop}
+                accent="neutral"
+                ltrValue
+              />
+            )}
+          </div>
+
+          <div className="grid gap-6 lg:grid-cols-3">
+            {/* Progress + Continue Learning */}
+            <div className="space-y-6 lg:col-span-2">
+              <section className="rounded-card border border-portal-border bg-portal-card p-5 space-y-5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-sm font-bold text-portal-ink">
+                    {isAr ? 'تقدّمك التعليمي' : 'Your Learning Progress'}
+                  </h3>
+                  <Link
+                    href={`${base}/courses`}
+                    className="text-xs font-semibold text-gold-cta hover:underline"
+                  >
+                    {isAr ? 'تصفح جميع الكورسات' : 'Browse All Courses'}
+                  </Link>
+                </div>
+
+                <DonutRingChart
+                  percent={overallProgress}
+                  label={
+                    isAr
+                      ? 'متوسط إنجاز المسارات التعليمية'
+                      : 'Average learning track completion'
+                  }
+                  sublabel={
+                    isAr
+                      ? `${validCerts.length} شهادة مكتملة من أصل ${courses.length} دورة معروضة`
+                      : `${validCerts.length} certificates earned across ${courses.length} listed courses`
+                  }
+                />
+
+                {continueCourse ? (
+                  <Link
+                    href={`${base}/courses/${continueCourse.slug}`}
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-copper-core/40 bg-portal-elevated p-4 transition-colors hover:border-gold-cta"
+                  >
+                    <div className="space-y-1 min-w-0">
+                      <span dir="ltr" className="font-mono text-[11px] font-bold text-copper-amber">
+                        {isAr ? 'آخر كورس مقترح للمتابعة' : 'CONTINUE COURSE'} • {continueCourse.level.code}
+                      </span>
+                      <p className="truncate text-sm font-bold text-portal-ink">
+                        {isAr ? continueCourse.titleAr : continueCourse.titleEn}
+                      </p>
+                      <p className="text-[11px] text-portal-muted">
+                        {continueCourse.instructor.user.fullName}
+                      </p>
+                    </div>
+                    <span className="inline-flex h-9 items-center gap-1.5 rounded-cta bg-gold-cta px-4 text-xs font-bold text-ink-onGold">
+                      <Play className="h-3.5 w-3.5" />
+                      <span>{isAr ? 'ابدأ / أكمل' : 'Resume'}</span>
+                    </span>
+                  </Link>
+                ) : null}
+              </section>
+
+              {/* Latest Certificates */}
+              <section className="rounded-card border border-portal-border bg-portal-card p-5 space-y-4">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-sm font-bold text-portal-ink flex items-center gap-2">
+                    <Award className="h-4 w-4 text-gold-cta" />
+                    <span>{isAr ? 'أحدث الشهادات المعتمدة' : 'Latest Certificates'}</span>
+                  </h3>
+                  <Link
+                    href={`${base}/certificates`}
+                    className="text-xs font-semibold text-gold-cta hover:underline"
+                  >
+                    {isAr ? 'عرض الكل' : 'View All'}
+                  </Link>
+                </div>
+
+                {validCerts.length === 0 ? (
+                  <p className="py-5 text-center text-xs text-portal-muted">
+                    {isAr
+                      ? 'أكمل دروس الكورس واجتز الاختبار النهائي لإصدار شهادتك المعتمدة تلقائياً.'
+                      : 'Complete course lessons and pass the final exam to earn your verified certificate.'}
+                  </p>
+                ) : (
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    {validCerts.slice(0, 2).map((cert) => (
+                      <div
+                        key={cert.id}
+                        className="rounded-lg border border-portal-border bg-portal-elevated p-3.5 space-y-1.5"
+                      >
+                        <div className="flex items-center justify-between text-[11px]">
+                          <span dir="ltr" className="font-mono font-bold text-gold-cta">
+                            {cert.serialCode}
+                          </span>
+                          <StatusBadge status="VALID" />
+                        </div>
+                        <p className="text-xs font-bold text-portal-ink line-clamp-1">
+                          {isAr
+                            ? cert.course?.titleAr ?? cert.courseTitleAr ?? ''
+                            : cert.course?.titleEn ?? cert.courseTitleEn ?? ''}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+            </div>
+
+            {/* Right Column: Live Sessions, KYC & Announcements */}
+            <div className="space-y-6">
+              {/* Upcoming Booked Live Sessions */}
+              <section className="rounded-card border border-portal-border bg-portal-card p-5 space-y-4">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-sm font-bold text-portal-ink flex items-center gap-2">
+                    <Radio className="h-4 w-4 text-copper-amber" />
+                    <span>{isAr ? 'الجلسات المحجوزة القادمة' : 'Upcoming Live Sessions'}</span>
+                  </h3>
+                  <Link
+                    href={`${base}/live-sessions`}
+                    className="text-xs font-semibold text-gold-cta hover:underline"
+                  >
+                    {isAr ? 'إدارة' : 'Manage'}
+                  </Link>
+                </div>
+
+                {upcomingBooked.length === 0 ? (
+                  <p className="py-4 text-center text-xs text-portal-muted">
+                    {isAr ? 'لا توجد حجوزات قادمة حالياً.' : 'No upcoming booked sessions.'}
+                  </p>
+                ) : (
+                  <div className="space-y-2.5">
+                    {upcomingBooked.map((s) => (
+                      <div
+                        key={s.id}
+                        className="rounded-lg border border-portal-border bg-portal-elevated p-3 space-y-1.5"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <StatusBadge status={s.myBookingStatus ?? 'CONFIRMED'} />
+                          <span dir="ltr" className="font-mono text-[11px] font-bold text-gold-cta">
+                            {formatCountdown(s.startAt, nowMs, isAr)}
+                          </span>
+                        </div>
+                        <p className="text-xs font-semibold text-portal-ink">
+                          {isAr ? s.titleAr : s.titleEn}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+
+              {/* Concise KYC Status */}
+              <section className="rounded-card border border-portal-border bg-portal-card p-5 space-y-3">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-sm font-bold text-portal-ink flex items-center gap-2">
+                    <ShieldCheck className="h-4 w-4 text-gold-cta" />
+                    <span>{isAr ? 'حالة التوثيق (KYC)' : 'KYC Verification'}</span>
+                  </h3>
+                  <StatusBadge status={kyc?.status ?? 'UNSUBMITTED'} />
+                </div>
+                <p className="text-xs leading-relaxed text-portal-secondary">
+                  {kyc?.status === 'VERIFIED'
+                    ? isAr
+                      ? 'حسابك موثّق بنجاح عبر FXBackOffice ويتم تحديث صلاحياتك التعليمية تلقائياً.'
+                      : 'Your identity is verified via FXBackOffice and your course tier syncs automatically.'
+                    : isAr
+                      ? 'يتم التحقق من الهوية حصراً عبر بوابة FXBackOffice الآمنة — لا نطلب أو نخزن مستنداتك هنا.'
+                      : 'Identity verification is handled securely in FXBackOffice — no raw KYC documents are stored here.'}
+                </p>
+              </section>
+
+              {/* Announcements */}
+              <section className="rounded-card border border-portal-border bg-portal-card p-5 space-y-3">
+                <h3 className="text-sm font-bold text-portal-ink flex items-center gap-2">
+                  <Bell className="h-4 w-4 text-copper-amber" />
+                  <span>{isAr ? 'الإعلانات والتنبيهات' : 'Announcements'}</span>
+                </h3>
+                {announcements.length === 0 ? (
+                  <p className="py-3 text-center text-xs text-portal-muted">
+                    {isAr ? 'لا توجد إعلانات جديدة حالياً.' : 'No active announcements.'}
+                  </p>
+                ) : (
+                  <ul className="space-y-2.5">
+                    {announcements.slice(0, 3).map((ann) => (
+                      <li
+                        key={ann.id}
+                        className="rounded-lg border border-portal-border bg-portal-elevated p-3 space-y-1"
+                      >
+                        <p className="text-xs font-bold text-portal-ink">
+                          {isAr ? ann.titleAr : ann.titleEn}
+                        </p>
+                        <p className="text-[11px] leading-relaxed text-portal-secondary line-clamp-2">
+                          {isAr ? ann.bodyAr : ann.bodyEn}
+                        </p>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+
+              {/* Quick Library CTA */}
+              <Link
+                href={`${base}/library`}
+                className="flex items-center justify-between rounded-card border border-portal-border bg-portal-card p-4 transition-colors hover:border-gold-cta"
+              >
+                <div className="flex items-center gap-3">
+                  <BookOpen className="h-5 w-5 text-gold-cta" />
+                  <span className="text-xs font-bold text-portal-ink">
+                    {isAr ? 'استعراض الكتب والمراجع المحمية' : 'Browse Protected PDF Library'}
+                  </span>
+                </div>
+                <ArrowIcon className="h-4 w-4 text-gold-cta" />
+              </Link>
+            </div>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
