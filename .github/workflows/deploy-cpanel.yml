@@ -144,7 +144,6 @@ jobs:
               --exclude='stderr.log' \
               --exclude='uploads/' \
               --exclude='backups/' \
-              --exclude='/node_modules' \
               dist-cpanel/web/ "${CPANEL_USER}@${CPANEL_HOST}:${WEB_DIR}/"
             ssh "${SSH_OPTS_ARR[@]}" "${CPANEL_USER}@${CPANEL_HOST}" \
               "cd '${WEB_DIR}' && mkdir -p tmp && touch tmp/restart.txt"
