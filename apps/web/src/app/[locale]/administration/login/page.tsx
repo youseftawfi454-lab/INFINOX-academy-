@@ -208,13 +208,13 @@ function AdminLoginContent({ locale }: { locale: SupportedLocale }) {
                 </label>
                 <input
                   id="admin-email"
-                  type="email"
+                  type="text"
                   autoComplete="username"
                   required
                   dir="ltr"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="admin@infinox-academy.local"
+                  placeholder="admin or admin@infinox-academy.local"
                   className="h-11 w-full rounded-cta border border-portal-border bg-portal-input px-3.5 text-sm text-portal-ink placeholder:text-portal-muted focus:border-gold-cta focus:outline-none"
                 />
               </div>

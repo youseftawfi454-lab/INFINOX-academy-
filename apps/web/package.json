@@ -3,6 +3,9 @@
   "version": "1.0.0",
   "private": true,
   "description": "INFINOX Trading Academy Web Application (Next.js App Router + TypeScript + Tailwind + Framer Motion + Three.js)",
+  "engines": {
+    "node": ">=20 <23"
+  },
   "scripts": {
     "dev": "next dev -p 3000",
     "build": "next build",
@@ -19,15 +22,13 @@
     "qrcode": "^1.5.4",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
-    "tailwind-merge": "^2.6.0",
-    "three": "^0.170.0"
+    "tailwind-merge": "^2.6.0"
   },
   "devDependencies": {
     "@types/node": "^22.10.2",
     "@types/qrcode": "^1.5.5",
     "@types/react": "^18.3.12",
     "@types/react-dom": "^18.3.1",
-    "@types/three": "^0.170.0",
     "autoprefixer": "^10.4.20",
     "eslint": "^9.17.0",
     "eslint-config-next": "^15.1.6",

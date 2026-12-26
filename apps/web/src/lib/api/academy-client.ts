@@ -24,11 +24,13 @@ const API_BASE_URL = (
   'http://localhost:4000/api/v1'
 ).replace(/\/+$/, '');
 
-const API_COOLDOWN_MS = 15_000;
-let apiUnavailableUntil = 0;
+const API_COOLDOWN_MS = 45_000;
+const apiCircuitState = globalThis as typeof globalThis & {
+  __infinoxApiUnavailableUntil?: number;
+};
 
 export async function safeGetJson<T>(path: string, timeoutMs = 900): Promise<T | null> {
-  if (Date.now() < apiUnavailableUntil) {
+  if (Date.now() < (apiCircuitState.__infinoxApiUnavailableUntil ?? 0)) {
     return null;
   }
 
@@ -41,11 +43,11 @@ export async function safeGetJson<T>(path: string, timeoutMs = 900): Promise<T |
       signal: controller.signal,
       next: { revalidate: 120 },
     });
-    apiUnavailableUntil = 0;
+    apiCircuitState.__infinoxApiUnavailableUntil = 0;
     if (!response.ok) return null;
     return (await response.json()) as T;
   } catch {
-    apiUnavailableUntil = Date.now() + API_COOLDOWN_MS;
+    apiCircuitState.__infinoxApiUnavailableUntil = Date.now() + API_COOLDOWN_MS;
     return null;
   } finally {
     clearTimeout(timeoutId);

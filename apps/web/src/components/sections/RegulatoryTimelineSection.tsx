@@ -98,7 +98,7 @@ export function RegulatoryTimelineSection({
                   key={license.id}
                   initial={{ opacity: 0, y: 20 }}
                   whileInView={{ opacity: 1, y: 0 }}
-                  viewport={{ once: true, margin: '-50px' }}
+                  viewport={{ once: true, amount: 'some' }}
                   transition={{ duration: 0.45, delay: idx * 0.08, ease: [0.22, 1, 0.36, 1] }}
                   className={`flex flex-col md:w-[58%] ${
                     isOdd ? 'md:self-end md:text-end' : 'md:self-start md:text-start'

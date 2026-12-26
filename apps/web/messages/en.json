@@ -21,7 +21,9 @@
     "support": "Academy Support"
   },
   "hero": {
-    "openingTitle": "Trading is not for everyone",
+    "openingLeadLine1": "It's not personal.",
+    "openingLeadLine2": "It's just for those who can handle it.",
+    "openingTitle": "Trading is not suitable for everyone",
     "slides": [
       {
         "kicker": "INFINOX Academy",

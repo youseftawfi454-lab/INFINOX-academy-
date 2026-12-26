@@ -1,0 +1,177 @@
+name: Deploy INFINOX Academy to cPanel
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Deployment target (all, web, or api)
+        required: true
+        default: all
+        type: choice
+        options:
+          - all
+          - web
+          - api
+      run_migrations:
+        description: Run prisma migrate deploy on cPanel API database (one-shot)
+        required: false
+        default: false
+        type: boolean
+  push:
+    branches:
+      - main
+    paths:
+      - apps/web/**
+      - apps/api/**
+      - packages/**
+      - infra/scripts/package-cpanel.sh
+      - .github/workflows/deploy-cpanel.yml
+
+concurrency:
+  group: deploy-cpanel-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  build-package-and-deploy:
+    name: Build, Package & Deploy (cPanel / Passenger)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    env:
+      DEPLOY_TARGET: ${{ github.event_name == 'workflow_dispatch' && inputs.target || 'all' }}
+      RUN_MIGRATIONS: ${{ github.event_name == 'workflow_dispatch' && inputs.run_migrations || false }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install, typecheck, and build apps/web
+        if: env.DEPLOY_TARGET == 'all' || env.DEPLOY_TARGET == 'web'
+        env:
+          NEXT_PUBLIC_SITE_URL: ${{ vars.NEXT_PUBLIC_SITE_URL || 'https://academy.infinox.com' }}
+          NEXT_PUBLIC_API_BASE_URL: ${{ vars.NEXT_PUBLIC_API_BASE_URL || '' }}
+          NEXT_PUBLIC_FXBO_PORTAL_URL: ${{ vars.NEXT_PUBLIC_FXBO_PORTAL_URL || 'https://fxbackoffice.com' }}
+          API_URL: ${{ secrets.API_URL || vars.NEXT_PUBLIC_API_BASE_URL || '' }}
+        run: |
+          npm --prefix apps/web ci --no-audit --no-fund
+          npm --prefix apps/web run typecheck
+          npm --prefix apps/web run build
+
+      - name: Install, generate Prisma, typecheck, and build apps/api
+        if: env.DEPLOY_TARGET == 'all' || env.DEPLOY_TARGET == 'api'
+        run: |
+          npm --prefix apps/api ci --ignore-scripts --no-audit --no-fund
+          npm --prefix apps/api run prisma:generate
+          npm --prefix apps/api run typecheck
+          npm --prefix apps/api run build
+
+      - name: Package cPanel artifacts and ZIP archives
+        run: |
+          chmod +x infra/scripts/package-cpanel.sh apps/api/scripts/cpanel-db-setup.sh
+          bash infra/scripts/package-cpanel.sh --target="${DEPLOY_TARGET}" --zip
+
+      - name: Upload cPanel ZIP artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: infinox-cpanel-${{ github.sha }}
+          path: dist-cpanel/*.zip
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Check SSH deployment configuration
+        id: ssh_check
+        env:
+          CPANEL_HOST: ${{ secrets.CPANEL_HOST }}
+          CPANEL_USER: ${{ secrets.CPANEL_USER }}
+          CPANEL_SSH_PORT: ${{ secrets.CPANEL_SSH_PORT }}
+          CPANEL_SSH_KEY: ${{ secrets.CPANEL_SSH_KEY }}
+          CPANEL_WEB_DIR: ${{ secrets.CPANEL_WEB_DIR }}
+          CPANEL_API_DIR: ${{ secrets.CPANEL_API_DIR }}
+        run: |
+          if [ -n "${CPANEL_HOST}" ] && [ -n "${CPANEL_USER}" ] && [ -n "${CPANEL_SSH_PORT}" ] && [ -n "${CPANEL_SSH_KEY}" ]; then
+            echo "enabled=true" >> "${GITHUB_OUTPUT}"
+          else
+            echo "enabled=false" >> "${GITHUB_OUTPUT}"
+            echo "SSH secrets not fully configured; skipping rsync deploy. ZIP artifacts are available above."
+          fi
+
+      - name: Deploy over SSH + rsync to cPanel
+        if: steps.ssh_check.outputs.enabled == 'true'
+        env:
+          CPANEL_HOST: ${{ secrets.CPANEL_HOST }}
+          CPANEL_USER: ${{ secrets.CPANEL_USER }}
+          CPANEL_SSH_PORT: ${{ secrets.CPANEL_SSH_PORT }}
+          CPANEL_SSH_KEY: ${{ secrets.CPANEL_SSH_KEY }}
+          CPANEL_WEB_DIR: ${{ secrets.CPANEL_WEB_DIR }}
+          CPANEL_API_DIR: ${{ secrets.CPANEL_API_DIR }}
+        run: |
+          set -euo pipefail
+          SSH_KEY_FILE="$(mktemp)"
+          cleanup() {
+            rm -f "${SSH_KEY_FILE}"
+          }
+          trap cleanup EXIT
+
+          umask 077
+          printf '%s\n' "${CPANEL_SSH_KEY}" > "${SSH_KEY_FILE}"
+          chmod 600 "${SSH_KEY_FILE}"
+
+          SSH_OPTS="-i ${SSH_KEY_FILE} -p ${CPANEL_SSH_PORT} -o StrictHostKeyChecking=accept-new -o BatchMode=yes"
+
+          if [ "${DEPLOY_TARGET}" = "all" ] || [ "${DEPLOY_TARGET}" = "web" ]; then
+            if [ -z "${CPANEL_WEB_DIR}" ]; then
+              echo "[ERROR] CPANEL_WEB_DIR secret is required when deploying web." >&2
+              exit 1
+            fi
+            rsync -az --delete \
+              -e "ssh ${SSH_OPTS}" \
+              --exclude='.env' \
+              --exclude='.env.*' \
+              --exclude='.htaccess' \
+              --exclude='tmp/' \
+              --exclude='stderr.log' \
+              --exclude='uploads/' \
+              --exclude='backups/' \
+              --exclude='/node_modules' \
+              dist-cpanel/web/ "${CPANEL_USER}@${CPANEL_HOST}:${CPANEL_WEB_DIR}/"
+            ssh ${SSH_OPTS} "${CPANEL_USER}@${CPANEL_HOST}" \
+              "cd '${CPANEL_WEB_DIR}' && mkdir -p tmp && touch tmp/restart.txt"
+          fi
+
+          if [ "${DEPLOY_TARGET}" = "all" ] || [ "${DEPLOY_TARGET}" = "api" ]; then
+            if [ -z "${CPANEL_API_DIR}" ]; then
+              echo "[ERROR] CPANEL_API_DIR secret is required when deploying api." >&2
+              exit 1
+            fi
+            rsync -az --delete \
+              -e "ssh ${SSH_OPTS}" \
+              --exclude='.env' \
+              --exclude='.env.*' \
+              --exclude='.htaccess' \
+              --exclude='tmp/' \
+              --exclude='stderr.log' \
+              --exclude='uploads/' \
+              --exclude='backups/' \
+              --exclude='/node_modules' \
+              dist-cpanel/api/ "${CPANEL_USER}@${CPANEL_HOST}:${CPANEL_API_DIR}/"
+
+            if [ "${RUN_MIGRATIONS}" = "true" ]; then
+              ssh ${SSH_OPTS} "${CPANEL_USER}@${CPANEL_HOST}" \
+                "cd '${CPANEL_API_DIR}' && bash scripts/cpanel-db-setup.sh"
+            fi
+
+            ssh ${SSH_OPTS} "${CPANEL_USER}@${CPANEL_HOST}" \
+              "cd '${CPANEL_API_DIR}' && mkdir -p tmp && touch tmp/restart.txt"
+          fi
+
+      - name: Cleanup temporary workspace artifacts
+        if: always()
+        run: rm -rf dist-cpanel

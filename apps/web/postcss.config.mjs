@@ -1,20 +1,20 @@
 import { createRequire } from 'node:module';
-import path from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const require = createRequire(import.meta.url);
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const webNodeModules = path.join(__dirname, 'node_modules');
+const webDir = dirname(fileURLToPath(import.meta.url));
+const tailwindcss = require.resolve('tailwindcss');
+const autoprefixer = require.resolve('autoprefixer');
 
 /** @type {import('postcss-load-config').Config} */
 const config = {
   plugins: {
-    [require.resolve('tailwindcss', { paths: [webNodeModules] })]: {
-      config: path.join(__dirname, 'tailwind.config.ts'),
+    [tailwindcss]: {
+      config: join(webDir, 'tailwind.config.ts'),
     },
-    [require.resolve('autoprefixer', { paths: [webNodeModules] })]: {},
+    [autoprefixer]: {},
   },
 };
 
 export default config;
-

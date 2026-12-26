@@ -21,7 +21,9 @@
     "support": "دعم الأكاديمية"
   },
   "hero": {
-    "openingTitle": "التداول ليس للجميع",
+    "openingLeadLine1": "الأمر ليس شخصيًا.",
+    "openingLeadLine2": "إنه فقط لمن يستطيعون التعامل مع ذلك.",
+    "openingTitle": "التداول ليس مناسب للجميع",
     "slides": [
       {
         "kicker": "أكاديمية INFINOX",

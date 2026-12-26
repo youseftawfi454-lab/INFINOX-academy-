@@ -230,7 +230,7 @@ export function ContentAndPlatformsSection({
                 key={platform.index}
                 initial={{ opacity: 0, y: 20 }}
                 whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true, margin: '-40px' }}
+                viewport={{ once: true, amount: 'some' }}
                 transition={{ duration: 0.42, delay: idx * 0.08, ease: [0.22, 1, 0.36, 1] }}
                 className="flex flex-col justify-between rounded-card border border-white/15 bg-black/55 p-8 transition-colors hover:border-gold-cta/60"
               >

@@ -23,5 +23,5 @@
     "forceConsistentCasingInFileNames": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["src/**/*", "test/**/*", "prisma/seed.ts"]
+  "include": ["src/**/*", "prisma/seed.ts"]
 }

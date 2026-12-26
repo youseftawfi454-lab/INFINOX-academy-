@@ -3,6 +3,9 @@
   "version": "1.0.0",
   "private": true,
   "description": "INFINOX Trading Academy Backend API (NestJS + TypeScript + Prisma + PostgreSQL)",
+  "engines": {
+    "node": ">=20 <23"
+  },
   "scripts": {
     "build": "nest build",
     "start": "node dist/main.js",

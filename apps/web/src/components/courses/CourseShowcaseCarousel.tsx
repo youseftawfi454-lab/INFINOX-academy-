@@ -538,7 +538,7 @@ export function CourseShowcaseCarousel({
 
                       <Link
                         href={`/${locale}/courses/${encodeURIComponent(course.slug)}`}
-                        prefetch={true}
+                        prefetch={false}
                         draggable={false}
                         className="inline-flex h-11 items-center justify-center gap-2 rounded-cta bg-gold-cta px-6 text-xs font-bold text-ink-onGold shadow-gold-cta transition-colors hover:bg-gold-hover whitespace-nowrap shrink-0"
                       >
@@ -575,7 +575,7 @@ export function CourseShowcaseCarousel({
 
           <Link
             href={`/${locale}/courses`}
-            prefetch={true}
+            prefetch={false}
             className={`inline-flex h-12 items-center justify-center gap-2 rounded-cta border px-6 text-sm font-bold transition-colors whitespace-nowrap shrink-0 ${
               isDark
                 ? 'border-gold-cta/70 bg-black text-gold-cta hover:bg-gold-cta hover:text-ink-onGold'

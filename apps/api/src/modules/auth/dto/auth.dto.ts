@@ -47,10 +47,13 @@ export class RegisterDto {
 }
 
 export class LoginDto {
-  @ApiProperty({ example: 'trader@example.com' })
+  @ApiProperty({ example: 'trader@example.com or admin' })
   @Transform(({ value }) => (typeof value === 'string' ? value.trim().toLowerCase() : value))
-  @IsEmail()
+  @IsString()
   @MaxLength(254)
+  @Matches(/^([a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+|admin)$/, {
+    message: 'Email must be a valid email address or admin username.',
+  })
   email!: string;
 
   @ApiProperty()

@@ -17,6 +17,7 @@ import {
   WatermarkScope,
 } from '@prisma/client';
 import { randomBytes } from 'node:crypto';
+import * as argon2 from 'argon2';
 
 const prisma = new PrismaClient();
 
@@ -824,6 +825,43 @@ async function main(): Promise<void> {
       isDefault: true,
     },
   });
+
+  // 7.5 Super Admin User (admin / admin)
+  const superAdminRoleId = roleIdByCode.get('SUPER_ADMIN');
+  const freeTierId = tierIdByCode.get(AccountTierCode.ACADEMY_FREE);
+  if (superAdminRoleId && freeTierId) {
+    const adminPasswordPlain = process.env.SEED_ADMIN_PASSWORD ?? 'admin';
+    const adminPasswordHash = await argon2.hash(adminPasswordPlain, {
+      type: argon2.argon2id,
+      memoryCost: 65536,
+      timeCost: 3,
+      parallelism: 1,
+      hashLength: 32,
+    });
+
+    await prisma.user.upsert({
+      where: { email: 'admin@infinox-academy.local' },
+      update: {
+        passwordHash: adminPasswordHash,
+        status: UserStatus.ACTIVE,
+        emailVerifiedAt: now,
+      },
+      create: {
+        academyId: 'INF-ADM-0001',
+        email: 'admin@infinox-academy.local',
+        passwordHash: adminPasswordHash,
+        fullName: 'System Administrator',
+        shortName: 'Admin',
+        preferredLocale: 'ar',
+        preferredTheme: ThemeMode.DARK,
+        status: UserStatus.ACTIVE,
+        roleId: superAdminRoleId,
+        accountTierId: freeTierId,
+        tierSource: TierSource.SYSTEM_DEFAULT,
+        emailVerifiedAt: now,
+      },
+    });
+  }
 
   // 8. Sample Instructor (uses env-supplied hash or locked random non-usable value — ZERO hardcoded credentials)
   const instructorRoleId = roleIdByCode.get('INSTRUCTOR');

@@ -430,8 +430,12 @@ export class AuthService {
     | { mfaRequired: true; mfaChallengeToken: string; recommendMfa: false; portalType: PortalType }
     | { mfaRequired: false; session: IssuedSession }
   > {
+    const lookupEmail = dto.email.trim().toLowerCase() === 'admin'
+      ? 'admin@infinox-academy.local'
+      : dto.email.trim().toLowerCase();
+
     const user = await this.prisma.user.findUnique({
-      where: { email: dto.email },
+      where: { email: lookupEmail },
       include: { role: true },
     });
 

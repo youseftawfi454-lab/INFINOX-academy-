@@ -331,7 +331,7 @@ export function CoursesCatalogClient({
                       ) : (
                         <Link
                           href={`/${locale}/courses/${encodeURIComponent(course.slug)}`}
-                          prefetch={true}
+                          prefetch={false}
                           className="inline-flex h-9 flex-1 items-center justify-center gap-1.5 rounded-cta bg-gold-cta px-3 text-xs font-bold text-ink-onGold transition-colors hover:bg-gold-hover"
                         >
                           <span>{messages.courses.openCourseCta}</span>

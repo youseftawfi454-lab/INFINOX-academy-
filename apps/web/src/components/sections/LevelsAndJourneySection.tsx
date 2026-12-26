@@ -102,7 +102,7 @@ export function LevelsAndJourneySection() {
               key={level.code}
               initial={{ opacity: 0, y: 20 }}
               whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true, margin: '-50px' }}
+              viewport={{ once: true, amount: 'some' }}
               transition={{ duration: 0.42, delay: idx * 0.06, ease: [0.22, 1, 0.36, 1] }}
             >
               <Link
@@ -156,7 +156,7 @@ export function LevelsAndJourneySection() {
                 key={step.code}
                 initial={{ opacity: 0, y: 18 }}
                 whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true, margin: '-40px' }}
+                viewport={{ once: true, amount: 'some' }}
                 transition={{ duration: 0.4, delay: idx * 0.08, ease: [0.22, 1, 0.36, 1] }}
                 className="flex flex-col rounded-card border border-portal-border bg-portal-card p-6"
               >

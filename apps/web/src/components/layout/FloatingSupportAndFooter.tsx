@@ -108,22 +108,22 @@ export function FloatingSupportAndFooter({
               <h3 className="text-sm font-bold text-white">{messages.footer.academyHeading}</h3>
               <ul className="mt-4 space-y-2.5 text-sm text-ink-secondary">
                 <li>
-                  <Link href={`/${locale}/levels`} prefetch={true} className="transition-colors hover:text-gold-cta">
+                  <Link href={`/${locale}/levels`} prefetch={false} className="transition-colors hover:text-gold-cta">
                     {messages.footer.links.levels}
                   </Link>
                 </li>
                 <li>
-                  <Link href={`/${locale}/courses`} prefetch={true} className="transition-colors hover:text-gold-cta">
+                  <Link href={`/${locale}/courses`} prefetch={false} className="transition-colors hover:text-gold-cta">
                     {messages.footer.links.courses}
                   </Link>
                 </li>
                 <li>
-                  <Link href={`/${locale}/live-sessions`} prefetch={true} className="transition-colors hover:text-gold-cta">
+                  <Link href={`/${locale}/live-sessions`} prefetch={false} className="transition-colors hover:text-gold-cta">
                     {messages.footer.links.live}
                   </Link>
                 </li>
                 <li>
-                  <Link href={`/${locale}/library`} prefetch={true} className="transition-colors hover:text-gold-cta">
+                  <Link href={`/${locale}/library`} prefetch={false} className="transition-colors hover:text-gold-cta">
                     {messages.footer.links.platforms}
                   </Link>
                 </li>
@@ -134,17 +134,17 @@ export function FloatingSupportAndFooter({
               <h3 className="text-sm font-bold text-white">{messages.footer.resourcesHeading}</h3>
               <ul className="mt-4 space-y-2.5 text-sm text-ink-secondary">
                 <li>
-                  <Link href={`/${locale}/verify`} prefetch={true} className="transition-colors hover:text-gold-cta">
+                  <Link href={`/${locale}/verify`} prefetch={false} className="transition-colors hover:text-gold-cta">
                     {messages.footer.links.verify}
                   </Link>
                 </li>
                 <li>
-                  <Link href={`/${locale}/#regulation`} prefetch={true} className="transition-colors hover:text-gold-cta">
+                  <Link href={`/${locale}/#regulation`} prefetch={false} className="transition-colors hover:text-gold-cta">
                     {messages.footer.links.regulation}
                   </Link>
                 </li>
                 <li>
-                  <Link href={`/${locale}/clients/login`} prefetch={true} className="transition-colors hover:text-gold-cta">
+                  <Link href={`/${locale}/clients/login`} prefetch={false} className="transition-colors hover:text-gold-cta">
                     {messages.footer.links.login}
                   </Link>
                 </li>
@@ -239,7 +239,7 @@ export function FloatingSupportAndFooter({
                 </a>
                 <Link
                   href={`/${locale}/verify`}
-                  prefetch={true}
+                  prefetch={false}
                   onClick={() => setSupportOpen(false)}
                   className="flex items-center gap-2 rounded-lg border border-line-dark px-3 py-2.5 text-white transition-colors hover:border-gold-cta"
                 >

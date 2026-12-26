@@ -1,48 +1,43 @@
 'use client';
 
+import { useTheme } from '@/lib/theme/theme-context';
+
 /**
- * Lightweight pure SVG/CSS 3D fallback used automatically on low-power devices,
- * when WebGL is unavailable, or when prefers-reduced-motion is enabled.
- * Kept separate from QLogo3D so SSR never imports @react-three/fiber.
+ * Lightweight image-based fallback for SSR hydration and ErrorBoundary safety.
+ * Mirrors the exact dimensions and warm amber glow of QLogo3D to prevent CLS.
  */
 export function QLogoFallback() {
+  const { isDark } = useTheme();
+
   return (
     <div
-      className="relative flex h-64 w-64 items-center justify-center sm:h-80 sm:w-80 lg:h-96 lg:w-96"
-      style={{ perspective: '1000px' }}
-      aria-hidden="true"
+      className="pointer-events-none relative mx-auto flex h-[340px] w-full max-w-[680px] select-none items-center justify-center sm:h-[420px] md:h-[480px] lg:h-[520px]"
+      style={{ perspective: '900px', touchAction: 'pan-y' }}
+      aria-label="INFINOX"
     >
       <div
-        className="absolute inset-4 rounded-full"
-        style={{
-          background:
-            'radial-gradient(circle, rgba(255,154,46,0.52) 0%, rgba(196,72,0,0.28) 42%, rgba(0,0,0,0) 72%)',
-        }}
-      />
-      <svg
-        viewBox="0 0 240 240"
-        className="copper-q-fallback-ring relative h-52 w-52 drop-shadow-[0_24px_48px_rgba(255,106,0,0.45)] sm:h-64 sm:w-64 lg:h-72 lg:w-72"
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 flex items-center justify-center"
       >
-        <defs>
-          <linearGradient id="infinoxCopperGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stopColor="#ffb36b" />
-            <stop offset="38%" stopColor="#ff6a00" />
-            <stop offset="72%" stopColor="#b93c00" />
-            <stop offset="100%" stopColor="#5a1800" />
-          </linearGradient>
-          <linearGradient id="infinoxTailGrad" x1="0%" y1="100%" x2="100%" y2="0%">
-            <stop offset="0%" stopColor="#ff9a2e" />
-            <stop offset="55%" stopColor="#c44800" />
-            <stop offset="100%" stopColor="#4c1400" />
-          </linearGradient>
-        </defs>
-        <path
-          d="M174 176 A76 76 0 1 1 196 122 L162 122 A44 44 0 1 0 150 154 Z"
-          fill="url(#infinoxCopperGrad)"
+        <div
+          className="q-hero-glow-pulse h-[380px] w-[380px] max-w-[98vw] rounded-full sm:h-[480px] sm:w-[480px] md:h-[560px] md:w-[560px] lg:h-[620px] lg:w-[620px]"
+          style={{
+            background: isDark
+              ? 'radial-gradient(circle at 48% 46%, rgba(232, 128, 42, 0.88) 0%, rgba(196, 74, 18, 0.68) 22%, rgba(128, 28, 6, 0.52) 42%, rgba(58, 10, 2, 0.24) 58%, transparent 72%)'
+              : 'radial-gradient(circle at 48% 46%, rgba(224, 118, 38, 0.36) 0%, rgba(186, 68, 18, 0.22) 24%, rgba(118, 24, 6, 0.11) 44%, transparent 72%)',
+          }}
         />
-        <polygon points="122,138 144,118 202,188 178,208" fill="url(#infinoxTailGrad)" />
-        <polygon points="104,166 132,126 146,158 128,148" fill="url(#infinoxCopperGrad)" />
-      </svg>
+      </div>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        src="/images/infinox-q-hero.webp"
+        alt="INFINOX"
+        draggable={false}
+        decoding="async"
+        fetchPriority="high"
+        loading="eager"
+        className="relative aspect-square h-[300px] w-[300px] max-w-[90vw] select-none object-contain sm:h-[380px] sm:w-[380px] md:h-[440px] md:w-[440px] lg:h-[480px] lg:w-[480px]"
+      />
     </div>
   );
 }

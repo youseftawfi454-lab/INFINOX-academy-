@@ -73,7 +73,7 @@ export function StatsStripSection({ stats }: { stats: AcademyStats }) {
               key={item.label}
               initial={{ opacity: 0, y: 18 }}
               whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true, margin: '-40px' }}
+              viewport={{ once: true, amount: 'some' }}
               transition={{ duration: 0.4, delay: idx * 0.06, ease: [0.22, 1, 0.36, 1] }}
               className="flex flex-col items-center justify-center gap-2"
             >
