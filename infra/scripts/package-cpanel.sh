@@ -99,7 +99,11 @@ package_web() {
     cp -a "${public_src}" "${server_dir}/public"
   fi
 
-  cp "${web_dir}/.env.cpanel.example" "${out_dir}/.env.example"
+  if [ -f "${web_dir}/.env.cpanel.example" ]; then
+    cp "${web_dir}/.env.cpanel.example" "${out_dir}/.env.example"
+  else
+    echo "[WARN] Missing ${web_dir}/.env.cpanel.example; skipping."
+  fi
 
   # Defensive exclusion of secrets, source maps, caches, tests, unused three, and deprecated PNG
   find "${out_dir}" -type f \( -name '.env' -o -name '.env.local' -o -name '.env.*.local' -o -name '*.map' -o -name 'infinox-q-hero.png' \) -delete
@@ -145,7 +149,11 @@ package_api() {
   cp "${api_dir}/package-lock.json" "${app_out}/package-lock.json"
   cp "${api_dir}/scripts/cpanel-db-setup.sh" "${out_dir}/scripts/cpanel-db-setup.sh"
   chmod +x "${out_dir}/scripts/cpanel-db-setup.sh"
-  cp "${api_dir}/.env.cpanel.example" "${out_dir}/.env.example"
+  if [ -f "${api_dir}/.env.cpanel.example" ]; then
+    cp "${api_dir}/.env.cpanel.example" "${out_dir}/.env.example"
+  else
+    echo "[WARN] Missing ${api_dir}/.env.cpanel.example; skipping."
+  fi
 
   # Copy node_modules, prune devDependencies safely inside staging only,
   # then explicitly restore Prisma CLI, engines, and generated .prisma/client
