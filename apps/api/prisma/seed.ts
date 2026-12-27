@@ -826,12 +826,13 @@ async function main(): Promise<void> {
     },
   });
 
-  // 7.5 Super Admin User (admin / admin)
+  // 7.5 Super Admin User (strictly environment-driven — ZERO hardcoded credentials)
   const superAdminRoleId = roleIdByCode.get('SUPER_ADMIN');
   const freeTierId = tierIdByCode.get(AccountTierCode.ACADEMY_FREE);
-  if (superAdminRoleId && freeTierId) {
-    const adminPasswordPlain = process.env.SEED_ADMIN_PASSWORD ?? 'admin';
-    const adminPasswordHash = await argon2.hash(adminPasswordPlain, {
+  const seedAdminEmail = process.env.SEED_ADMIN_EMAIL?.trim().toLowerCase();
+  const seedAdminPassword = process.env.SEED_ADMIN_PASSWORD;
+  if (superAdminRoleId && freeTierId && seedAdminEmail && seedAdminPassword) {
+    const adminPasswordHash = await argon2.hash(seedAdminPassword, {
       type: argon2.argon2id,
       memoryCost: 65536,
       timeCost: 3,
@@ -840,15 +841,18 @@ async function main(): Promise<void> {
     });
 
     await prisma.user.upsert({
-      where: { email: 'admin@infinox-academy.local' },
+      where: { email: seedAdminEmail },
       update: {
         passwordHash: adminPasswordHash,
+        roleId: superAdminRoleId,
         status: UserStatus.ACTIVE,
         emailVerifiedAt: now,
+        failedLoginAttempts: 0,
+        lockedUntil: null,
       },
       create: {
         academyId: 'INF-ADM-0001',
-        email: 'admin@infinox-academy.local',
+        email: seedAdminEmail,
         passwordHash: adminPasswordHash,
         fullName: 'System Administrator',
         shortName: 'Admin',

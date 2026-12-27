@@ -22,7 +22,6 @@ import { PermissionsGuard } from './modules/auth/guards/permissions.guard';
 import { PortalGuard } from './modules/auth/guards/portal.guard';
 import { ResourceOwnershipGuard } from './modules/auth/guards/resource-ownership.guard';
 import { RolesGuard } from './modules/auth/guards/roles.guard';
-import { BackupsModule } from './modules/backups/backups.module';
 import { StorageModule } from './modules/books/adapters/storage.adapter';
 import { BooksModule } from './modules/books/books.module';
 import { CertificatesModule } from './modules/certificates/certificates.module';
@@ -73,7 +72,6 @@ import { VideoProtectionModule } from './modules/video-protection/video-protecti
     FxboIntegrationModule,
     KycModule,
     ReviewsModule,
-    BackupsModule,
     SupportModule,
     EngagementModule,
     TradingToolsModule,

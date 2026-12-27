@@ -3,7 +3,6 @@ import { BackupStatus } from '@prisma/client';
 import { AppModule } from './app.module';
 import { PinoLoggerService } from './common/logger/pino-logger.service';
 import { PrismaService } from './common/prisma/prisma.service';
-import { BackupQueueService } from './modules/backups/backup-queue.service';
 import { FxboWebhookQueueService } from './modules/fxbo-integration/webhooks/fxbo-webhook-queue.service';
 
 async function bootstrapWorker(): Promise<void> {
@@ -13,7 +12,6 @@ async function bootstrapWorker(): Promise<void> {
 
   const prisma = app.get(PrismaService);
   const webhookQueue = app.get(FxboWebhookQueueService);
-  const backupQueue = app.get(BackupQueueService);
 
   let isRunningCycle = false;
 
@@ -21,11 +19,9 @@ async function bootstrapWorker(): Promise<void> {
     if (isRunningCycle) return;
     isRunningCycle = true;
     try {
-      const [recoveredCount, recoveredBackups, scheduledBackups] = await Promise.all([
-        webhookQueue.recoverPendingOrRetryingEvents(25),
-        backupQueue.recoverQueuedJobs(10),
-        backupQueue.triggerDueScheduledPolicies(),
-      ]);
+      const recoveredCount = await webhookQueue.recoverPendingOrRetryingEvents(25);
+      const recoveredBackups = 0;
+      const scheduledBackups = 0;
       const now = new Date();
       const staleRetentionCutoff = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
       const staleBackupCutoff = new Date(now.getTime() - 2 * 60 * 60 * 1000);
