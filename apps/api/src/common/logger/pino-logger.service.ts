@@ -1,4 +1,4 @@
-import { Injectable, LoggerService } from '@nestjs/common';
+import { Injectable, LoggerService, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import pino, { Logger } from 'pino';
 import type { AppEnv } from '../../config/env.schema';
@@ -67,7 +67,7 @@ const REDACTED_FIELDS = [
 export class PinoLoggerService implements LoggerService {
   private readonly logger: Logger;
 
-  constructor(config?: ConfigService<AppEnv, true>) {
+  constructor(@Optional() config?: ConfigService<AppEnv, true>) {
     const level = config?.get('LOG_LEVEL', { infer: true }) ?? process.env.LOG_LEVEL ?? 'info';
     this.logger = pino({
       level,

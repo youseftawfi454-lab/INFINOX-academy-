@@ -1,42 +1,159 @@
-import { Injectable, OnModuleDestroy } from '@nestjs/common';
+import { Injectable, OnModuleDestroy, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import Redis from 'ioredis';
 import type { AppEnv } from '../../config/env.schema';
+import { PinoLoggerService } from '../logger/pino-logger.service';
+
+interface MemoryWindowEntry {
+  count: number;
+  expiresAt: number;
+}
+
+const MAX_MEMORY_RATE_LIMIT_KEYS = 10_000;
+const REDIS_WARN_THROTTLE_MS = 60_000;
 
 @Injectable()
 export class RedisService implements OnModuleDestroy {
   private readonly client: Redis;
+  private isReady = false;
+  private lastWarnAt = 0;
+  private readonly memoryCounters = new Map<string, MemoryWindowEntry>();
 
-  constructor(private readonly config: ConfigService<AppEnv, true>) {
+  constructor(
+    private readonly config: ConfigService<AppEnv, true>,
+    @Optional() private readonly logger?: PinoLoggerService,
+  ) {
     const redisUrl = this.config.get('REDIS_URL', { infer: true });
     this.client = new Redis(redisUrl, {
-      maxRetriesPerRequest: 3,
+      maxRetriesPerRequest: 1,
+      enableOfflineQueue: false,
+      connectTimeout: 2000,
       enableReadyCheck: true,
       lazyConnect: false,
+      retryStrategy: (times: number) => Math.min(times * 1000, 30_000),
     });
+
+    this.client.on('ready', () => {
+      this.isReady = true;
+      this.logger?.log({ event: 'redis_connected' }, 'RedisService');
+    });
+
+    this.client.on('close', () => {
+      this.isReady = false;
+    });
+
+    this.client.on('end', () => {
+      this.isReady = false;
+    });
+
+    this.client.on('error', (err: Error) => {
+      this.isReady = false;
+      this.warnThrottled('redis_connection_error', err.message);
+    });
+  }
+
+  private warnThrottled(event: string, message: string): void {
+    const now = Date.now();
+    if (now - this.lastWarnAt < REDIS_WARN_THROTTLE_MS) {
+      return;
+    }
+    this.lastWarnAt = now;
+    if (this.logger) {
+      this.logger.warn({ event, errMessage: message }, 'RedisService');
+      return;
+    }
+    console.warn(`[RedisService] ${event}: ${message}`);
+  }
+
+  private incrementInMemory(
+    key: string,
+    windowSeconds: number,
+  ): { count: number; ttl: number } {
+    const now = Date.now();
+    const safeWindow = Math.max(1, windowSeconds);
+
+    if (this.memoryCounters.size >= MAX_MEMORY_RATE_LIMIT_KEYS) {
+      for (const [entryKey, entry] of this.memoryCounters) {
+        if (entry.expiresAt <= now) {
+          this.memoryCounters.delete(entryKey);
+        }
+      }
+      if (this.memoryCounters.size >= MAX_MEMORY_RATE_LIMIT_KEYS) {
+        const oldestKey = this.memoryCounters.keys().next().value;
+        if (oldestKey !== undefined) {
+          this.memoryCounters.delete(oldestKey);
+        }
+      }
+    }
+
+    const existing = this.memoryCounters.get(key);
+    if (!existing || existing.expiresAt <= now) {
+      const expiresAt = now + safeWindow * 1000;
+      this.memoryCounters.set(key, { count: 1, expiresAt });
+      return { count: 1, ttl: safeWindow };
+    }
+
+    existing.count += 1;
+    const ttl = Math.max(1, Math.ceil((existing.expiresAt - now) / 1000));
+    return { count: existing.count, ttl };
   }
 
   getClient(): Redis {
     return this.client;
   }
 
-  async ping(): Promise<boolean> {
-    const reply = await this.client.ping();
-    return reply === 'PONG';
+  isConnected(): boolean {
+    return this.isReady;
   }
 
-  async incrementWithWindow(key: string, windowSeconds: number): Promise<{ count: number; ttl: number }> {
-    const pipeline = this.client.multi();
-    pipeline.incr(key);
-    pipeline.ttl(key);
-    const results = await pipeline.exec();
-    const count = Number(results?.[0]?.[1] ?? 1);
-    let ttl = Number(results?.[1]?.[1] ?? -1);
-    if (ttl < 0) {
-      await this.client.expire(key, windowSeconds);
-      ttl = windowSeconds;
+  async ping(): Promise<boolean> {
+    if (!this.isReady) {
+      return false;
     }
-    return { count, ttl };
+    try {
+      const reply = await this.client.ping();
+      return reply === 'PONG';
+    } catch {
+      this.isReady = false;
+      return false;
+    }
+  }
+
+  async incrementWithWindow(
+    key: string,
+    windowSeconds: number,
+  ): Promise<{ count: number; ttl: number }> {
+    if (!this.isReady) {
+      this.warnThrottled(
+        'redis_rate_limit_fallback',
+        'Redis is unavailable; falling back to in-memory throttling.',
+      );
+      return this.incrementInMemory(key, windowSeconds);
+    }
+
+    try {
+      const pipeline = this.client.multi();
+      pipeline.incr(key);
+      pipeline.ttl(key);
+      const results = await pipeline.exec();
+      if (!results || results[0]?.[0] || results[1]?.[0]) {
+        throw results?.[0]?.[0] ?? results?.[1]?.[0] ?? new Error('Redis pipeline failed');
+      }
+      const count = Number(results[0]?.[1] ?? 1);
+      let ttl = Number(results[1]?.[1] ?? -1);
+      if (ttl < 0) {
+        await this.client.expire(key, windowSeconds);
+        ttl = windowSeconds;
+      }
+      return { count, ttl };
+    } catch (err) {
+      this.isReady = false;
+      this.warnThrottled(
+        'redis_rate_limit_fallback',
+        err instanceof Error ? err.message : 'Redis error during throttling',
+      );
+      return this.incrementInMemory(key, windowSeconds);
+    }
   }
 
   async getJson<T>(key: string): Promise<T | null> {
@@ -59,6 +176,14 @@ export class RedisService implements OnModuleDestroy {
   }
 
   async onModuleDestroy(): Promise<void> {
-    await this.client.quit();
+    if (this.isReady) {
+      try {
+        await this.client.quit();
+        return;
+      } catch {
+        // Fall through to hard disconnect on shutdown.
+      }
+    }
+    this.client.disconnect();
   }
 }

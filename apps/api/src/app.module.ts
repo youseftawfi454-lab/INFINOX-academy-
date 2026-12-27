@@ -6,7 +6,7 @@ import { CryptoModule } from './common/crypto/crypto.service';
 import { Rfc7807ExceptionFilter } from './common/filters/rfc7807-exception.filter';
 import { AuditInterceptor } from './common/interceptors/audit.interceptor';
 import { RequestIdInterceptor } from './common/interceptors/request-id.interceptor';
-import { PinoLoggerService } from './common/logger/pino-logger.service';
+import { LoggerModule } from './common/logger/logger.module';
 import { PrismaModule } from './common/prisma/prisma.module';
 import { RedisModule } from './common/redis/redis.module';
 import { RedisThrottlerGuard } from './common/throttler/redis-throttler.guard';
@@ -49,6 +49,7 @@ import { VideoProtectionModule } from './modules/video-protection/video-protecti
       isGlobal: true,
       validate: validateEnv,
     }),
+    LoggerModule,
     PrismaModule,
     RedisModule,
     CryptoModule,
@@ -77,7 +78,6 @@ import { VideoProtectionModule } from './modules/video-protection/video-protecti
     TradingToolsModule,
   ],
   providers: [
-    PinoLoggerService,
     // Global execution order: RequestId -> Audit -> NoRawVideo Guard -> Exception Filter
     { provide: APP_INTERCEPTOR, useClass: RequestIdInterceptor },
     { provide: APP_INTERCEPTOR, useClass: AuditInterceptor },

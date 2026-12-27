@@ -38,8 +38,8 @@ export class HealthController {
     }
 
     try {
-      await this.redis.ping();
-      redis = 'up';
+      const redisOk = await this.redis.ping();
+      redis = redisOk ? 'up' : 'down';
     } catch {
       redis = 'down';
     }
