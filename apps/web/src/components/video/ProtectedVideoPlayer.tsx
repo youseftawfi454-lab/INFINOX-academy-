@@ -17,11 +17,24 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { videoApi } from '@/lib/api/services';
-import { assertNoRawVideoUrl, isProblemDetailsError } from '@/lib/api/http-client';
+import { API_BASE_URL, assertNoRawVideoUrl, isProblemDetailsError } from '@/lib/api/http-client';
 import type { ActiveVideoSessionItem, PlaybackSessionResponse } from '@/lib/api/types';
 import { useLocale } from '@/lib/i18n/locale-context';
 import { getOrCreateDeviceFingerprint } from '@/lib/security/device-fingerprint';
 import { ProblemAlert } from '@/components/ui/StateBlocks';
+
+function resolvePlaybackManifestUrl(manifestUrl: string): string {
+  const trimmed = manifestUrl.trim();
+  if (trimmed.startsWith('/')) {
+    try {
+      const apiOrigin = new URL(API_BASE_URL).origin;
+      return `${apiOrigin}${trimmed}`;
+    } catch {
+      return trimmed;
+    }
+  }
+  return trimmed;
+}
 
 interface HlsQualityLevel {
   index: number;
@@ -61,6 +74,7 @@ export function ProtectedVideoPlayer({
     currentLevel: number;
   } | null>(null);
   const activeSessionRef = useRef<{ sessionId: string; sessionToken: string } | null>(null);
+  const licenseTokenRef = useRef<string>('');
   const serverClockOffsetRef = useRef<number>(0);
 
   const [session, setSession] = useState<PlaybackSessionResponse | null>(null);
@@ -154,6 +168,7 @@ export function ProtectedVideoPlayer({
         sessionId: created.sessionId,
         sessionToken: created.sessionToken,
       };
+      licenseTokenRef.current = created.playback.licenseToken ?? '';
       setDuration(created.playback.durationSeconds || 0);
       setSession(created);
       setWatermarkNonce((n) => n + 1);
@@ -181,8 +196,8 @@ export function ProtectedVideoPlayer({
   useEffect(() => {
     if (!session || !videoRef.current) return;
     const video = videoRef.current;
-    const manifestUrl = session.playback.manifestUrl;
-    const licenseToken = session.playback.licenseToken;
+    const manifestUrl = resolvePlaybackManifestUrl(session.playback.manifestUrl);
+    licenseTokenRef.current = session.playback.licenseToken ?? '';
     let cancelled = false;
 
     const mountHls = async () => {
@@ -198,8 +213,9 @@ export function ProtectedVideoPlayer({
             lowLatencyMode: false,
             xhrSetup: (xhr: XMLHttpRequest) => {
               xhr.withCredentials = true;
-              if (licenseToken) {
-                xhr.setRequestHeader('X-Playback-License', licenseToken);
+              const activeLicense = licenseTokenRef.current;
+              if (activeLicense) {
+                xhr.setRequestHeader('X-Playback-License', activeLicense);
               }
             },
           });
@@ -255,10 +271,13 @@ export function ProtectedVideoPlayer({
       const active = activeSessionRef.current;
       if (!active) return;
       try {
-        await videoApi.heartbeat(active.sessionId, {
+        const renewed = await videoApi.heartbeat(active.sessionId, {
           sessionToken: active.sessionToken,
           deviceFingerprint: deviceFingerprintRef.current,
         });
+        if (renewed.licenseToken) {
+          licenseTokenRef.current = renewed.licenseToken;
+        }
       } catch (err) {
         teardownMedia();
         activeSessionRef.current = null;
@@ -516,7 +535,7 @@ export function ProtectedVideoPlayer({
         <video
           ref={videoRef}
           playsInline
-          controlsList="nodownload noplaybackrate"
+          controlsList="nodownload noremoteplayback noplaybackrate"
           disablePictureInPicture
           disableRemotePlayback
           onContextMenu={(e) => e.preventDefault()}

@@ -87,6 +87,9 @@ const baseEnvSchema = z.object({
 
   VIDEO_SESSION_TTL_SECONDS: z.coerce.number().int().min(60).max(900).default(180),
   VIDEO_DEVICE_LIMIT_POLICY: z.enum(['REJECT_NEW', 'REVOKE_OLDEST']).default('REJECT_NEW'),
+  VIDEO_STORAGE_DIR: z.string().optional().default(''),
+  VIDEO_SIGNING_SECRET: z.string().optional().default(''),
+  VIDEO_ALLOWED_ORIGINS: z.string().optional().default(''),
   CLOUDFLARE_STREAM_CUSTOMER_CODE: z.string().optional().default(''),
   CLOUDFLARE_STREAM_SIGNING_SECRET: z.string().optional().default(''),
   MUX_SIGNING_KEY_ID: z.string().optional().default(''),

@@ -295,6 +295,8 @@ export class VideoProtectionService {
       contextHash,
       ttlSeconds: this.sessionTtlSeconds,
       qualities: lesson.videoAsset.availableQualities,
+      userId: actor.userId,
+      lessonId: lesson.id,
     });
 
     const watermarkProfile = await this.resolveWatermarkProfile(
@@ -454,6 +456,7 @@ export class VideoProtectionService {
       contextHash,
       ttlSeconds: this.sessionTtlSeconds,
       qualities: session.videoAsset.availableQualities,
+      userId: actor.userId,
     });
 
     return {

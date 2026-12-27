@@ -207,13 +207,17 @@ export const videoApi = {
   },
 
   heartbeat: (sessionId: string, payload: { sessionToken: string; deviceFingerprint: string }) =>
-    apiRequest<{ active: boolean; expiresAt: string }>(
-      `/video-sessions/${encodeURIComponent(sessionId)}/heartbeat`,
-      {
-        method: 'POST',
-        body: payload,
-      },
-    ),
+    apiRequest<{
+      sessionId?: string;
+      status?: string;
+      active?: boolean;
+      expiresAt: string;
+      serverTimestamp?: string;
+      licenseToken?: string | null;
+    }>(`/video-sessions/${encodeURIComponent(sessionId)}/heartbeat`, {
+      method: 'POST',
+      body: payload,
+    }),
 
   revokeSession: (sessionId: string, keepalive = false) =>
     apiRequest<{ revoked: boolean }>(`/video-sessions/${encodeURIComponent(sessionId)}`, {

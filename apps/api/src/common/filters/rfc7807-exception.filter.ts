@@ -75,13 +75,15 @@ export class Rfc7807ExceptionFilter implements ExceptionFilter {
       }
     }
 
+    const sanitizedPath = (request.originalUrl || request.url || '').split('?')[0];
+
     if (status >= HttpStatus.INTERNAL_SERVER_ERROR) {
       this.logger.error(
         {
           event: 'unhandled_exception',
           code,
           status,
-          path: request.url,
+          path: sanitizedPath,
           method: request.method,
           requestId: request.requestId,
           errMessage: exception instanceof Error ? exception.message : String(exception),
@@ -96,7 +98,7 @@ export class Rfc7807ExceptionFilter implements ExceptionFilter {
       title,
       status,
       detail: hideSensitiveDetails && status >= 500 ? 'An unexpected server error occurred.' : detail,
-      instance: request.originalUrl || request.url,
+      instance: sanitizedPath,
       code,
       requestId: request.requestId,
       timestamp: new Date().toISOString(),

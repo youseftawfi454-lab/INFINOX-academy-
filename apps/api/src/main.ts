@@ -63,6 +63,7 @@ async function bootstrap(): Promise<void> {
       'X-Client-Platform',
       'X-Portal-Type',
       'X-Requested-With',
+      'X-Playback-License',
     ],
     exposedHeaders: ['X-Request-Id', 'X-RateLimit-Limit', 'X-RateLimit-Remaining', 'Retry-After'],
   });

@@ -6,13 +6,16 @@ import {
   STREAM_PROVIDER_ADAPTER,
 } from './adapters/stream-provider.adapter';
 import { NoRawVideoResponseInterceptor } from './interceptors/no-raw-video.interceptor';
+import { LocalHlsStorageService } from './local-hls-storage.service';
 import { VideoProtectionController } from './video-protection.controller';
 import { VideoProtectionService } from './video-protection.service';
+import { VideoStreamController } from './video-stream.controller';
 
 @Module({
-  controllers: [VideoProtectionController],
+  controllers: [VideoProtectionController, VideoStreamController],
   providers: [
     VideoProtectionService,
+    LocalHlsStorageService,
     NoRawVideoResponseInterceptor,
     {
       provide: STREAM_PROVIDER_ADAPTER,
@@ -20,6 +23,6 @@ import { VideoProtectionService } from './video-protection.service';
       useFactory: (config: ConfigService<AppEnv, true>) => createStreamProviderAdapter(config),
     },
   ],
-  exports: [VideoProtectionService, STREAM_PROVIDER_ADAPTER],
+  exports: [VideoProtectionService, LocalHlsStorageService, STREAM_PROVIDER_ADAPTER],
 })
 export class VideoProtectionModule {}
