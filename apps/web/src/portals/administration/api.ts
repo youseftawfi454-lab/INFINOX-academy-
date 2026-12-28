@@ -467,10 +467,8 @@ export const administrationApi = {
       const xhr = new XMLHttpRequest();
       const query = new URLSearchParams({ title: params.title.trim() });
       if (params.lessonId) query.set('lessonId', params.lessonId);
-      const mimeType =
-        params.file.type && /^video\/(mp4|quicktime|x-m4v)$/i.test(params.file.type)
-          ? params.file.type
-          : 'application/octet-stream';
+      const uploadBody = params.file.slice(0, params.file.size, 'application/octet-stream');
+      let settled = false;
 
       const onAbort = () => {
         xhr.abort();
@@ -481,11 +479,18 @@ export const administrationApi = {
         params.signal?.removeEventListener('abort', onAbort);
       };
 
+      const finishReject = (err: Error) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        reject(err);
+      };
+
       xhr.open('POST', buildApiUrl(`/video-assets/upload?${query.toString()}`), true);
       xhr.withCredentials = true;
       xhr.timeout = 300_000;
       xhr.setRequestHeader('Accept', 'application/json');
-      xhr.setRequestHeader('Content-Type', mimeType);
+      xhr.setRequestHeader('Content-Type', 'application/octet-stream');
       xhr.setRequestHeader('X-Requested-With', 'INFINOX-Academy-Web');
       xhr.setRequestHeader('X-Portal-Type', 'ADMINISTRATION');
       xhr.setRequestHeader('X-Video-Title', encodeURIComponent(params.title.trim()));
@@ -495,6 +500,7 @@ export const administrationApi = {
       }
 
       xhr.upload.onprogress = (evt) => {
+        if (settled) return;
         if (evt.lengthComputable && params.onProgress) {
           const pct = Math.min(100, Math.round((evt.loaded / evt.total) * 100));
           params.onProgress(pct, evt.loaded, evt.total);
@@ -502,24 +508,41 @@ export const administrationApi = {
       };
 
       xhr.upload.onload = () => {
+        if (settled) return;
         if (params.onUploadSent) {
           params.onUploadSent();
         }
       };
 
       xhr.onload = () => {
-        cleanup();
+        if (settled) return;
         if (xhr.status >= 200 && xhr.status < 300) {
           try {
-            resolve(JSON.parse(xhr.responseText));
+            const parsed = JSON.parse(xhr.responseText);
+            if (!parsed || typeof parsed !== 'object') {
+              throw new Error('Invalid JSON response');
+            }
+            settled = true;
+            cleanup();
+            resolve(parsed);
           } catch {
-            reject(new Error('تعذّر قراءة استجابة الخادم بعد رفع الفيديو.'));
+            finishReject(
+              new ProblemDetailsError({
+                status: xhr.status,
+                code: 'UPLOAD_FAILED',
+                title: 'فشل رفع الفيديو',
+                detail: 'تعذّر قراءة استجابة الخادم بعد رفع الفيديو. يرجى المحاولة مرة أخرى.',
+              }),
+            );
           }
           return;
         }
         try {
-          const payload = JSON.parse(xhr.responseText || '{}');
-          reject(
+          const payload = JSON.parse(xhr.responseText || '');
+          if (!payload || typeof payload !== 'object') {
+            throw new Error('Invalid error payload');
+          }
+          finishReject(
             new ProblemDetailsError({
               status: payload.status ?? xhr.status,
               code: payload.code ?? 'UPLOAD_FAILED',
@@ -530,33 +553,46 @@ export const administrationApi = {
             }),
           );
         } catch {
-          reject(
+          const passThroughStatusCode =
+            xhr.status === 401 || xhr.status === 403 || xhr.status === 429 ? '' : 'UPLOAD_FAILED';
+          finishReject(
             new ProblemDetailsError({
               status: xhr.status || 500,
-              code: xhr.status === 413 ? 'VIDEO_FILE_TOO_LARGE' : 'UPLOAD_FAILED',
+              code: xhr.status === 413 ? 'VIDEO_FILE_TOO_LARGE' : passThroughStatusCode,
               title: 'فشل رفع الفيديو',
               detail:
                 xhr.status === 413
                   ? 'حجم الفيديو أكبر من الحد المسموح به على الخادم.'
-                  : 'تعذّر رفع ملف الفيديو. تأكد من الاتصال وحجم الملف.',
+                  : 'تعذّر رفع ملف الفيديو. تأكد من الاتصال وحجم الملف وحاول مرة أخرى.',
             }),
           );
         }
       };
 
       xhr.onabort = () => {
-        cleanup();
-        reject(new DOMException('Upload cancelled', 'AbortError'));
+        finishReject(new DOMException('Upload cancelled', 'AbortError'));
       };
       xhr.onerror = () => {
-        cleanup();
-        reject(new Error('انقطع الاتصال بالخادم أثناء رفع الفيديو.'));
+        finishReject(
+          new ProblemDetailsError({
+            status: 0,
+            code: 'NETWORK_ERROR',
+            title: 'تعذّر الاتصال بالخادم',
+            detail: 'انقطع الاتصال بالخادم أثناء رفع الفيديو. تحقق من اتصال الإنترنت ثم حاول مرة أخرى.',
+          }),
+        );
       };
       xhr.ontimeout = () => {
-        cleanup();
-        reject(new Error('استغرق رفع الفيديو وقتًا أطول من المسموح.'));
+        finishReject(
+          new ProblemDetailsError({
+            status: 408,
+            code: 'REQUEST_TIMEOUT',
+            title: 'انتهت مهلة الرفع',
+            detail: 'استغرق رفع الفيديو وقتًا أطول من المسموح. يرجى المحاولة مرة أخرى.',
+          }),
+        );
       };
-      xhr.send(params.file);
+      xhr.send(uploadBody);
     }),
 
   registerVideoAsset: (payload: {

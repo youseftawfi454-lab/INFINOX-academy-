@@ -657,10 +657,7 @@ export default function AdminCoursesPage() {
     const current = mod.lessons[lessonIndex];
     const swapWith = mod.lessons[targetIndex];
     try {
-      await Promise.all([
-        administrationApi.updateLesson(current.id, { sortOrder: swapWith.sortOrder }),
-        administrationApi.updateLesson(swapWith.id, { sortOrder: current.sortOrder }),
-      ]);
+      await administrationApi.updateLesson(current.id, { sortOrder: swapWith.sortOrder });
       await reloadEditingCourse(editingCourse.id);
     } catch (err) {
       setError(err);

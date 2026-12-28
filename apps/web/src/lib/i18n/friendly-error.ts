@@ -182,6 +182,10 @@ const EXACT_CODE_COPY: Record<
     ar: ['لم يتم استلام ملف الفيديو', 'يرجى اختيار ملف فيديو صالح قبل الضغط على رفع.'],
     en: ['No video received', 'Please select a valid video file before uploading.'],
   },
+  UPLOAD_FAILED: {
+    ar: ['فشل رفع الفيديو', 'تعذّر رفع أو معالجة ملف الفيديو. تأكد من الاتصال وحجم الملف وحاول مرة أخرى.'],
+    en: ['Video upload failed', 'Unable to upload or process the video file. Check your connection and file size, then try again.'],
+  },
   VIDEO_STORAGE_UNAVAILABLE: {
     ar: ['تعذّر حفظ ملف الفيديو', 'خدمة تخزين الفيديو غير متاحة حاليًا. يرجى إبلاغ الدعم الفني.'],
     en: ['Video storage unavailable', 'Video storage is currently unavailable. Please contact support.'],

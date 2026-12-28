@@ -748,6 +748,12 @@ export class VideoProtectionService {
     const contentType = String(params.req.headers['content-type'] ?? '').split(';')[0].trim().toLowerCase();
     const contentLengthHeader = Number(params.req.headers['content-length'] ?? 0);
     const safeFileName = params.fileName?.trim().slice(0, 200) || undefined;
+    const allowedContentTypes = new Set([
+      'application/octet-stream',
+      'video/mp4',
+      'video/quicktime',
+      'video/x-m4v',
+    ]);
 
     this.logger?.log(
       {
@@ -759,6 +765,19 @@ export class VideoProtectionService {
       },
       'VideoProtectionService',
     );
+
+    if (contentType && !allowedContentTypes.has(contentType)) {
+      this.logger?.warn(
+        { event: 'video_upload_rejected_content_type', contentType },
+        'VideoProtectionService',
+      );
+      throw new AppException({
+        code: 'INVALID_VIDEO_EXTENSION',
+        title: 'صيغة فيديو غير مدعومة',
+        detail: 'يرجى رفع ملف فيديو بصيغة MP4 أو MOV أو M4V فقط.',
+        status: HttpStatus.BAD_REQUEST,
+      });
+    }
 
     // Check FFmpeg availability up front (admin-only error message if missing).
     await this.ffmpeg.assertAvailableForAdmin();

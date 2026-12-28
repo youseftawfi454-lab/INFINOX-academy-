@@ -574,20 +574,83 @@ export class CoursesService {
       });
     }
     await this.assertCourseWriteOwnership(lesson.module.courseId, actor);
-    return this.prisma.lesson.update({
-      where: { id: lessonId },
-      data: {
-        ...(dto.sortOrder !== undefined ? { sortOrder: dto.sortOrder } : {}),
-        ...(dto.titleAr !== undefined ? { titleAr: dto.titleAr } : {}),
-        ...(dto.titleEn !== undefined ? { titleEn: dto.titleEn } : {}),
-        ...(dto.lessonType !== undefined ? { lessonType: dto.lessonType } : {}),
-        ...(dto.durationSeconds !== undefined ? { durationSeconds: dto.durationSeconds } : {}),
-        ...(dto.videoAssetId !== undefined ? { videoAssetId: dto.videoAssetId } : {}),
-        ...(dto.isPreview !== undefined ? { isPreview: dto.isPreview } : {}),
-        ...(dto.contentAr !== undefined ? { contentAr: dto.contentAr } : {}),
-        ...(dto.contentEn !== undefined ? { contentEn: dto.contentEn } : {}),
-        ...(dto.publishStatus !== undefined ? { publishStatus: dto.publishStatus } : {}),
-      },
+
+    const updateData = {
+      ...(dto.sortOrder !== undefined ? { sortOrder: dto.sortOrder } : {}),
+      ...(dto.titleAr !== undefined ? { titleAr: dto.titleAr } : {}),
+      ...(dto.titleEn !== undefined ? { titleEn: dto.titleEn } : {}),
+      ...(dto.lessonType !== undefined ? { lessonType: dto.lessonType } : {}),
+      ...(dto.durationSeconds !== undefined ? { durationSeconds: dto.durationSeconds } : {}),
+      ...(dto.videoAssetId !== undefined ? { videoAssetId: dto.videoAssetId } : {}),
+      ...(dto.isPreview !== undefined ? { isPreview: dto.isPreview } : {}),
+      ...(dto.contentAr !== undefined ? { contentAr: dto.contentAr } : {}),
+      ...(dto.contentEn !== undefined ? { contentEn: dto.contentEn } : {}),
+      ...(dto.publishStatus !== undefined ? { publishStatus: dto.publishStatus } : {}),
+    };
+
+    if (dto.sortOrder === undefined) {
+      return this.prisma.lesson.update({
+        where: { id: lessonId },
+        data: updateData,
+      });
+    }
+
+    const targetSortOrder = dto.sortOrder;
+
+    return this.prisma.$transaction(async (tx) => {
+      // Serialize concurrent sort_order updates within the same module.
+      await tx.$queryRaw`SELECT id FROM "modules" WHERE id = ${lesson.moduleId}::uuid FOR UPDATE`;
+
+      const current = await tx.lesson.findUnique({
+        where: { id: lessonId },
+        select: { id: true, moduleId: true, sortOrder: true },
+      });
+      if (!current) {
+        throw new AppException({
+          code: 'LESSON_NOT_FOUND',
+          title: 'Lesson Not Found',
+          detail: 'The requested lesson does not exist.',
+          status: HttpStatus.NOT_FOUND,
+        });
+      }
+
+      if (current.sortOrder === targetSortOrder) {
+        return tx.lesson.update({
+          where: { id: current.id },
+          data: updateData,
+        });
+      }
+
+      const occupying = await tx.lesson.findFirst({
+        where: {
+          moduleId: current.moduleId,
+          sortOrder: targetSortOrder,
+          id: { not: current.id },
+        },
+        select: { id: true, sortOrder: true },
+      });
+
+      if (occupying) {
+        const minAgg = await tx.lesson.aggregate({
+          where: { moduleId: current.moduleId },
+          _min: { sortOrder: true },
+        });
+        const tempSortOrder = Math.min(0, minAgg._min.sortOrder ?? 0) - 1;
+
+        await tx.lesson.update({
+          where: { id: current.id },
+          data: { sortOrder: tempSortOrder },
+        });
+        await tx.lesson.update({
+          where: { id: occupying.id },
+          data: { sortOrder: current.sortOrder },
+        });
+      }
+
+      return tx.lesson.update({
+        where: { id: current.id },
+        data: updateData,
+      });
     });
   }
 
