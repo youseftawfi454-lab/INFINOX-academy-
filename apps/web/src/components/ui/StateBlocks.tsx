@@ -64,6 +64,14 @@ export function ProblemAlert({
           <p className="font-semibold text-portal-ink">{friendly.title}</p>
           <p className="text-portal-secondary leading-relaxed">{friendly.detail}</p>
 
+          {friendly.fieldErrors.length > 0 ? (
+            <ul className="list-disc space-y-1 ps-5 pt-0.5 text-xs text-copper-amber">
+              {friendly.fieldErrors.map((fe, idx) => (
+                <li key={`${fe.field}-${idx}`}>{fe.message}</li>
+              ))}
+            </ul>
+          ) : null}
+
           {isProblem && error.retryAfterSeconds ? (
             <p className="text-xs text-gold-cta">
               {messages.errors.retryAfterLabel}{' '}

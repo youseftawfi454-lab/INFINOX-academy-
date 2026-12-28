@@ -295,66 +295,49 @@ export default function AdminBooksPage() {
             لا توجد كتب مسجلة حاليًا. اضغط &quot;رفع كتاب جديد&quot; لإضافة أول مرجع.
           </div>
         ) : (
-          <PortalTable
-            headers={[
-              'عنوان الكتاب',
-              'المؤلف',
-              'المستوى',
-              'فئة الحساب',
-              'العلامة المائية',
-              'الحجم',
-              'الحالة',
-              'تاريخ الرفع',
-              'الإجراءات',
-            ]}
-          >
-            {books.map((b) => (
-              <tr key={b.id} className="hover:bg-portal-elevated/40 transition-colors">
-                <td className="py-3 px-4 font-medium text-portal-ink text-xs min-w-[200px]">
-                  <div>{b.titleAr}</div>
-                  <div className="text-portal-muted text-[11px] ltr-code">{b.titleEn}</div>
-                </td>
-                <td className="py-3 px-4 text-xs text-portal-muted whitespace-nowrap">
-                  {b.authorName}
-                </td>
-                <td className="py-3 px-4 ltr-code text-xs text-portal-ink whitespace-nowrap">
-                  {b.level?.code || '—'}
-                </td>
-                <td className="py-3 px-4 ltr-code text-xs text-amber-400 font-semibold whitespace-nowrap">
-                  {b.requiredTier}
-                </td>
-                <td className="py-3 px-4 text-xs whitespace-nowrap">
-                  {b.watermarkEnabled ? (
-                    <span className="text-emerald-400 inline-flex items-center gap-1 font-semibold">
-                      <ShieldCheck className="w-3.5 h-3.5" /> مفعل
+          <>
+            <div className="space-y-3 md:hidden">
+              {books.map((b) => (
+                <div
+                  key={b.id}
+                  className="rounded-card border border-portal-border bg-portal-elevated/40 p-3.5 space-y-2.5"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <div className="text-xs font-semibold text-portal-ink">{b.titleAr}</div>
+                      <div className="text-[11px] text-portal-muted ltr-code mt-0.5">{b.titleEn}</div>
+                    </div>
+                    <span
+                      className={`inline-flex shrink-0 items-center rounded border px-2 py-0.5 text-[11px] font-semibold ${
+                        b.publishStatus === 'PUBLISHED'
+                          ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30'
+                          : 'bg-amber-500/15 text-amber-400 border-amber-500/30'
+                      }`}
+                    >
+                      {formatPublishStatusLabel(b.publishStatus, 'ar')}
                     </span>
-                  ) : (
-                    <span className="text-portal-muted">غير مفعل</span>
-                  )}
-                </td>
-                <td className="py-3 px-4 ltr-code text-xs text-portal-muted whitespace-nowrap">
-                  {formatSizeMb(b.sizeBytes)}
-                </td>
-                <td className="py-3 px-4 whitespace-nowrap">
-                  <span
-                    className={`inline-flex items-center rounded border px-2 py-0.5 text-[11px] font-semibold ${
-                      b.publishStatus === 'PUBLISHED'
-                        ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30'
-                        : 'bg-amber-500/15 text-amber-400 border-amber-500/30'
-                    }`}
-                  >
-                    {formatPublishStatusLabel(b.publishStatus, 'ar')}
-                  </span>
-                </td>
-                <td className="py-3 px-4 text-xs text-portal-muted whitespace-nowrap">
-                  {formatSafeDate(b.createdAt, 'ar', '—')}
-                </td>
-                <td className="py-3 px-4 whitespace-nowrap">
-                  <div className="flex items-center gap-1.5">
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 text-[11px] text-portal-secondary">
+                    <div>المؤلف: {b.authorName}</div>
+                    <div>
+                      المستوى: <span className="ltr-code text-portal-ink">{b.level?.code || '—'}</span>
+                    </div>
+                    <div>
+                      الفئة: <span className="ltr-code text-amber-400 font-semibold">{b.requiredTier}</span>
+                    </div>
+                    <div>
+                      الحجم: <span className="ltr-code">{formatSizeMb(b.sizeBytes)}</span>
+                    </div>
+                    <div>
+                      العلامة المائية: {b.watermarkEnabled ? 'مفعلة' : 'غير مفعلة'}
+                    </div>
+                    <div>{formatSafeDate(b.createdAt, 'ar', '—')}</div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-portal-border/60">
                     <button
                       type="button"
                       onClick={() => openEditModal(b)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold rounded bg-amber-500/15 text-amber-300 hover:bg-amber-500/25"
+                      className="inline-flex h-8 items-center gap-1 px-2.5 text-xs font-semibold rounded bg-amber-500/15 text-amber-300"
                     >
                       <Edit3 className="w-3.5 h-3.5" />
                       تعديل
@@ -362,23 +345,111 @@ export default function AdminBooksPage() {
                     <button
                       type="button"
                       onClick={() => void handleToggleStatus(b)}
-                      className="px-2.5 py-1.5 text-xs font-semibold rounded border border-portal-border text-portal-secondary hover:text-portal-ink"
+                      className="h-8 px-2.5 text-xs font-semibold rounded border border-portal-border text-portal-secondary"
                     >
                       {b.publishStatus === 'PUBLISHED' ? 'تعطيل' : 'تفعيل'}
                     </button>
                     <button
                       type="button"
                       onClick={() => setConfirmDelete(b)}
-                      className="p-1.5 rounded bg-red-500/10 text-red-400 hover:bg-red-500/20"
+                      className="inline-flex h-8 items-center gap-1 px-2.5 text-xs font-semibold rounded bg-red-500/10 text-red-400"
                       title="حذف الكتاب"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
+                      حذف
                     </button>
                   </div>
-                </td>
-              </tr>
-            ))}
-          </PortalTable>
+                </div>
+              ))}
+            </div>
+
+            <div className="hidden md:block">
+              <PortalTable
+                headers={[
+                  'عنوان الكتاب',
+                  'المؤلف',
+                  'المستوى',
+                  'فئة الحساب',
+                  'العلامة المائية',
+                  'الحجم',
+                  'الحالة',
+                  'تاريخ الرفع',
+                  'الإجراءات',
+                ]}
+              >
+                {books.map((b) => (
+                  <tr key={b.id} className="hover:bg-portal-elevated/40 transition-colors">
+                    <td className="py-3 px-4 font-medium text-portal-ink text-xs min-w-[200px]">
+                      <div>{b.titleAr}</div>
+                      <div className="text-portal-muted text-[11px] ltr-code">{b.titleEn}</div>
+                    </td>
+                    <td className="py-3 px-4 text-xs text-portal-muted whitespace-nowrap">
+                      {b.authorName}
+                    </td>
+                    <td className="py-3 px-4 ltr-code text-xs text-portal-ink whitespace-nowrap">
+                      {b.level?.code || '—'}
+                    </td>
+                    <td className="py-3 px-4 ltr-code text-xs text-amber-400 font-semibold whitespace-nowrap">
+                      {b.requiredTier}
+                    </td>
+                    <td className="py-3 px-4 text-xs whitespace-nowrap">
+                      {b.watermarkEnabled ? (
+                        <span className="text-emerald-400 inline-flex items-center gap-1 font-semibold">
+                          <ShieldCheck className="w-3.5 h-3.5" /> مفعل
+                        </span>
+                      ) : (
+                        <span className="text-portal-muted">غير مفعل</span>
+                      )}
+                    </td>
+                    <td className="py-3 px-4 ltr-code text-xs text-portal-muted whitespace-nowrap">
+                      {formatSizeMb(b.sizeBytes)}
+                    </td>
+                    <td className="py-3 px-4 whitespace-nowrap">
+                      <span
+                        className={`inline-flex items-center rounded border px-2 py-0.5 text-[11px] font-semibold ${
+                          b.publishStatus === 'PUBLISHED'
+                            ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30'
+                            : 'bg-amber-500/15 text-amber-400 border-amber-500/30'
+                        }`}
+                      >
+                        {formatPublishStatusLabel(b.publishStatus, 'ar')}
+                      </span>
+                    </td>
+                    <td className="py-3 px-4 text-xs text-portal-muted whitespace-nowrap">
+                      {formatSafeDate(b.createdAt, 'ar', '—')}
+                    </td>
+                    <td className="py-3 px-4 whitespace-nowrap">
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => openEditModal(b)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold rounded bg-amber-500/15 text-amber-300 hover:bg-amber-500/25"
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
+                          تعديل
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleToggleStatus(b)}
+                          className="px-2.5 py-1.5 text-xs font-semibold rounded border border-portal-border text-portal-secondary hover:text-portal-ink"
+                        >
+                          {b.publishStatus === 'PUBLISHED' ? 'تعطيل' : 'تفعيل'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDelete(b)}
+                          className="p-1.5 rounded bg-red-500/10 text-red-400 hover:bg-red-500/20"
+                          title="حذف الكتاب"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </PortalTable>
+            </div>
+          </>
         )}
       </PortalCard>
 

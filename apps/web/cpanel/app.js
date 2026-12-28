@@ -190,6 +190,10 @@ function createApiProxyHandler(upstreamBase) {
     const targetPath = `${basePath}${normalizedUrl}`;
     const isVideoUploadRoute = /\/video-assets\/upload(\?|$)/i.test(normalizedUrl);
     const effectiveTimeoutMs = isVideoUploadRoute ? uploadTimeoutMs : timeoutMs;
+    if (isVideoUploadRoute) {
+      if (typeof req.setTimeout === 'function') req.setTimeout(0);
+      if (typeof res.setTimeout === 'function') res.setTimeout(0);
+    }
 
     const forwardHeaders = copyFilteredHeaders(req.headers, req.headers.connection);
 

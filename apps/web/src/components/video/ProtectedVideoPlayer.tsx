@@ -18,10 +18,13 @@ import {
 } from 'lucide-react';
 import { videoApi } from '@/lib/api/services';
 import { API_BASE_URL, assertNoRawVideoUrl, isProblemDetailsError } from '@/lib/api/http-client';
+import { createPortalHttpClient } from '@/portals/shared/portal-http-client';
 import type { ActiveVideoSessionItem, PlaybackSessionResponse } from '@/lib/api/types';
 import { useLocale } from '@/lib/i18n/locale-context';
 import { getOrCreateDeviceFingerprint } from '@/lib/security/device-fingerprint';
 import { ProblemAlert } from '@/components/ui/StateBlocks';
+
+const adminVideoClient = createPortalHttpClient('ADMINISTRATION');
 
 function resolvePlaybackManifestUrl(manifestUrl: string): string {
   const trimmed = manifestUrl.trim();
@@ -60,11 +63,13 @@ function formatClock(seconds: number): string {
 export function ProtectedVideoPlayer({
   lessonId,
   title,
+  portalType = 'CLIENTS',
   onProgressTick,
   onSessionReady,
 }: {
   lessonId: string;
   title: string;
+  portalType?: 'CLIENTS' | 'ADMINISTRATION';
   onProgressTick?: (currentSeconds: number, durationSeconds: number) => void;
   onSessionReady?: (sessionId: string) => void;
 }) {
@@ -140,11 +145,18 @@ export function ProtectedVideoPlayer({
     activeSessionRef.current = null;
     if (!active) return;
     try {
-      await videoApi.revokeSession(active.sessionId, keepalive);
+      if (portalType === 'ADMINISTRATION') {
+        await adminVideoClient.request(`/video-sessions/${encodeURIComponent(active.sessionId)}`, {
+          method: 'DELETE',
+          keepalive,
+        });
+      } else {
+        await videoApi.revokeSession(active.sessionId, keepalive);
+      }
     } catch {
       // Session may already be expired or evicted.
     }
-  }, []);
+  }, [portalType]);
 
   const initializeSession = useCallback(async () => {
     setError(null);
@@ -157,7 +169,16 @@ export function ProtectedVideoPlayer({
     try {
       const fingerprint = deviceFingerprintRef.current || getOrCreateDeviceFingerprint();
       deviceFingerprintRef.current = fingerprint;
-      const created = await videoApi.createPlaybackSession(lessonId, fingerprint);
+      const created =
+        portalType === 'ADMINISTRATION'
+          ? await adminVideoClient.request<PlaybackSessionResponse>(
+              `/lessons/${encodeURIComponent(lessonId)}/playback-session`,
+              {
+                method: 'POST',
+                body: { deviceFingerprint: fingerprint, platform: 'WEB' },
+              },
+            )
+          : await videoApi.createPlaybackSession(lessonId, fingerprint);
       // Defense-in-depth verification: block any non-encrypted raw video format before attaching.
       assertNoRawVideoUrl(created.playback.manifestUrl);
 
@@ -185,7 +206,7 @@ export function ProtectedVideoPlayer({
     } finally {
       setLoading(false);
     }
-  }, [lessonId, messages.videoPlayer.deviceLimitTitle, onSessionReady, revokeCurrentSession, teardownMedia]);
+  }, [lessonId, messages.videoPlayer.deviceLimitTitle, onSessionReady, portalType, revokeCurrentSession, teardownMedia]);
 
   useEffect(() => {
     void initializeSession();
@@ -274,10 +295,22 @@ export function ProtectedVideoPlayer({
       const active = activeSessionRef.current;
       if (!active) return;
       try {
-        const renewed = await videoApi.heartbeat(active.sessionId, {
-          sessionToken: active.sessionToken,
-          deviceFingerprint: deviceFingerprintRef.current,
-        });
+        const renewed =
+          portalType === 'ADMINISTRATION'
+            ? await adminVideoClient.request<{ licenseToken?: string }>(
+                `/video-sessions/${encodeURIComponent(active.sessionId)}/heartbeat`,
+                {
+                  method: 'POST',
+                  body: {
+                    sessionToken: active.sessionToken,
+                    deviceFingerprint: deviceFingerprintRef.current,
+                  },
+                },
+              )
+            : await videoApi.heartbeat(active.sessionId, {
+                sessionToken: active.sessionToken,
+                deviceFingerprint: deviceFingerprintRef.current,
+              });
         if (renewed.licenseToken) {
           licenseTokenRef.current = renewed.licenseToken;
         }
@@ -298,7 +331,7 @@ export function ProtectedVideoPlayer({
     }, 30000);
 
     return () => window.clearInterval(intervalId);
-  }, [session, messages.videoPlayer.deviceLimitTitle, messages.videoPlayer.sessionRevokedMessage, teardownMedia]);
+  }, [portalType, session, messages.videoPlayer.deviceLimitTitle, messages.videoPlayer.sessionRevokedMessage, teardownMedia]);
 
   // Dynamic Watermark movement & ticking server clock.
   useEffect(() => {

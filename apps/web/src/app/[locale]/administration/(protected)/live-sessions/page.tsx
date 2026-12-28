@@ -321,76 +321,63 @@ export default function AdminLiveSessionsPage() {
             لا توجد محاضرات مجدولة حاليًا. اضغط &quot;جدولة جلسة جديدة&quot; للبدء.
           </div>
         ) : (
-          <PortalTable
-            headers={[
-              'عنوان الجلسة',
-              'المحاضر',
-              'الموعد',
-              'المقاعد',
-              'التسجيل',
-              'الحالة',
-              'الإجراءات',
-            ]}
-          >
-            {sessions.map((s) => {
-              const booked = s.bookedCount ?? s._count?.bookings ?? 0;
-              const maxCap = s.capacity ?? 0;
-              const hasRecording = Boolean(s.recordingVideoAssetId || s.recordingVideoAsset?.id);
-              const badgeTone =
-                s.status === 'LIVE' || s.status === 'SCHEDULED'
-                  ? 'ACTIVE'
-                  : s.status === 'CANCELLED'
-                    ? 'SUSPENDED'
-                    : 'DRAFT';
-              return (
-                <tr key={s.id} className="hover:bg-portal-elevated/50 transition-colors">
-                  <td className="px-4 py-3 text-xs text-portal-ink min-w-[200px]">
-                    <div className="font-semibold">{s.titleAr}</div>
-                    <div dir="ltr" className="text-[11px] text-portal-muted text-start mt-0.5">
-                      {s.titleEn}
-                    </div>
-                  </td>
-                  <td className="px-4 py-3 text-xs text-portal-secondary whitespace-nowrap">
-                    {s.instructor?.user?.fullName || 'غير محدد'}
-                  </td>
-                  <td className="px-4 py-3 text-xs text-portal-secondary whitespace-nowrap">
-                    <div className="flex items-center gap-1">
-                      <Calendar className="h-3.5 w-3.5 text-gold-cta shrink-0" />
-                      <span>{formatSafeDate(s.startAt, 'ar', '—')}</span>
-                    </div>
-                    <div className="text-[11px] text-portal-muted mt-0.5">
-                      {formatSessionTime(s.startAt)} — {formatSessionTime(s.endAt)}
-                    </div>
-                  </td>
-                  <td className="px-4 py-3 text-xs whitespace-nowrap">
-                    <span dir="ltr" className="font-mono font-semibold text-gold-cta">
-                      {booked} / {maxCap}
-                    </span>
-                    {typeof s.waitlistCount === 'number' && s.waitlistCount > 0 ? (
-                      <div className="text-[10px] text-portal-muted">
-                        انتظار: {s.waitlistCount}
+          <>
+            <div className="space-y-3 md:hidden">
+              {sessions.map((s) => {
+                const booked = s.bookedCount ?? s._count?.bookings ?? 0;
+                const maxCap = s.capacity ?? 0;
+                const hasRecording = Boolean(s.recordingVideoAssetId || s.recordingVideoAsset?.id);
+                const badgeTone =
+                  s.status === 'LIVE' || s.status === 'SCHEDULED'
+                    ? 'ACTIVE'
+                    : s.status === 'CANCELLED'
+                      ? 'SUSPENDED'
+                      : 'DRAFT';
+                return (
+                  <div
+                    key={s.id}
+                    className="rounded-card border border-portal-border bg-portal-elevated/40 p-3.5 space-y-2.5"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <div className="text-xs font-semibold text-portal-ink">{s.titleAr}</div>
+                        <div dir="ltr" className="text-[11px] text-portal-muted text-start mt-0.5">
+                          {s.titleEn}
+                        </div>
                       </div>
-                    ) : null}
-                  </td>
-                  <td className="px-4 py-3 text-xs whitespace-nowrap">
-                    {hasRecording ? (
-                      <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-semibold">
-                        <ShieldCheck className="h-3.5 w-3.5" />
-                        <span>{s.recordingVideoAsset?.title || 'مرتبط ومحمّي'}</span>
-                      </span>
-                    ) : (
-                      <span className="text-portal-muted">غير مربوط</span>
-                    )}
-                  </td>
-                  <td className="px-4 py-3 whitespace-nowrap">
-                    <StatusBadge status={badgeTone} label={formatSessionStatusAr(s.status)} />
-                  </td>
-                  <td className="px-4 py-3 whitespace-nowrap">
-                    <div className="flex items-center gap-1.5">
+                      <StatusBadge status={badgeTone} label={formatSessionStatusAr(s.status)} />
+                    </div>
+                    <div className="grid grid-cols-2 gap-2 text-[11px] text-portal-secondary">
+                      <div>المحاضر: {s.instructor?.user?.fullName || 'غير محدد'}</div>
+                      <div>
+                        المقاعد:{' '}
+                        <span dir="ltr" className="font-mono font-semibold text-gold-cta">
+                          {booked} / {maxCap}
+                        </span>
+                      </div>
+                      <div className="col-span-2 flex items-center gap-1">
+                        <Calendar className="h-3.5 w-3.5 text-gold-cta shrink-0" />
+                        <span>
+                          {formatSafeDate(s.startAt, 'ar', '—')} • {formatSessionTime(s.startAt)} —{' '}
+                          {formatSessionTime(s.endAt)}
+                        </span>
+                      </div>
+                      <div className="col-span-2">
+                        {hasRecording ? (
+                          <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-semibold">
+                            <ShieldCheck className="h-3.5 w-3.5" />
+                            <span>{s.recordingVideoAsset?.title || 'مرتبط ومحمّي'}</span>
+                          </span>
+                        ) : (
+                          <span className="text-portal-muted">التسجيل: غير مربوط</span>
+                        )}
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-portal-border/60">
                       <button
                         type="button"
                         onClick={() => openEditModal(s)}
-                        className="inline-flex h-8 items-center gap-1 rounded-cta border border-gold-cta/50 bg-gold-cta/10 px-2.5 text-[11px] font-semibold text-gold-cta hover:bg-gold-cta/20 transition-colors"
+                        className="inline-flex h-8 items-center gap-1 rounded-cta border border-gold-cta/50 bg-gold-cta/10 px-2.5 text-[11px] font-semibold text-gold-cta"
                       >
                         <Edit3 className="h-3.5 w-3.5" />
                         <span>تعديل</span>
@@ -398,7 +385,7 @@ export default function AdminLiveSessionsPage() {
                       <button
                         type="button"
                         onClick={() => openRecordModal(s)}
-                        className="inline-flex h-8 items-center gap-1 rounded-cta border border-portal-border px-2.5 text-[11px] font-semibold text-portal-ink hover:border-gold-cta hover:text-gold-cta transition-colors"
+                        className="inline-flex h-8 items-center gap-1 rounded-cta border border-portal-border px-2.5 text-[11px] font-semibold text-portal-ink"
                       >
                         <Link2 className="h-3.5 w-3.5" />
                         <span>ربط تسجيل</span>
@@ -407,17 +394,117 @@ export default function AdminLiveSessionsPage() {
                         type="button"
                         onClick={() => setDeleteTarget(s)}
                         aria-label="حذف الجلسة"
-                        className="inline-flex h-8 items-center gap-1 rounded-cta border border-red-500/40 bg-red-500/10 px-2.5 text-[11px] font-semibold text-red-500 dark:text-red-400 hover:bg-red-500/20 transition-colors"
+                        className="inline-flex h-8 items-center gap-1 rounded-cta border border-red-500/40 bg-red-500/10 px-2.5 text-[11px] font-semibold text-red-500 dark:text-red-400"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                         <span>حذف</span>
                       </button>
                     </div>
-                  </td>
-                </tr>
-              );
-            })}
-          </PortalTable>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="hidden md:block">
+              <PortalTable
+                headers={[
+                  'عنوان الجلسة',
+                  'المحاضر',
+                  'الموعد',
+                  'المقاعد',
+                  'التسجيل',
+                  'الحالة',
+                  'الإجراءات',
+                ]}
+              >
+                {sessions.map((s) => {
+                  const booked = s.bookedCount ?? s._count?.bookings ?? 0;
+                  const maxCap = s.capacity ?? 0;
+                  const hasRecording = Boolean(s.recordingVideoAssetId || s.recordingVideoAsset?.id);
+                  const badgeTone =
+                    s.status === 'LIVE' || s.status === 'SCHEDULED'
+                      ? 'ACTIVE'
+                      : s.status === 'CANCELLED'
+                        ? 'SUSPENDED'
+                        : 'DRAFT';
+                  return (
+                    <tr key={s.id} className="hover:bg-portal-elevated/50 transition-colors">
+                      <td className="px-4 py-3 text-xs text-portal-ink min-w-[200px]">
+                        <div className="font-semibold">{s.titleAr}</div>
+                        <div dir="ltr" className="text-[11px] text-portal-muted text-start mt-0.5">
+                          {s.titleEn}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3 text-xs text-portal-secondary whitespace-nowrap">
+                        {s.instructor?.user?.fullName || 'غير محدد'}
+                      </td>
+                      <td className="px-4 py-3 text-xs text-portal-secondary whitespace-nowrap">
+                        <div className="flex items-center gap-1">
+                          <Calendar className="h-3.5 w-3.5 text-gold-cta shrink-0" />
+                          <span>{formatSafeDate(s.startAt, 'ar', '—')}</span>
+                        </div>
+                        <div className="text-[11px] text-portal-muted mt-0.5">
+                          {formatSessionTime(s.startAt)} — {formatSessionTime(s.endAt)}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3 text-xs whitespace-nowrap">
+                        <span dir="ltr" className="font-mono font-semibold text-gold-cta">
+                          {booked} / {maxCap}
+                        </span>
+                        {typeof s.waitlistCount === 'number' && s.waitlistCount > 0 ? (
+                          <div className="text-[10px] text-portal-muted">
+                            انتظار: {s.waitlistCount}
+                          </div>
+                        ) : null}
+                      </td>
+                      <td className="px-4 py-3 text-xs whitespace-nowrap">
+                        {hasRecording ? (
+                          <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-semibold">
+                            <ShieldCheck className="h-3.5 w-3.5" />
+                            <span>{s.recordingVideoAsset?.title || 'مرتبط ومحمّي'}</span>
+                          </span>
+                        ) : (
+                          <span className="text-portal-muted">غير مربوط</span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3 whitespace-nowrap">
+                        <StatusBadge status={badgeTone} label={formatSessionStatusAr(s.status)} />
+                      </td>
+                      <td className="px-4 py-3 whitespace-nowrap">
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => openEditModal(s)}
+                            className="inline-flex h-8 items-center gap-1 rounded-cta border border-gold-cta/50 bg-gold-cta/10 px-2.5 text-[11px] font-semibold text-gold-cta hover:bg-gold-cta/20 transition-colors"
+                          >
+                            <Edit3 className="h-3.5 w-3.5" />
+                            <span>تعديل</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openRecordModal(s)}
+                            className="inline-flex h-8 items-center gap-1 rounded-cta border border-portal-border px-2.5 text-[11px] font-semibold text-portal-ink hover:border-gold-cta hover:text-gold-cta transition-colors"
+                          >
+                            <Link2 className="h-3.5 w-3.5" />
+                            <span>ربط تسجيل</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDeleteTarget(s)}
+                            aria-label="حذف الجلسة"
+                            className="inline-flex h-8 items-center gap-1 rounded-cta border border-red-500/40 bg-red-500/10 px-2.5 text-[11px] font-semibold text-red-500 dark:text-red-400 hover:bg-red-500/20 transition-colors"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                            <span>حذف</span>
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </PortalTable>
+            </div>
+          </>
         )}
       </PortalCard>
 

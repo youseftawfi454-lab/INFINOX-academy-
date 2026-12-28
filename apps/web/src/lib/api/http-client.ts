@@ -1,4 +1,4 @@
-import type { ProblemDetailsPayload } from './types';
+import type { ProblemDetailsPayload, ProblemFieldError } from './types';
 
 export function normalizeApiBaseUrl(
   rawValue?: string | null,
@@ -48,6 +48,7 @@ export class ProblemDetailsError extends Error {
   readonly detail: string;
   readonly requestId?: string;
   readonly invalidParams: Array<{ name: string; reason: string }>;
+  readonly fieldErrors: ProblemFieldError[];
   readonly retryAfterSeconds?: number;
 
   constructor(params: {
@@ -57,6 +58,7 @@ export class ProblemDetailsError extends Error {
     detail: string;
     requestId?: string;
     invalidParams?: Array<{ name: string; reason: string }>;
+    fieldErrors?: ProblemFieldError[];
     retryAfterSeconds?: number;
   }) {
     super(params.detail || params.title);
@@ -67,6 +69,7 @@ export class ProblemDetailsError extends Error {
     this.detail = params.detail;
     this.requestId = params.requestId;
     this.invalidParams = params.invalidParams ?? [];
+    this.fieldErrors = params.fieldErrors ?? [];
     this.retryAfterSeconds = params.retryAfterSeconds;
   }
 }
@@ -159,6 +162,7 @@ async function buildProblemError(response: Response): Promise<ProblemDetailsErro
           : 'The request could not be completed.'),
       requestId: payload.requestId,
       invalidParams: payload.invalidParams ?? [],
+      fieldErrors: payload.fieldErrors ?? [],
       retryAfterSeconds,
     });
   } catch {

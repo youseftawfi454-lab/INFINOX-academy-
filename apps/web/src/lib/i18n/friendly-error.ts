@@ -1,15 +1,110 @@
 import { ProblemDetailsError } from '@/lib/api/http-client';
+import type { ProblemFieldError } from '@/lib/api/types';
 import type { SupportedLocale } from './locale-context';
+
+export interface FriendlyFieldError {
+  field: string;
+  label: string;
+  message: string;
+}
 
 export interface FriendlyErrorCopy {
   title: string;
   detail: string;
   showLoginCta: boolean;
   isRateLimited: boolean;
+  fieldErrors: FriendlyFieldError[];
 }
 
 const TECHNICAL_LEAK_REGEX =
   /\b(AES(?:-128)?|HLS|DASH|DRM|FFmpeg|ffprobe|stack|trace|prisma|postgres|sql|enoent|econnrefused|jwt|bearer|token|AUTH_[A-Z_]+|VIDEO_[A-Z_]+|PORTAL_[A-Z_]+|IDOR_[A-Z_]+|STREAM_[A-Z_]+|HTTP\s*[45]\d{2})\b|\/home\/|\/var\/|\/app\//i;
+
+const GENERIC_ENGLISH_ERROR_REGEX =
+  /^(bad request|request validation failed\.?|validation error|http error|request error|unprocessable entity|internal server error|conflict)$/i;
+
+const FIELD_LABELS: Record<string, { ar: string; en: string }> = {
+  email: { ar: 'البريد الإلكتروني', en: 'Email' },
+  password: { ar: 'كلمة المرور', en: 'Password' },
+  newPassword: { ar: 'كلمة المرور الجديدة', en: 'New password' },
+  fullName: { ar: 'الاسم الكامل', en: 'Full name' },
+  preferredLocale: { ar: 'اللغة المفضلة', en: 'Preferred language' },
+  certificateDisplayMode: { ar: 'طريقة عرض الاسم في الشهادة', en: 'Certificate name mode' },
+  slug: { ar: 'الرابط المختصر', en: 'Slug' },
+  titleAr: { ar: 'العنوان بالعربية', en: 'Arabic title' },
+  titleEn: { ar: 'العنوان بالإنجليزية', en: 'English title' },
+  summaryAr: { ar: 'الملخص بالعربية', en: 'Arabic summary' },
+  summaryEn: { ar: 'الملخص بالإنجليزية', en: 'English summary' },
+  descriptionAr: { ar: 'الوصف بالعربية', en: 'Arabic description' },
+  descriptionEn: { ar: 'الوصف بالإنجليزية', en: 'English description' },
+  levelId: { ar: 'المستوى التعليمي', en: 'Course level' },
+  instructorId: { ar: 'المحاضر', en: 'Instructor' },
+  requiredTier: { ar: 'فئة الحساب', en: 'Account tier' },
+  targetPlatforms: { ar: 'منصات التداول', en: 'Trading platforms' },
+  thumbnailKey: { ar: 'صورة الغلاف', en: 'Cover image' },
+  estimatedMinutes: { ar: 'المدة التقديرية', en: 'Estimated duration' },
+  lessonId: { ar: 'الدرس', en: 'Lesson' },
+  title: { ar: 'العنوان', en: 'Title' },
+};
+
+export function translateFieldError(
+  err: ProblemFieldError,
+  locale: SupportedLocale,
+): FriendlyFieldError {
+  const isAr = locale === 'ar';
+  const fieldKey = err.field || 'body';
+  const label = FIELD_LABELS[fieldKey]?.[locale] ?? (isAr ? 'حقل الإدخال' : fieldKey);
+  const code = (err.code || '').toUpperCase();
+  const raw = (err.message || '').toLowerCase();
+
+  let message: string;
+  if (fieldKey === 'password' || code === 'WEAK_PASSWORD') {
+    message = isAr
+      ? 'يجب أن تتكون كلمة المرور من 10 أحرف على الأقل وتشمل حرفًا كبيرًا، حرفًا صغيرًا، رقمًا، ورمزًا خاصًا.'
+      : 'Password must be 10–128 chars with uppercase, lowercase, number, and symbol.';
+  } else if (code === 'INVALID_EMAIL' || (fieldKey === 'email' && raw.includes('email'))) {
+    message = isAr
+      ? 'يرجى إدخال بريد إلكتروني صحيح.'
+      : 'Please enter a valid email address.';
+  } else if (code === 'UNEXPECTED_FIELD') {
+    message = isAr
+      ? 'تم إرسال بيانات غير متوقعة. يرجى تحديث الصفحة والمحاولة مرة أخرى.'
+      : 'An unexpected field was submitted. Please refresh and try again.';
+  } else if (code === 'INVALID_UUID') {
+    message = isAr
+      ? `يرجى اختيار ${label} صحيح.`
+      : `Please select a valid ${label}.`;
+  } else if (code === 'INVALID_SLUG') {
+    message = isAr
+      ? 'الرابط المختصر يجب أن يحتوي على أحرف إنجليزية صغيرة وأرقام وشرطات فقط.'
+      : 'Slug must use lowercase letters, numbers, and hyphens only.';
+  } else if (code === 'MIN_LENGTH') {
+    message = isAr
+      ? `${label} أقصر من الحد الأدنى المطلوب.`
+      : `${label} is shorter than the minimum required length.`;
+  } else if (code === 'MAX_LENGTH') {
+    message = isAr
+      ? `${label} أطول من الحد المسموح.`
+      : `${label} exceeds the maximum allowed length.`;
+  } else if (code === 'REQUIRED') {
+    message = isAr
+      ? `${label} حقل مطلوب.`
+      : `${label} is required.`;
+  } else if (code === 'INVALID_ENUM') {
+    message = isAr
+      ? `القيمة المختارة لحقل ${label} غير صالحة.`
+      : `The selected value for ${label} is invalid.`;
+  } else if (code === 'INVALID_NUMBER') {
+    message = isAr
+      ? `يرجى إدخال رقم صحيح في حقل ${label}.`
+      : `Please enter a valid number for ${label}.`;
+  } else {
+    message = isAr
+      ? `يرجى التحقق من قيمة حقل ${label}.`
+      : `Please verify the value entered for ${label}.`;
+  }
+
+  return { field: fieldKey, label, message };
+}
 
 const EXACT_CODE_COPY: Record<
   string,
@@ -24,6 +119,15 @@ const EXACT_CODE_COPY: Record<
     ar: ['انتهت جلسة الدخول', 'انتهت صلاحية جلستك الحالية. يرجى تسجيل الدخول مرة أخرى للمتابعة.'],
     en: ['Session expired', 'Your session has expired. Please sign in again to continue.'],
     showLogin: true,
+  },
+  AUTH_EMAIL_IN_USE: {
+    ar: ['البريد الإلكتروني مسجّل بالفعل', 'هذا البريد الإلكتروني مرتبط بحساب موجود مسبقًا. يمكنك تسجيل الدخول أو استخدام بريد آخر.'],
+    en: ['Email already registered', 'An account with this email address already exists. Sign in or use another email.'],
+    showLogin: true,
+  },
+  AUTH_INVALID_CREDENTIALS: {
+    ar: ['بيانات الدخول غير صحيحة', 'البريد الإلكتروني أو كلمة المرور غير صحيحة. يرجى التحقق والمحاولة مجددًا.'],
+    en: ['Invalid credentials', 'Incorrect email or password. Please try again.'],
   },
   UNAUTHORIZED: {
     ar: ['يرجى تسجيل الدخول للمتابعة', 'يجب تسجيل الدخول للوصول إلى هذا المحتوى.'],
@@ -62,6 +166,30 @@ const EXACT_CODE_COPY: Record<
     ar: ['توقفت جلسة المشاهدة', 'تم إيقاف جلسة المشاهدة الحالية. يرجى تحديث الصفحة أو التحقق من أجهزتك النشطة.'],
     en: ['Viewing session ended', 'Your current viewing session has stopped. Please refresh or check your active devices.'],
   },
+  INVALID_MP4_SIGNATURE: {
+    ar: ['صيغة الفيديو غير مدعومة', 'يرجى اختيار ملف فيديو صالح بصيغة MP4 أو MOV أو M4V.'],
+    en: ['Unsupported video format', 'Please choose a valid MP4, MOV, or M4V video file.'],
+  },
+  INVALID_VIDEO_EXTENSION: {
+    ar: ['صيغة الفيديو غير مدعومة', 'الامتدادات المسموحة هي: MP4 وMOV وM4V فقط.'],
+    en: ['Unsupported file type', 'Only MP4, MOV, and M4V video files are supported.'],
+  },
+  VIDEO_FILE_TOO_LARGE: {
+    ar: ['حجم الفيديو أكبر من المسموح', 'يرجى اختيار ملف فيديو أصغر حجمًا والمحاولة مرة أخرى.'],
+    en: ['Video file too large', 'Please upload a smaller video file and try again.'],
+  },
+  EMPTY_VIDEO_UPLOAD: {
+    ar: ['لم يتم استلام ملف الفيديو', 'يرجى اختيار ملف فيديو صالح قبل الضغط على رفع.'],
+    en: ['No video received', 'Please select a valid video file before uploading.'],
+  },
+  VIDEO_STORAGE_UNAVAILABLE: {
+    ar: ['تعذّر حفظ ملف الفيديو', 'خدمة تخزين الفيديو غير متاحة حاليًا. يرجى إبلاغ الدعم الفني.'],
+    en: ['Video storage unavailable', 'Video storage is currently unavailable. Please contact support.'],
+  },
+  INSTRUCTOR_REQUIRED: {
+    ar: ['المحاضر مطلوب', 'يرجى إضافة وتفعيل محاضر واحد على الأقل قبل إنشاء الكورس.'],
+    en: ['Instructor required', 'Please add and activate an instructor before creating a course.'],
+  },
   STREAM_ACCESS_DENIED: {
     ar: ['العرض متاح داخل المنصة فقط', 'يمكن تشغيل هذا الفيديو فقط من خلال مشغّل الأكاديمية الرسمي.'],
     en: ['Playback restricted', 'This video can only be played inside the official academy player.'],
@@ -84,6 +212,8 @@ export function sanitizeUserMessage(raw: string | undefined | null, fallback: st
   if (!raw || typeof raw !== 'string') return fallback;
   const trimmed = raw.trim();
   if (!trimmed) return fallback;
+  if (GENERIC_ENGLISH_ERROR_REGEX.test(trimmed)) return fallback;
+  if (/^validation failed for fields:/i.test(trimmed)) return fallback;
   if (TECHNICAL_LEAK_REGEX.test(trimmed)) return fallback;
   if (/authentication required|valid access token is required|internal server error/i.test(trimmed)) {
     return fallback;
@@ -107,18 +237,35 @@ export function getFriendlyErrorCopy(params: {
       : 'An unexpected error occurred. Please try again in a moment.');
 
   if (!error) {
-    return { title: genericTitle, detail: genericDetail, showLoginCta: false, isRateLimited: false };
+    return {
+      title: genericTitle,
+      detail: genericDetail,
+      showLoginCta: false,
+      isRateLimited: false,
+      fieldErrors: [],
+    };
   }
 
   if (error instanceof ProblemDetailsError) {
     const code = (error.code || '').toUpperCase();
     const mapped = EXACT_CODE_COPY[code];
+    const sourceFieldErrors: ProblemFieldError[] =
+      error.fieldErrors && error.fieldErrors.length > 0
+        ? error.fieldErrors
+        : (error.invalidParams ?? []).map((p) => ({
+            field: p.name,
+            code: '',
+            message: p.reason,
+          }));
+    const translatedFieldErrors = sourceFieldErrors.map((f) => translateFieldError(f, locale));
+
     if (mapped) {
       return {
         title: isAr ? mapped.ar[0] : mapped.en[0],
         detail: isAr ? mapped.ar[1] : mapped.en[1],
         showLoginCta: Boolean(mapped.showLogin),
         isRateLimited: error.status === 429 || code === 'RATE_LIMITED',
+        fieldErrors: translatedFieldErrors,
       };
     }
 
@@ -130,6 +277,7 @@ export function getFriendlyErrorCopy(params: {
           : 'Please sign in to your account to view this content or continue.',
         showLoginCta: true,
         isRateLimited: false,
+        fieldErrors: [],
       };
     }
 
@@ -141,6 +289,7 @@ export function getFriendlyErrorCopy(params: {
           : 'You do not currently have permission to access this content.',
         showLoginCta: false,
         isRateLimited: false,
+        fieldErrors: [],
       };
     }
 
@@ -152,6 +301,7 @@ export function getFriendlyErrorCopy(params: {
           : 'The requested item could not be found.',
         showLoginCta: false,
         isRateLimited: false,
+        fieldErrors: [],
       };
     }
 
@@ -163,6 +313,7 @@ export function getFriendlyErrorCopy(params: {
           : 'Please wait a moment before trying again.',
         showLoginCta: false,
         isRateLimited: true,
+        fieldErrors: [],
       };
     }
 
@@ -174,15 +325,53 @@ export function getFriendlyErrorCopy(params: {
           : 'We are experiencing a temporary service issue. Please try again shortly.',
         showLoginCta: false,
         isRateLimited: false,
+        fieldErrors: [],
       };
     }
 
-    // For 400/409/422 validation errors, allow safe non-technical message through.
+    if (translatedFieldErrors.length > 0 || code === 'VALIDATION_ERROR' || error.status === 400) {
+      const validationTitle = isAr
+        ? 'يرجى مراجعة البيانات المدخلة'
+        : 'Please review the entered fields';
+      const validationDetail =
+        translatedFieldErrors.length > 0
+          ? isAr
+            ? 'تعذّر حفظ البيانات بسبب الحقول التالية:'
+            : 'Please correct the following fields:'
+          : sanitizeUserMessage(
+              error.detail,
+              isAr
+                ? 'بعض البيانات المدخلة غير صحيحة. يرجى مراجعتها والمحاولة مرة أخرى.'
+                : 'Some submitted values are invalid. Please review and try again.',
+            );
+      return {
+        title: sanitizeUserMessage(error.title, validationTitle),
+        detail: validationDetail,
+        showLoginCta: false,
+        isRateLimited: false,
+        fieldErrors: translatedFieldErrors,
+      };
+    }
+
+    if (error.status === 409) {
+      return {
+        title: sanitizeUserMessage(error.title, isAr ? 'تعارض في البيانات' : 'Conflict'),
+        detail: sanitizeUserMessage(
+          error.detail,
+          isAr ? 'هذه البيانات مسجّلة بالفعل.' : 'This record already exists.',
+        ),
+        showLoginCta: false,
+        isRateLimited: false,
+        fieldErrors: [],
+      };
+    }
+
     return {
       title: sanitizeUserMessage(error.title, genericTitle),
       detail: sanitizeUserMessage(error.detail, genericDetail),
       showLoginCta: false,
       isRateLimited: false,
+      fieldErrors: translatedFieldErrors,
     };
   }
 
@@ -192,6 +381,7 @@ export function getFriendlyErrorCopy(params: {
     detail: sanitizeUserMessage(rawMsg, genericDetail),
     showLoginCta: false,
     isRateLimited: false,
+    fieldErrors: [],
   };
 }
 

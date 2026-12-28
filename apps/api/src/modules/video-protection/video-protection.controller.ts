@@ -117,13 +117,25 @@ export class VideoProtectionController {
     @Query('lessonId') queryLessonId?: string,
   ) {
     const headerTitle = req.headers['x-video-title'];
-    let rawTitle = queryTitle || 'Lesson Video';
+    const headerFileName = req.headers['x-video-filename'];
+    let fileName: string | undefined;
+    if (typeof headerFileName === 'string' && headerFileName.trim()) {
+      try {
+        fileName = decodeURIComponent(headerFileName.trim()).slice(0, 200);
+      } catch {
+        fileName = headerFileName.trim().slice(0, 200);
+      }
+    }
+    let rawTitle = queryTitle || '';
     if (typeof headerTitle === 'string' && headerTitle.trim()) {
       try {
         rawTitle = decodeURIComponent(headerTitle.trim());
       } catch {
         rawTitle = headerTitle.trim();
       }
+    }
+    if (!rawTitle.trim()) {
+      rawTitle = fileName ? fileName.replace(/\.(mp4|mov|m4v)$/i, '').trim() : 'Lesson Video';
     }
     const headerLessonId = req.headers['x-lesson-id'];
     const lessonId =
@@ -134,6 +146,7 @@ export class VideoProtectionController {
       req,
       actor: user,
       title: rawTitle,
+      fileName,
       lessonId,
     });
   }

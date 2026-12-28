@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import {
   AccountTierCode,
+  CertificateDisplayMode,
   PortalType,
   SecuritySeverity,
   ThemeMode,
@@ -394,6 +395,10 @@ export class AuthService {
         shortName: this.buildShortName(dto.fullName),
         preferredLocale: dto.preferredLocale ?? 'ar',
         preferredTheme: ThemeMode.DARK,
+        certificateDisplayMode:
+          dto.certificateDisplayMode === 'FIRST_NAME_INITIAL'
+            ? CertificateDisplayMode.FIRST_NAME_INITIAL
+            : CertificateDisplayMode.FULL_NAME,
         status: UserStatus.ACTIVE,
         roleId: studentRole.id,
         accountTierId: freeTier.id,

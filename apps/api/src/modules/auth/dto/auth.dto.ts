@@ -44,6 +44,11 @@ export class RegisterDto {
   @IsOptional()
   @IsIn(['web', 'mobile'])
   clientMode?: 'web' | 'mobile';
+
+  @ApiPropertyOptional({ enum: ['FULL_NAME', 'FIRST_NAME_INITIAL'], default: 'FULL_NAME' })
+  @IsOptional()
+  @IsIn(['FULL_NAME', 'FIRST_NAME_INITIAL'])
+  certificateDisplayMode?: 'FULL_NAME' | 'FIRST_NAME_INITIAL';
 }
 
 export class LoginDto {

@@ -47,11 +47,12 @@ export class ListCoursesQueryDto extends PaginationQueryDto {
 }
 
 export class CreateCourseDto {
-  @ApiProperty()
+  @ApiPropertyOptional()
+  @IsOptional()
   @IsString()
   @Matches(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, { message: 'slug must be lowercase kebab-case' })
   @MaxLength(140)
-  slug!: string;
+  slug?: string;
 
   @ApiProperty()
   @IsString()
@@ -59,33 +60,33 @@ export class CreateCourseDto {
   @MaxLength(200)
   titleAr!: string;
 
-  @ApiProperty()
+  @ApiPropertyOptional()
+  @IsOptional()
   @IsString()
-  @MinLength(3)
   @MaxLength(200)
-  titleEn!: string;
+  titleEn?: string;
 
-  @ApiProperty()
+  @ApiPropertyOptional()
+  @IsOptional()
   @IsString()
-  @MinLength(5)
   @MaxLength(600)
-  summaryAr!: string;
+  summaryAr?: string;
 
-  @ApiProperty()
+  @ApiPropertyOptional()
+  @IsOptional()
   @IsString()
-  @MinLength(5)
   @MaxLength(600)
-  summaryEn!: string;
+  summaryEn?: string;
 
-  @ApiProperty()
+  @ApiPropertyOptional()
+  @IsOptional()
   @IsString()
-  @MinLength(10)
-  descriptionAr!: string;
+  descriptionAr?: string;
 
-  @ApiProperty()
+  @ApiPropertyOptional()
+  @IsOptional()
   @IsString()
-  @MinLength(10)
-  descriptionEn!: string;
+  descriptionEn?: string;
 
   @ApiProperty()
   @IsUUID()
@@ -126,8 +127,8 @@ export class CreateCourseDto {
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()
-  @MaxLength(255)
-  thumbnailKey?: string;
+  @MaxLength(500)
+  thumbnailKey?: string | null;
 
   @ApiPropertyOptional({ minimum: 0 })
   @IsOptional()
@@ -147,7 +148,6 @@ export class UpdateCourseDto {
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()
-  @MinLength(3)
   @MaxLength(200)
   titleEn?: string;
 
@@ -211,6 +211,12 @@ export class UpdateCourseDto {
 
   @ApiPropertyOptional()
   @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  thumbnailKey?: string | null;
+
+  @ApiPropertyOptional()
+  @IsOptional()
   @IsUUID()
   prerequisiteCourseId?: string | null;
 }
@@ -227,11 +233,11 @@ export class CreateModuleDto {
   @MaxLength(200)
   titleAr!: string;
 
-  @ApiProperty()
+  @ApiPropertyOptional()
+  @IsOptional()
   @IsString()
-  @MinLength(2)
   @MaxLength(200)
-  titleEn!: string;
+  titleEn?: string;
 
   @ApiPropertyOptional()
   @IsOptional()
@@ -261,7 +267,6 @@ export class UpdateModuleDto {
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()
-  @MinLength(2)
   @MaxLength(200)
   titleEn?: string;
 
@@ -288,11 +293,11 @@ export class CreateLessonDto {
   @MaxLength(200)
   titleAr!: string;
 
-  @ApiProperty()
+  @ApiPropertyOptional()
+  @IsOptional()
   @IsString()
-  @MinLength(2)
   @MaxLength(200)
-  titleEn!: string;
+  titleEn?: string;
 
   @ApiProperty({ enum: LessonType })
   @IsEnum(LessonType)

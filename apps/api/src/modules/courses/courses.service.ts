@@ -341,15 +341,52 @@ export class CoursesService {
       }
     }
 
+    const titleAr = dto.titleAr.trim();
+    const titleEn = dto.titleEn?.trim() || titleAr;
+    const summaryAr = dto.summaryAr?.trim() || titleAr;
+    const summaryEn = dto.summaryEn?.trim() || titleEn;
+    const descriptionAr =
+      dto.descriptionAr?.trim() || `${summaryAr} — دورة تعليمية ضمن أكاديمية إنفينوكس`;
+    const descriptionEn =
+      dto.descriptionEn?.trim() || `${summaryEn} — INFINOX Trading Academy educational course`;
+
+    const baseSlugCandidate = (dto.slug?.trim() || dto.titleEn?.trim() || '')
+      .toLowerCase()
+      .replace(/[^a-z0-9\s-]/g, '')
+      .replace(/\s+/g, '-')
+      .replace(/-+/g, '-')
+      .replace(/^-|-$/g, '')
+      .slice(0, 110);
+    const baseSlug = baseSlugCandidate || `course-${Date.now().toString(36)}`;
+    let uniqueSlug = baseSlug;
+    let suffix = 2;
+    while (
+      await this.prisma.course.findUnique({ where: { slug: uniqueSlug }, select: { id: true } })
+    ) {
+      uniqueSlug = `${baseSlug.slice(0, 120)}-${suffix}`;
+      suffix += 1;
+      if (suffix > 50) {
+        uniqueSlug = `course-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+        break;
+      }
+    }
+
+    const safeThumbnail =
+      typeof dto.thumbnailKey === 'string' && dto.thumbnailKey.trim()
+        ? /^(https:\/\/|\/(?!\/)|[a-zA-Z0-9][a-zA-Z0-9/_.-]*$)/.test(dto.thumbnailKey.trim())
+          ? dto.thumbnailKey.trim()
+          : null
+        : null;
+
     return this.prisma.course.create({
       data: {
-        slug: dto.slug,
-        titleAr: dto.titleAr,
-        titleEn: dto.titleEn,
-        summaryAr: dto.summaryAr,
-        summaryEn: dto.summaryEn,
-        descriptionAr: dto.descriptionAr,
-        descriptionEn: dto.descriptionEn,
+        slug: uniqueSlug,
+        titleAr,
+        titleEn,
+        summaryAr,
+        summaryEn,
+        descriptionAr,
+        descriptionEn,
         levelId: dto.levelId,
         instructorId,
         prerequisiteCourseId: dto.prerequisiteCourseId ?? null,
@@ -357,7 +394,7 @@ export class CoursesService {
         isExclusive: dto.isExclusive ?? false,
         ...(dto.targetPlatforms ? { targetPlatforms: dto.targetPlatforms } : {}),
         publishStatus: dto.publishStatus ?? PublishStatus.DRAFT,
-        thumbnailKey: dto.thumbnailKey ?? null,
+        thumbnailKey: safeThumbnail,
         estimatedMinutes: dto.estimatedMinutes ?? 0,
         publishedAt: dto.publishStatus === PublishStatus.PUBLISHED ? new Date() : null,
       },
@@ -383,12 +420,29 @@ export class CoursesService {
     }
 
     const data: Prisma.CourseUpdateInput = {};
-    if (dto.titleAr !== undefined) data.titleAr = dto.titleAr;
-    if (dto.titleEn !== undefined) data.titleEn = dto.titleEn;
-    if (dto.summaryAr !== undefined) data.summaryAr = dto.summaryAr;
-    if (dto.summaryEn !== undefined) data.summaryEn = dto.summaryEn;
-    if (dto.descriptionAr !== undefined) data.descriptionAr = dto.descriptionAr;
-    if (dto.descriptionEn !== undefined) data.descriptionEn = dto.descriptionEn;
+    if (dto.titleAr !== undefined) data.titleAr = dto.titleAr.trim();
+    if (dto.titleEn !== undefined) {
+      data.titleEn = dto.titleEn.trim() || dto.titleAr?.trim() || undefined;
+    }
+    if (dto.summaryAr !== undefined) data.summaryAr = dto.summaryAr.trim();
+    if (dto.summaryEn !== undefined) data.summaryEn = dto.summaryEn.trim();
+    if (dto.descriptionAr !== undefined) data.descriptionAr = dto.descriptionAr.trim();
+    if (dto.descriptionEn !== undefined) data.descriptionEn = dto.descriptionEn.trim();
+    if (dto.thumbnailKey !== undefined) {
+      const trimmedThumb = dto.thumbnailKey?.trim() ?? '';
+      if (!trimmedThumb) {
+        data.thumbnailKey = null;
+      } else if (/^(https:\/\/|\/(?!\/)|[a-zA-Z0-9][a-zA-Z0-9/_.-]*$)/.test(trimmedThumb)) {
+        data.thumbnailKey = trimmedThumb;
+      } else {
+        throw new AppException({
+          code: 'INVALID_THUMBNAIL_URL',
+          title: 'رابط صورة غير صالح',
+          detail: 'يرجى إدخال رابط صورة آمن يبدأ بـ https:// أو مسار محلي يبدأ بـ /.',
+          status: HttpStatus.BAD_REQUEST,
+        });
+      }
+    }
     if (dto.levelId !== undefined) data.level = { connect: { id: dto.levelId } };
     if (dto.instructorId !== undefined) data.instructor = { connect: { id: dto.instructorId } };
     if (dto.estimatedMinutes !== undefined) data.estimatedMinutes = dto.estimatedMinutes;
@@ -422,12 +476,14 @@ export class CoursesService {
 
   async addModule(courseId: string, dto: CreateModuleDto, actor: AuthenticatedUser) {
     await this.assertCourseWriteOwnership(courseId, actor);
+    const titleAr = dto.titleAr.trim();
+    const titleEn = dto.titleEn?.trim() || titleAr;
     return this.prisma.module.create({
       data: {
         courseId,
         sortOrder: dto.sortOrder,
-        titleAr: dto.titleAr,
-        titleEn: dto.titleEn,
+        titleAr,
+        titleEn,
         descriptionAr: dto.descriptionAr ?? null,
         descriptionEn: dto.descriptionEn ?? null,
       },
@@ -449,8 +505,8 @@ export class CoursesService {
       where: { id: moduleId },
       data: {
         ...(dto.sortOrder !== undefined ? { sortOrder: dto.sortOrder } : {}),
-        ...(dto.titleAr !== undefined ? { titleAr: dto.titleAr } : {}),
-        ...(dto.titleEn !== undefined ? { titleEn: dto.titleEn } : {}),
+        ...(dto.titleAr !== undefined ? { titleAr: dto.titleAr.trim() } : {}),
+        ...(dto.titleEn !== undefined ? { titleEn: dto.titleEn.trim() || mod.titleAr } : {}),
         ...(dto.descriptionAr !== undefined ? { descriptionAr: dto.descriptionAr } : {}),
         ...(dto.descriptionEn !== undefined ? { descriptionEn: dto.descriptionEn } : {}),
       },
@@ -484,12 +540,15 @@ export class CoursesService {
     }
     await this.assertCourseWriteOwnership(mod.courseId, actor);
 
+    const titleAr = dto.titleAr.trim();
+    const titleEn = dto.titleEn?.trim() || titleAr;
+
     return this.prisma.lesson.create({
       data: {
         moduleId,
         sortOrder: dto.sortOrder,
-        titleAr: dto.titleAr,
-        titleEn: dto.titleEn,
+        titleAr,
+        titleEn,
         lessonType: dto.lessonType,
         durationSeconds: dto.durationSeconds ?? 0,
         videoAssetId: dto.videoAssetId ?? null,

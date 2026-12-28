@@ -408,6 +408,12 @@ export interface FxboStatusResponse {
   lastSyncedAt?: string | null;
 }
 
+export interface ProblemFieldError {
+  field: string;
+  code: string;
+  message: string;
+}
+
 export interface ProblemDetailsPayload {
   type?: string;
   title?: string;
@@ -418,4 +424,5 @@ export interface ProblemDetailsPayload {
   requestId?: string;
   timestamp?: string;
   invalidParams?: Array<{ name: string; reason: string }>;
+  fieldErrors?: ProblemFieldError[];
 }

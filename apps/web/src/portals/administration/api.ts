@@ -429,6 +429,9 @@ export const administrationApi = {
         messageAr: string;
         messageEn: string;
       };
+      storage?: {
+        writable: boolean;
+      };
     }>('/video-assets/system-status'),
 
   listVideoAssets: () => adminHttpClient.request<Array<VideoAssetRecord & { errorMessage?: string | null; lessons?: Array<{ id: string; titleAr: string; titleEn: string; module?: { courseId: string; course?: { id: string; titleAr: string; titleEn: string } } }> }>>('/video-assets'),
@@ -446,31 +449,66 @@ export const administrationApi = {
     file: File;
     title: string;
     lessonId?: string;
-    onProgress?: (percent: number) => void;
-  }): Promise<{ asset: VideoAssetRecord; linkedLessonId: string | null }> =>
+    signal?: AbortSignal;
+    onProgress?: (percent: number, loadedBytes: number, totalBytes: number) => void;
+    onUploadSent?: () => void;
+  }): Promise<{
+    asset: VideoAssetRecord & { errorMessage?: string | null };
+    linkedLessonId: string | null;
+    uploadedBytes?: number;
+    fileName?: string | null;
+  }> =>
     new Promise((resolve, reject) => {
+      if (params.signal?.aborted) {
+        reject(new DOMException('Upload cancelled', 'AbortError'));
+        return;
+      }
+
       const xhr = new XMLHttpRequest();
       const query = new URLSearchParams({ title: params.title.trim() });
       if (params.lessonId) query.set('lessonId', params.lessonId);
+      const mimeType =
+        params.file.type && /^video\/(mp4|quicktime|x-m4v)$/i.test(params.file.type)
+          ? params.file.type
+          : 'application/octet-stream';
+
+      const onAbort = () => {
+        xhr.abort();
+      };
+      params.signal?.addEventListener('abort', onAbort, { once: true });
+
+      const cleanup = () => {
+        params.signal?.removeEventListener('abort', onAbort);
+      };
+
       xhr.open('POST', buildApiUrl(`/video-assets/upload?${query.toString()}`), true);
       xhr.withCredentials = true;
       xhr.timeout = 300_000;
       xhr.setRequestHeader('Accept', 'application/json');
-      xhr.setRequestHeader('Content-Type', 'video/mp4');
+      xhr.setRequestHeader('Content-Type', mimeType);
       xhr.setRequestHeader('X-Requested-With', 'INFINOX-Academy-Web');
       xhr.setRequestHeader('X-Portal-Type', 'ADMINISTRATION');
       xhr.setRequestHeader('X-Video-Title', encodeURIComponent(params.title.trim()));
+      xhr.setRequestHeader('X-Video-Filename', encodeURIComponent(params.file.name || 'video.mp4'));
       if (params.lessonId) {
         xhr.setRequestHeader('X-Lesson-Id', params.lessonId);
       }
 
       xhr.upload.onprogress = (evt) => {
         if (evt.lengthComputable && params.onProgress) {
-          params.onProgress(Math.min(100, Math.round((evt.loaded / evt.total) * 100)));
+          const pct = Math.min(100, Math.round((evt.loaded / evt.total) * 100));
+          params.onProgress(pct, evt.loaded, evt.total);
+        }
+      };
+
+      xhr.upload.onload = () => {
+        if (params.onUploadSent) {
+          params.onUploadSent();
         }
       };
 
       xhr.onload = () => {
+        cleanup();
         if (xhr.status >= 200 && xhr.status < 300) {
           try {
             resolve(JSON.parse(xhr.responseText));
@@ -486,16 +524,38 @@ export const administrationApi = {
               status: payload.status ?? xhr.status,
               code: payload.code ?? 'UPLOAD_FAILED',
               title: payload.title ?? 'فشل رفع الفيديو',
-              detail: payload.detail ?? 'تعذّر رفع أو تشفير ملف الفيديو. يرجى المحاولة مرة أخرى.',
+              detail: payload.detail ?? 'تعذّر رفع أو معالجة ملف الفيديو. يرجى المحاولة مرة أخرى.',
+              invalidParams: Array.isArray(payload.invalidParams) ? payload.invalidParams : [],
+              fieldErrors: Array.isArray(payload.fieldErrors) ? payload.fieldErrors : [],
             }),
           );
         } catch {
-          reject(new Error('تعذّر رفع ملف الفيديو. تأكد من الاتصال وحجم الملف.'));
+          reject(
+            new ProblemDetailsError({
+              status: xhr.status || 500,
+              code: xhr.status === 413 ? 'VIDEO_FILE_TOO_LARGE' : 'UPLOAD_FAILED',
+              title: 'فشل رفع الفيديو',
+              detail:
+                xhr.status === 413
+                  ? 'حجم الفيديو أكبر من الحد المسموح به على الخادم.'
+                  : 'تعذّر رفع ملف الفيديو. تأكد من الاتصال وحجم الملف.',
+            }),
+          );
         }
       };
 
-      xhr.onerror = () => reject(new Error('انقطع الاتصال بالخادم أثناء رفع الفيديو.'));
-      xhr.ontimeout = () => reject(new Error('استغرق رفع الفيديو وقتًا أطول من المسموح.'));
+      xhr.onabort = () => {
+        cleanup();
+        reject(new DOMException('Upload cancelled', 'AbortError'));
+      };
+      xhr.onerror = () => {
+        cleanup();
+        reject(new Error('انقطع الاتصال بالخادم أثناء رفع الفيديو.'));
+      };
+      xhr.ontimeout = () => {
+        cleanup();
+        reject(new Error('استغرق رفع الفيديو وقتًا أطول من المسموح.'));
+      };
       xhr.send(params.file);
     }),
 
@@ -686,18 +746,19 @@ export const administrationApi = {
     adminHttpClient.request<Record<string, unknown>>(`/courses/admin/${encodeURIComponent(courseId)}`),
 
   createCourse: (payload: {
-    slug: string;
+    slug?: string;
     titleAr: string;
-    titleEn: string;
-    summaryAr: string;
-    summaryEn: string;
-    descriptionAr: string;
-    descriptionEn: string;
+    titleEn?: string;
+    summaryAr?: string;
+    summaryEn?: string;
+    descriptionAr?: string;
+    descriptionEn?: string;
     levelId: string;
     instructorId?: string;
     requiredTier: AccountTierCode;
     targetPlatforms: Array<'MT4' | 'MT5' | 'IX_APP' | 'IX_SOCIAL'>;
     publishStatus: 'DRAFT' | 'IN_REVIEW' | 'PUBLISHED' | 'ARCHIVED';
+    thumbnailKey?: string | null;
     isExclusive?: boolean;
     estimatedMinutes?: number;
   }) =>
@@ -720,6 +781,7 @@ export const administrationApi = {
       requiredTier: AccountTierCode;
       targetPlatforms: Array<'MT4' | 'MT5' | 'IX_APP' | 'IX_SOCIAL'>;
       publishStatus: 'DRAFT' | 'IN_REVIEW' | 'PUBLISHED' | 'ARCHIVED';
+      thumbnailKey: string | null;
       isExclusive: boolean;
       estimatedMinutes: number;
     }>,
@@ -737,7 +799,7 @@ export const administrationApi = {
 
   addModule: (
     courseId: string,
-    payload: { sortOrder: number; titleAr: string; titleEn: string; descriptionAr?: string; descriptionEn?: string },
+    payload: { sortOrder: number; titleAr: string; titleEn?: string; descriptionAr?: string; descriptionEn?: string },
   ) =>
     adminHttpClient.request<Record<string, unknown>>(
       `/courses/${encodeURIComponent(courseId)}/modules`,
@@ -764,7 +826,7 @@ export const administrationApi = {
     payload: {
       sortOrder: number;
       titleAr: string;
-      titleEn: string;
+      titleEn?: string;
       lessonType: 'ENCRYPTED_VIDEO' | 'ARTICLE' | 'LIVE_REPLAY';
       durationSeconds?: number;
       videoAssetId?: string;

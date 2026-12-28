@@ -1,7 +1,8 @@
 import { HttpStatus, Injectable, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { createReadStream, type ReadStream } from 'node:fs';
-import { mkdir, readFile, realpath, rm, stat, unlink } from 'node:fs/promises';
+import { constants, createReadStream, type ReadStream } from 'node:fs';
+import { access, mkdir, readFile, realpath, rm, stat, unlink } from 'node:fs/promises';
+import * as os from 'node:os';
 import * as path from 'node:path';
 import { AppException } from '../../common/exceptions/app.exception';
 import { PinoLoggerService } from '../../common/logger/pino-logger.service';
@@ -17,6 +18,22 @@ export interface ResolvedSegmentStream {
   contentType: string;
 }
 
+export function resolveStorageRootPath(configured?: string | null, cwd = process.cwd()): string {
+  const trimmed = (configured ?? '').trim();
+  if (trimmed) {
+    if (trimmed === '~') return os.homedir();
+    if (trimmed.startsWith('~/') || trimmed.startsWith('~\\')) {
+      return path.resolve(os.homedir(), trimmed.slice(2));
+    }
+    return path.resolve(trimmed);
+  }
+  // On cPanel, app.js chdirs into ~/infinox-api/app -> default resolves to ~/infinox-api/video-storage
+  // (outside both public_html/ and app/ so rsync --delete with --exclude='video-storage/' never wipes videos).
+  return path.basename(cwd) === 'app'
+    ? path.resolve(cwd, '../video-storage')
+    : path.resolve(cwd, 'video-storage');
+}
+
 @Injectable()
 export class LocalHlsStorageService {
   private readonly storageRoot: string;
@@ -26,16 +43,7 @@ export class LocalHlsStorageService {
     @Optional() logger?: PinoLoggerService,
   ) {
     const configured = config.get('VIDEO_STORAGE_DIR', { infer: true })?.trim();
-    if (configured) {
-      this.storageRoot = path.resolve(configured);
-    } else {
-      // On cPanel, app.js chdirs into ~/infinox-api/app -> default resolves to ~/infinox-api/video-storage
-      // (outside both public_html/ and app/ so rsync --delete with --exclude='video-storage/' never wipes videos).
-      this.storageRoot =
-        path.basename(process.cwd()) === 'app'
-          ? path.resolve(process.cwd(), '../video-storage')
-          : path.resolve(process.cwd(), 'video-storage');
-    }
+    this.storageRoot = resolveStorageRootPath(configured);
 
     logger?.log(
       {
@@ -49,6 +57,16 @@ export class LocalHlsStorageService {
 
   getStorageRoot(): string {
     return this.storageRoot;
+  }
+
+  async checkStorageWritable(): Promise<{ writable: boolean }> {
+    try {
+      await mkdir(this.storageRoot, { recursive: true, mode: 0o700 });
+      await access(this.storageRoot, constants.W_OK | constants.R_OK);
+      return { writable: true };
+    } catch {
+      return { writable: false };
+    }
   }
 
   assertValidVideoId(videoId: string): string {
@@ -102,6 +120,7 @@ export class LocalHlsStorageService {
   }
 
   async ensureTempUploadDir(): Promise<string> {
+    await mkdir(this.storageRoot, { recursive: true, mode: 0o700 });
     const dir = this.getTempUploadDir();
     await mkdir(dir, { recursive: true, mode: 0o700 });
     return dir;

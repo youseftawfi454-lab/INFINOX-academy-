@@ -41,6 +41,15 @@ export default function ClientRegisterPage() {
   const [acceptedRiskNotice, setAcceptedRiskNotice] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+
+  const passwordChecks = {
+    length: password.length >= 10 && password.length <= 128,
+    upper: /[A-Z]/.test(password),
+    lower: /[a-z]/.test(password),
+    digit: /\d/.test(password),
+    symbol: /[^A-Za-z0-9]/.test(password),
+  };
 
   const handleToggleLocale = () => {
     const nextLocale: SupportedLocale = locale === 'ar' ? 'en' : 'ar';
@@ -50,53 +59,67 @@ export default function ClientRegisterPage() {
     }
   };
 
+  const clearFieldError = (field: string) => {
+    setFieldErrors((prev) => {
+      if (!prev[field]) return prev;
+      const next = { ...prev };
+      delete next[field];
+      return next;
+    });
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    const nextErrors: Record<string, string> = {};
 
-    if (fullName.trim().length < 2) {
-      setError(
-        new Error(
-          isAr ? 'يرجى إدخال الاسم الكامل (حرفان على الأقل).' : 'Please enter your full name.',
-        ),
-      );
-      return;
+    const cleanName = fullName.trim();
+    if (cleanName.length < 2) {
+      nextErrors.fullName = isAr
+        ? 'يرجى إدخال الاسم الكامل (حرفان على الأقل).'
+        : 'Please enter your full name (at least 2 characters).';
+    } else if (cleanName.length > 160) {
+      nextErrors.fullName = isAr
+        ? 'الاسم الكامل يجب ألا يتجاوز 160 حرفًا.'
+        : 'Full name must be 160 characters or less.';
+    }
+
+    const cleanEmail = email.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(cleanEmail)) {
+      nextErrors.email = isAr
+        ? 'يرجى إدخال بريد إلكتروني صحيح.'
+        : 'Please enter a valid email address.';
     }
 
     if (!isPasswordStrong(password)) {
-      setError(
-        new Error(
-          isAr
-            ? 'يجب أن تتكون كلمة المرور من 10 أحرف على الأقل وتشمل حرفاً كبيراً وحرفاً صغيراً ورقماً ورمزاً خاصاً.'
-            : 'Password must be at least 10 characters with uppercase, lowercase, number, and symbol.',
-        ),
-      );
-      return;
+      nextErrors.password = isAr
+        ? 'يجب أن تستوفي كلمة المرور جميع الشروط الموضحة أدناه.'
+        : 'Password must meet all requirements shown below.';
     }
 
     if (password !== confirmPassword) {
-      setError(
-        new Error(isAr ? 'كلمتا المرور غير متطابقتين.' : 'Passwords do not match.'),
-      );
-      return;
+      nextErrors.confirmPassword = isAr
+        ? 'كلمتا المرور غير متطابقتين.'
+        : 'Passwords do not match.';
     }
 
     if (!acceptedRiskNotice) {
-      setError(
-        new Error(
-          isAr
-            ? 'يرجى الموافقة على إقرار أن المحتوى تعليمي فقط.'
-            : 'Please acknowledge the educational disclaimer.',
-        ),
-      );
+      nextErrors.acceptedRiskNotice = isAr
+        ? 'يرجى الموافقة على إقرار أن المحتوى تعليمي فقط.'
+        : 'Please acknowledge the educational disclaimer.';
+    }
+
+    if (Object.keys(nextErrors).length > 0) {
+      setFieldErrors(nextErrors);
       return;
     }
 
+    setFieldErrors({});
     setSubmitting(true);
     try {
       await register({
-        fullName: fullName.trim(),
-        email: email.trim().toLowerCase(),
+        fullName: cleanName,
+        email: cleanEmail,
         password,
         preferredLocale: locale,
         certificateDisplayMode: certMode,
@@ -166,12 +189,12 @@ export default function ClientRegisterPage() {
             </p>
           </div>
 
-          <ProblemAlert error={error} />
+          <ProblemAlert error={error} loginHref={`/${locale}/clients/login`} />
 
-          <form onSubmit={handleSubmit} className="space-y-4">
+          <form onSubmit={handleSubmit} noValidate className="space-y-4">
             <div className="space-y-1.5">
               <label htmlFor="reg-fullname" className="block text-xs font-medium text-portal-secondary">
-                {isAr ? 'الاسم الكامل' : 'Full Name'}
+                {isAr ? 'الاسم الكامل' : 'Full Name'} <span className="text-red-400">*</span>
               </label>
               <div className="relative">
                 <User className="pointer-events-none absolute inset-y-0 start-3 my-auto h-4 w-4 text-portal-muted" />
@@ -180,16 +203,24 @@ export default function ClientRegisterPage() {
                   type="text"
                   required
                   value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
+                  onChange={(e) => {
+                    setFullName(e.target.value);
+                    clearFieldError('fullName');
+                  }}
                   placeholder={isAr ? 'أحمد العلي' : 'Ahmad Al-Ali'}
-                  className="h-11 w-full rounded-cta border border-portal-border bg-portal-input ps-10 pe-3.5 text-xs text-portal-ink focus:border-gold-cta focus:outline-none"
+                  className={`h-11 w-full rounded-cta border bg-portal-input ps-10 pe-3.5 text-xs text-portal-ink focus:border-gold-cta focus:outline-none ${
+                    fieldErrors.fullName ? 'border-red-500/70' : 'border-portal-border'
+                  }`}
                 />
               </div>
+              {fieldErrors.fullName ? (
+                <p className="text-[11px] text-red-400">{fieldErrors.fullName}</p>
+              ) : null}
             </div>
 
             <div className="space-y-1.5">
               <label htmlFor="reg-email" className="block text-xs font-medium text-portal-secondary">
-                {isAr ? 'البريد الإلكتروني' : 'Email Address'}
+                {isAr ? 'البريد الإلكتروني' : 'Email Address'} <span className="text-red-400">*</span>
               </label>
               <div className="relative">
                 <Mail className="pointer-events-none absolute inset-y-0 start-3 my-auto h-4 w-4 text-portal-muted" />
@@ -199,51 +230,98 @@ export default function ClientRegisterPage() {
                   required
                   dir="ltr"
                   value={email}
-                  onChange={(e) => setEmail(e.target.value)}
+                  onChange={(e) => {
+                    setEmail(e.target.value);
+                    clearFieldError('email');
+                  }}
                   placeholder="you@example.com"
-                  className="h-11 w-full rounded-cta border border-portal-border bg-portal-input ps-10 pe-3.5 text-xs text-portal-ink focus:border-gold-cta focus:outline-none"
+                  className={`h-11 w-full rounded-cta border bg-portal-input ps-10 pe-3.5 text-xs text-portal-ink focus:border-gold-cta focus:outline-none ${
+                    fieldErrors.email ? 'border-red-500/70' : 'border-portal-border'
+                  }`}
                 />
               </div>
+              {fieldErrors.email ? (
+                <p className="text-[11px] text-red-400">{fieldErrors.email}</p>
+              ) : null}
             </div>
 
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div className="space-y-1.5">
-                <label htmlFor="reg-pass" className="block text-xs font-medium text-portal-secondary">
-                  {isAr ? 'كلمة المرور' : 'Password'}
-                </label>
-                <div className="relative">
-                  <Lock className="pointer-events-none absolute inset-y-0 start-3 my-auto h-4 w-4 text-portal-muted" />
-                  <input
-                    id="reg-pass"
-                    type="password"
-                    required
-                    dir="ltr"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Min 10 chars"
-                    className="h-11 w-full rounded-cta border border-portal-border bg-portal-input ps-10 pe-3.5 text-xs text-portal-ink focus:border-gold-cta focus:outline-none"
-                  />
+            <div className="space-y-2">
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <label htmlFor="reg-pass" className="block text-xs font-medium text-portal-secondary">
+                    {isAr ? 'كلمة المرور' : 'Password'} <span className="text-red-400">*</span>
+                  </label>
+                  <div className="relative">
+                    <Lock className="pointer-events-none absolute inset-y-0 start-3 my-auto h-4 w-4 text-portal-muted" />
+                    <input
+                      id="reg-pass"
+                      type="password"
+                      required
+                      dir="ltr"
+                      value={password}
+                      onChange={(e) => {
+                        setPassword(e.target.value);
+                        clearFieldError('password');
+                      }}
+                      placeholder="Min 10 chars"
+                      className={`h-11 w-full rounded-cta border bg-portal-input ps-10 pe-3.5 text-xs text-portal-ink focus:border-gold-cta focus:outline-none ${
+                        fieldErrors.password ? 'border-red-500/70' : 'border-portal-border'
+                      }`}
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label htmlFor="reg-confirm" className="block text-xs font-medium text-portal-secondary">
+                    {isAr ? 'تأكيد كلمة المرور' : 'Confirm Password'} <span className="text-red-400">*</span>
+                  </label>
+                  <div className="relative">
+                    <Lock className="pointer-events-none absolute inset-y-0 start-3 my-auto h-4 w-4 text-portal-muted" />
+                    <input
+                      id="reg-confirm"
+                      type="password"
+                      required
+                      dir="ltr"
+                      value={confirmPassword}
+                      onChange={(e) => {
+                        setConfirmPassword(e.target.value);
+                        clearFieldError('confirmPassword');
+                      }}
+                      placeholder="••••••••••"
+                      className={`h-11 w-full rounded-cta border bg-portal-input ps-10 pe-3.5 text-xs text-portal-ink focus:border-gold-cta focus:outline-none ${
+                        fieldErrors.confirmPassword ? 'border-red-500/70' : 'border-portal-border'
+                      }`}
+                    />
+                  </div>
                 </div>
               </div>
 
-              <div className="space-y-1.5">
-                <label htmlFor="reg-confirm" className="block text-xs font-medium text-portal-secondary">
-                  {isAr ? 'تأكيد كلمة المرور' : 'Confirm Password'}
-                </label>
-                <div className="relative">
-                  <Lock className="pointer-events-none absolute inset-y-0 start-3 my-auto h-4 w-4 text-portal-muted" />
-                  <input
-                    id="reg-confirm"
-                    type="password"
-                    required
-                    dir="ltr"
-                    value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
-                    placeholder="••••••••••"
-                    className="h-11 w-full rounded-cta border border-portal-border bg-portal-input ps-10 pe-3.5 text-xs text-portal-ink focus:border-gold-cta focus:outline-none"
-                  />
-                </div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-3 gap-y-1 rounded-lg border border-portal-border/80 bg-portal-elevated/60 px-3 py-2 text-[10px]">
+                {[
+                  { ok: passwordChecks.length, label: isAr ? '10 أحرف على الأقل' : '10+ characters' },
+                  { ok: passwordChecks.upper, label: isAr ? 'حرف كبير (A-Z)' : 'Uppercase (A-Z)' },
+                  { ok: passwordChecks.lower, label: isAr ? 'حرف صغير (a-z)' : 'Lowercase (a-z)' },
+                  { ok: passwordChecks.digit, label: isAr ? 'رقم (0-9)' : 'Number (0-9)' },
+                  { ok: passwordChecks.symbol, label: isAr ? 'رمز خاص (!@#$)' : 'Symbol (!@#$)' },
+                ].map((rule) => (
+                  <span
+                    key={rule.label}
+                    className={`flex items-center gap-1 ${
+                      rule.ok ? 'text-emerald-400 font-semibold' : 'text-portal-muted'
+                    }`}
+                  >
+                    <CheckCircle2 className="h-3 w-3 shrink-0" />
+                    <span>{rule.label}</span>
+                  </span>
+                ))}
               </div>
+
+              {fieldErrors.password ? (
+                <p className="text-[11px] text-red-400">{fieldErrors.password}</p>
+              ) : null}
+              {fieldErrors.confirmPassword ? (
+                <p className="text-[11px] text-red-400">{fieldErrors.confirmPassword}</p>
+              ) : null}
             </div>
 
             <div className="space-y-1.5">
@@ -309,19 +387,27 @@ export default function ClientRegisterPage() {
               ) : null}
             </div>
 
-            <label className="flex items-start gap-2.5 text-[11px] text-portal-secondary cursor-pointer">
-              <input
-                type="checkbox"
-                checked={acceptedRiskNotice}
-                onChange={(e) => setAcceptedRiskNotice(e.target.checked)}
-                className="mt-0.5 h-4 w-4 accent-[#F5C400]"
-              />
-              <span>
-                {isAr
-                  ? 'أقرّ بأن جميع الدورات والجلسات والمواد التعليمية هي لأغراض تعليمية فقط ولا تشكّل نصيحة استثمارية.'
-                  : 'I acknowledge that all academy courses, sessions, and materials are strictly for educational purposes.'}
-              </span>
-            </label>
+            <div className="space-y-1">
+              <label className="flex items-start gap-2.5 text-[11px] text-portal-secondary cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={acceptedRiskNotice}
+                  onChange={(e) => {
+                    setAcceptedRiskNotice(e.target.checked);
+                    clearFieldError('acceptedRiskNotice');
+                  }}
+                  className="mt-0.5 h-4 w-4 accent-[#F5C400]"
+                />
+                <span>
+                  {isAr
+                    ? 'أقرّ بأن جميع الدورات والجلسات والمواد التعليمية هي لأغراض تعليمية فقط ولا تشكّل نصيحة استثمارية.'
+                    : 'I acknowledge that all academy courses, sessions, and materials are strictly for educational purposes.'}
+                </span>
+              </label>
+              {fieldErrors.acceptedRiskNotice ? (
+                <p className="text-[11px] text-red-400 ps-6">{fieldErrors.acceptedRiskNotice}</p>
+              ) : null}
+            </div>
 
             <button
               type="submit"

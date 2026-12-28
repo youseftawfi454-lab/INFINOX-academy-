@@ -73,6 +73,9 @@ async function bootstrap(): Promise<void> {
       'X-Portal-Type',
       'X-Requested-With',
       'X-Playback-License',
+      'X-Video-Title',
+      'X-Lesson-Id',
+      'X-Video-Filename',
     ],
     exposedHeaders: ['X-Request-Id', 'X-RateLimit-Limit', 'X-RateLimit-Remaining', 'Retry-After'],
   });

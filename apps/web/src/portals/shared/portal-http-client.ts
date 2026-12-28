@@ -114,6 +114,7 @@ async function parseProblemResponse(response: Response): Promise<ProblemDetailsE
           : 'The request could not be completed.'),
       requestId: payload.requestId,
       invalidParams: payload.invalidParams ?? [],
+      fieldErrors: payload.fieldErrors ?? [],
       retryAfterSeconds,
     });
   } catch {

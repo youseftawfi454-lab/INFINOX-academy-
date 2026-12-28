@@ -1,8 +1,18 @@
 'use client';
 
-import React, { useCallback, useEffect, useRef, useState, useTransition } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState, useTransition } from 'react';
+import Link from 'next/link';
 import { administrationApi } from '@/portals/administration/api';
+import {
+  buildCourseCreatePayload,
+  DEFAULT_MAX_VIDEO_BYTES,
+  formatDurationLabel,
+  formatFileSize,
+  isSupportedVideoFile,
+  type LessonUploadTracker,
+} from '@/portals/administration/course-upload-helpers';
 import type { AccountTierCode, AdminInstructorRecord } from '@/portals/administration/types';
+import { ProtectedVideoPlayer } from '@/components/video/ProtectedVideoPlayer';
 import {
   ActionButton,
   PortalCard,
@@ -15,18 +25,27 @@ import {
   formatPublishStatusLabel,
   formatSafeDate,
   formatVideoStatusLabel,
+  getFriendlyErrorCopy,
 } from '@/lib/i18n/friendly-error';
 import {
   AlertTriangle,
+  ArrowDown,
+  ArrowUp,
   BookOpen,
   CheckCircle2,
   Edit3,
+  ExternalLink,
+  Eye,
+  Film,
   Loader2,
   Plus,
+  RotateCcw,
+  Search,
   Star,
   Trash2,
   Upload,
   Video,
+  X,
 } from 'lucide-react';
 
 type PlatformCode = 'MT4' | 'MT5' | 'IX_APP' | 'IX_SOCIAL';
@@ -48,6 +67,7 @@ interface LessonVideoAsset {
   status: string;
   durationSeconds: number;
   errorMessage?: string | null;
+  createdAt?: string | null;
 }
 
 interface AdminLesson {
@@ -82,6 +102,7 @@ interface AdminCourseItem {
   summaryEn?: string;
   descriptionAr?: string;
   descriptionEn?: string;
+  thumbnailKey?: string | null;
   levelId?: string;
   instructorId?: string;
   requiredTier?: AccountTierCode;
@@ -107,18 +128,13 @@ interface CourseReviewRow {
   course?: { titleAr?: string; slug?: string };
 }
 
-const ALL_PLATFORMS: PlatformCode[] = ['MT4', 'MT5', 'IX_APP', 'IX_SOCIAL'];
+type ConfirmTarget =
+  | { kind: 'course'; course: AdminCourseItem }
+  | { kind: 'module'; mod: AdminModule }
+  | { kind: 'lesson'; lesson: AdminLesson }
+  | { kind: 'video'; lesson: AdminLesson };
 
-function slugifyCourse(value: string): string {
-  const cleaned = value
-    .toLowerCase()
-    .trim()
-    .replace(/[^a-z0-9\s-]/g, '')
-    .replace(/\s+/g, '-')
-    .replace(/-+/g, '-')
-    .replace(/^-|-$/g, '');
-  return cleaned || `course-${Date.now().toString(36)}`;
-}
+const ALL_PLATFORMS: PlatformCode[] = ['MT4', 'MT5', 'IX_APP', 'IX_SOCIAL'];
 
 function getPublishBadgeClass(status: string | undefined): string {
   if (status === 'PUBLISHED') {
@@ -145,12 +161,19 @@ export default function AdminCoursesPage() {
     available: boolean;
     messageAr: string;
   } | null>(null);
+  const [storageWritable, setStorageWritable] = useState<boolean>(true);
 
   const [activeTab, setActiveTab] = useState<'courses' | 'reviews'>('courses');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<unknown>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
+
+  // Search & Filter state
+  const [searchQuery, setSearchQuery] = useState('');
+  const [filterStatus, setFilterStatus] = useState<PublishStatus | ''>('');
+  const [filterLevel, setFilterLevel] = useState('');
+  const [filterTier, setFilterTier] = useState<AccountTierCode | ''>('');
 
   // Course Create / Edit Modal
   const [courseModalOpen, setCourseModalOpen] = useState(false);
@@ -162,6 +185,7 @@ export default function AdminCoursesPage() {
   const [summaryEn, setSummaryEn] = useState('');
   const [descriptionAr, setDescriptionAr] = useState('');
   const [descriptionEn, setDescriptionEn] = useState('');
+  const [thumbnailKey, setThumbnailKey] = useState('');
   const [levelId, setLevelId] = useState('');
   const [instructorId, setInstructorId] = useState('');
   const [requiredTier, setRequiredTier] = useState<AccountTierCode>('ACADEMY_FREE');
@@ -169,29 +193,42 @@ export default function AdminCoursesPage() {
   const [publishStatus, setPublishStatus] = useState<PublishStatus>('PUBLISHED');
   const [estimatedMinutes, setEstimatedMinutes] = useState(60);
 
-  // Module & Lesson Management inside Edit Modal
+  // Module Management
   const [newModTitleAr, setNewModTitleAr] = useState('');
   const [newModTitleEn, setNewModTitleEn] = useState('');
+  const [editingModuleId, setEditingModuleId] = useState<string | null>(null);
+  const [editModTitleAr, setEditModTitleAr] = useState('');
+  const [editModTitleEn, setEditModTitleEn] = useState('');
+
+  // Lesson Management
   const [activeLessonModuleId, setActiveLessonModuleId] = useState<string | null>(null);
+  const [editingLesson, setEditingLesson] = useState<AdminLesson | null>(null);
   const [lessonTitleAr, setLessonTitleAr] = useState('');
   const [lessonTitleEn, setLessonTitleEn] = useState('');
   const [lessonType, setLessonType] = useState<LessonType>('ENCRYPTED_VIDEO');
+  const [lessonContentAr, setLessonContentAr] = useState('');
+  const [lessonDurationMin, setLessonDurationMin] = useState<string>('');
   const [lessonPreview, setLessonPreview] = useState(false);
   const [lessonStatus, setLessonStatus] = useState<PublishStatus>('PUBLISHED');
-  const [editingLesson, setEditingLesson] = useState<AdminLesson | null>(null);
 
-  // Direct MP4 upload per lesson
-  const [uploadingLessonId, setUploadingLessonId] = useState<string | null>(null);
-  const [uploadProgress, setUploadProgress] = useState<number>(0);
+  // 5-stage Upload lifecycle per lesson
+  const [uploadTrackers, setUploadTrackers] = useState<Record<string, LessonUploadTracker>>({});
+  const [uploadedSizesByAsset, setUploadedSizesByAsset] = useState<Record<string, number>>({});
+  const uploadControllersRef = useRef<Record<string, AbortController>>({});
+  const lastFilesByLessonRef = useRef<Record<string, File>>({});
   const pollingTimerRef = useRef<number | null>(null);
 
-  // Delete confirmation modal
-  const [confirmDeleteCourse, setConfirmDeleteCourse] = useState<AdminCourseItem | null>(null);
+  // Preview video modal (admin-only playback session)
+  const [previewLesson, setPreviewLesson] = useState<AdminLesson | null>(null);
 
-  const showSuccess = (message: string) => {
+  // Unified delete confirmation modal
+  const [confirmTarget, setConfirmTarget] = useState<ConfirmTarget | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
+  const showSuccess = useCallback((message: string) => {
     setNotice(message);
-    window.setTimeout(() => setNotice((prev) => (prev === message ? null : prev)), 4000);
-  };
+    window.setTimeout(() => setNotice((prev) => (prev === message ? null : prev)), 4500);
+  }, []);
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -214,6 +251,9 @@ export default function AdminCoursesPage() {
           messageAr: sysRes.ffmpeg.messageAr,
         });
       }
+      if (sysRes?.storage) {
+        setStorageWritable(Boolean(sysRes.storage.writable));
+      }
       setError(null);
     } catch (err) {
       setError(err);
@@ -224,8 +264,10 @@ export default function AdminCoursesPage() {
 
   useEffect(() => {
     void fetchData();
+    const controllersRef = uploadControllersRef;
     return () => {
       if (pollingTimerRef.current) window.clearInterval(pollingTimerRef.current);
+      Object.values(controllersRef.current).forEach((ctrl) => ctrl.abort());
     };
   }, [fetchData]);
 
@@ -248,18 +290,54 @@ export default function AdminCoursesPage() {
     }
     if (!courseModalOpen || !editingCourse) return;
 
-    const hasPendingVideo = (editingCourse.modules ?? []).some((mod) =>
-      (mod.lessons ?? []).some((lesson) => {
+    const pendingAssets: Array<{ lessonId: string; assetId: string }> = [];
+    for (const mod of editingCourse.modules ?? []) {
+      for (const lesson of mod.lessons ?? []) {
         const s = lesson.videoAsset?.status;
-        return s === 'UPLOADING' || s === 'QUEUED' || s === 'TRANSCODING';
-      }),
-    );
+        if (lesson.videoAsset?.id && (s === 'UPLOADING' || s === 'QUEUED' || s === 'TRANSCODING')) {
+          pendingAssets.push({ lessonId: lesson.id, assetId: lesson.videoAsset.id });
+        }
+      }
+    }
 
-    if (!hasPendingVideo) return;
+    if (pendingAssets.length === 0) return;
 
-    pollingTimerRef.current = window.setInterval(() => {
-      void reloadEditingCourse(editingCourse.id);
-    }, 4000);
+    pollingTimerRef.current = window.setInterval(async () => {
+      let changed = false;
+      for (const item of pendingAssets) {
+        try {
+          const asset = await administrationApi.getVideoAsset(item.assetId);
+          if (asset.status === 'ENCRYPTED') {
+            changed = true;
+            setUploadTrackers((prev) => {
+              const next = { ...prev };
+              delete next[item.lessonId];
+              return next;
+            });
+            showSuccess('الفيديو جاهز الآن للعرض داخل الدرس.');
+          } else if (asset.status === 'FAILED') {
+            changed = true;
+            setUploadTrackers((prev) => ({
+              ...prev,
+              [item.lessonId]: {
+                phase: 'failed',
+                percent: 0,
+                loadedBytes: 0,
+                totalBytes: 0,
+                fileName: asset.title || '',
+                errorMessage:
+                  asset.errorMessage || 'تعذرت معالجة ملف الفيديو. يرجى التحقق من الملف وإعادة المحاولة.',
+              },
+            }));
+          }
+        } catch {
+          // Next poll interval will retry cleanly.
+        }
+      }
+      if (changed) {
+        await reloadEditingCourse(editingCourse.id);
+      }
+    }, 3500);
 
     return () => {
       if (pollingTimerRef.current) {
@@ -267,9 +345,26 @@ export default function AdminCoursesPage() {
         pollingTimerRef.current = null;
       }
     };
-  }, [courseModalOpen, editingCourse, reloadEditingCourse]);
+  }, [courseModalOpen, editingCourse, reloadEditingCourse, showSuccess]);
+
+  const filteredCourses = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return courses.filter((course) => {
+      if (filterStatus && course.publishStatus !== filterStatus) return false;
+      if (filterLevel && (course.levelId ?? course.level?.id) !== filterLevel && course.level?.code !== filterLevel) {
+        return false;
+      }
+      if (filterTier && course.requiredTier !== filterTier) return false;
+      if (q) {
+        const hay = `${course.titleAr} ${course.titleEn} ${course.slug}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [courses, searchQuery, filterStatus, filterLevel, filterTier]);
 
   const openCreateModal = () => {
+    setError(null);
     setEditingCourse(null);
     setSlug('');
     setTitleAr('');
@@ -278,6 +373,7 @@ export default function AdminCoursesPage() {
     setSummaryEn('');
     setDescriptionAr('');
     setDescriptionEn('');
+    setThumbnailKey('');
     setLevelId(levels[0]?.id ?? '');
     setInstructorId(instructors[0]?.id ?? '');
     setRequiredTier('ACADEMY_FREE');
@@ -286,6 +382,7 @@ export default function AdminCoursesPage() {
     setEstimatedMinutes(60);
     setActiveLessonModuleId(null);
     setEditingLesson(null);
+    setEditingModuleId(null);
     setCourseModalOpen(true);
   };
 
@@ -299,6 +396,7 @@ export default function AdminCoursesPage() {
     setSummaryEn(detail.summaryEn ?? '');
     setDescriptionAr(detail.descriptionAr ?? '');
     setDescriptionEn(detail.descriptionEn ?? '');
+    setThumbnailKey(detail.thumbnailKey ?? '');
     setLevelId(detail.levelId ?? detail.level?.id ?? levels[0]?.id ?? '');
     setInstructorId(detail.instructorId ?? detail.instructor?.id ?? instructors[0]?.id ?? '');
     setRequiredTier(detail.requiredTier ?? 'ACADEMY_FREE');
@@ -311,6 +409,7 @@ export default function AdminCoursesPage() {
     setEstimatedMinutes(detail.estimatedMinutes ?? 60);
     setActiveLessonModuleId(null);
     setEditingLesson(null);
+    setEditingModuleId(null);
     setCourseModalOpen(true);
   };
 
@@ -325,52 +424,56 @@ export default function AdminCoursesPage() {
 
   const handleSaveCourse = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!titleAr.trim() || !titleEn.trim() || !levelId) {
-      setError(new Error('يرجى إدخال عنوان الكورس بالعربية والإنجليزية وتحديد المستوى.'));
+    setError(null);
+
+    if (titleAr.trim().length < 3) {
+      setError(new Error('يرجى إدخال عنوان الكورس بالعربية (3 أحرف على الأقل).'));
+      return;
+    }
+    if (!levelId) {
+      setError(new Error('يرجى اختيار المستوى التعليمي للكورس.'));
       return;
     }
 
-    const safeSummaryAr = summaryAr.trim().length >= 5 ? summaryAr.trim() : descriptionAr.trim().slice(0, 120) || titleAr.trim();
-    const safeSummaryEn = summaryEn.trim().length >= 5 ? summaryEn.trim() : descriptionEn.trim().slice(0, 120) || titleEn.trim();
-    const safeDescAr = descriptionAr.trim().length >= 10 ? descriptionAr.trim() : `${safeSummaryAr} — محتوى تدريبي من أكاديمية إنفينوكس`;
-    const safeDescEn = descriptionEn.trim().length >= 10 ? descriptionEn.trim() : `${safeSummaryEn} — INFINOX Academy training course`;
+    const payload = buildCourseCreatePayload({
+      slug,
+      titleAr,
+      titleEn,
+      summaryAr,
+      summaryEn,
+      descriptionAr,
+      descriptionEn,
+      levelId,
+      instructorId: instructorId || undefined,
+      requiredTier,
+      targetPlatforms,
+      publishStatus,
+      thumbnailKey: thumbnailKey.trim() || null,
+      estimatedMinutes,
+    });
 
     startTransition(async () => {
       try {
         if (editingCourse) {
           await administrationApi.updateCourse(editingCourse.id, {
-            titleAr: titleAr.trim(),
-            titleEn: titleEn.trim(),
-            summaryAr: safeSummaryAr,
-            summaryEn: safeSummaryEn,
-            descriptionAr: safeDescAr,
-            descriptionEn: safeDescEn,
-            levelId,
+            titleAr: payload.titleAr,
+            titleEn: payload.titleEn,
+            summaryAr: payload.summaryAr,
+            summaryEn: payload.summaryEn,
+            descriptionAr: payload.descriptionAr,
+            descriptionEn: payload.descriptionEn,
+            levelId: payload.levelId,
             ...(instructorId ? { instructorId } : {}),
-            requiredTier,
-            targetPlatforms,
-            publishStatus,
-            estimatedMinutes: Math.max(0, Number(estimatedMinutes) || 0),
+            requiredTier: payload.requiredTier,
+            targetPlatforms: payload.targetPlatforms,
+            publishStatus: payload.publishStatus,
+            thumbnailKey: thumbnailKey.trim() || null,
+            estimatedMinutes: payload.estimatedMinutes,
           });
-          showSuccess('تم تحديث بيانات الكورس بنجاح.');
+          showSuccess('تم حفظ تعديلات الكورس بنجاح.');
           await reloadEditingCourse(editingCourse.id);
         } else {
-          const finalSlug = slugifyCourse(slug.trim() || titleEn.trim());
-          await administrationApi.createCourse({
-            slug: finalSlug,
-            titleAr: titleAr.trim(),
-            titleEn: titleEn.trim(),
-            summaryAr: safeSummaryAr,
-            summaryEn: safeSummaryEn,
-            descriptionAr: safeDescAr,
-            descriptionEn: safeDescEn,
-            levelId,
-            ...(instructorId ? { instructorId } : {}),
-            requiredTier,
-            targetPlatforms,
-            publishStatus,
-            estimatedMinutes: Math.max(0, Number(estimatedMinutes) || 0),
-          });
+          await administrationApi.createCourse(payload);
           showSuccess('تم إنشاء الكورس بنجاح.');
           setCourseModalOpen(false);
         }
@@ -392,30 +495,58 @@ export default function AdminCoursesPage() {
     }
   };
 
-  const handleConfirmDeleteCourse = async () => {
-    if (!confirmDeleteCourse) return;
+  const handleExecuteDelete = async () => {
+    if (!confirmTarget) return;
+    setDeleting(true);
+    setError(null);
     try {
-      await administrationApi.deleteCourse(confirmDeleteCourse.id);
-      showSuccess('تم حذف الكورس بنجاح.');
-      setConfirmDeleteCourse(null);
-      if (editingCourse?.id === confirmDeleteCourse.id) {
-        setCourseModalOpen(false);
-        setEditingCourse(null);
+      if (confirmTarget.kind === 'course') {
+        await administrationApi.deleteCourse(confirmTarget.course.id);
+        showSuccess('تم حذف الكورس بنجاح.');
+        if (editingCourse?.id === confirmTarget.course.id) {
+          setCourseModalOpen(false);
+          setEditingCourse(null);
+        }
+        await fetchData();
+      } else if (confirmTarget.kind === 'module' && editingCourse) {
+        await administrationApi.deleteModule(confirmTarget.mod.id);
+        showSuccess('تم حذف الوحدة بنجاح.');
+        await reloadEditingCourse(editingCourse.id);
+      } else if (confirmTarget.kind === 'lesson' && editingCourse) {
+        await administrationApi.deleteLesson(confirmTarget.lesson.id);
+        showSuccess('تم حذف الدرس بنجاح.');
+        if (editingLesson?.id === confirmTarget.lesson.id) resetLessonForm();
+        await reloadEditingCourse(editingCourse.id);
+      } else if (confirmTarget.kind === 'video' && editingCourse && confirmTarget.lesson.videoAssetId) {
+        await administrationApi.deleteVideoAsset(confirmTarget.lesson.videoAssetId);
+        setUploadTrackers((prev) => {
+          const next = { ...prev };
+          delete next[confirmTarget.lesson.id];
+          return next;
+        });
+        showSuccess('تم حذف الفيديو بنجاح.');
+        await reloadEditingCourse(editingCourse.id);
       }
-      await fetchData();
+      setConfirmTarget(null);
     } catch (err) {
       setError(err);
+    } finally {
+      setDeleting(false);
     }
   };
 
+  // Module CRUD & Reorder
   const handleAddModule = async () => {
-    if (!editingCourse || !newModTitleAr.trim() || !newModTitleEn.trim()) return;
+    if (!editingCourse || newModTitleAr.trim().length < 2) {
+      setError(new Error('يرجى إدخال عنوان الوحدة بالعربية (حرفان على الأقل).'));
+      return;
+    }
     try {
       const nextSort = (editingCourse.modules?.length ?? 0) + 1;
       await administrationApi.addModule(editingCourse.id, {
         sortOrder: nextSort,
         titleAr: newModTitleAr.trim(),
-        titleEn: newModTitleEn.trim(),
+        titleEn: newModTitleEn.trim() || newModTitleAr.trim(),
       });
       setNewModTitleAr('');
       setNewModTitleEn('');
@@ -426,52 +557,91 @@ export default function AdminCoursesPage() {
     }
   };
 
-  const handleDeleteModule = async (moduleId: string) => {
-    if (!editingCourse) return;
-    if (!window.confirm('هل أنت متأكد من حذف هذه الوحدة وجميع دروسها؟')) return;
+  const handleSaveModuleEdit = async (modId: string) => {
+    if (!editingCourse || editModTitleAr.trim().length < 2) {
+      setError(new Error('يرجى إدخال عنوان الوحدة بالعربية.'));
+      return;
+    }
     try {
-      await administrationApi.deleteModule(moduleId);
+      await administrationApi.updateModule(modId, {
+        titleAr: editModTitleAr.trim(),
+        titleEn: editModTitleEn.trim() || editModTitleAr.trim(),
+      });
+      setEditingModuleId(null);
       await reloadEditingCourse(editingCourse.id);
-      showSuccess('تم حذف الوحدة.');
+      showSuccess('تم تحديث بيانات الوحدة.');
     } catch (err) {
       setError(err);
     }
   };
 
+  const handleReorderModule = async (modIndex: number, direction: -1 | 1) => {
+    if (!editingCourse?.modules) return;
+    const targetIndex = modIndex + direction;
+    if (targetIndex < 0 || targetIndex >= editingCourse.modules.length) return;
+    const current = editingCourse.modules[modIndex];
+    const swapWith = editingCourse.modules[targetIndex];
+    try {
+      await Promise.all([
+        administrationApi.updateModule(current.id, { sortOrder: swapWith.sortOrder }),
+        administrationApi.updateModule(swapWith.id, { sortOrder: current.sortOrder }),
+      ]);
+      await reloadEditingCourse(editingCourse.id);
+    } catch (err) {
+      setError(err);
+    }
+  };
+
+  // Lesson CRUD & Reorder
   const resetLessonForm = () => {
     setActiveLessonModuleId(null);
     setEditingLesson(null);
     setLessonTitleAr('');
     setLessonTitleEn('');
+    setLessonContentAr('');
+    setLessonDurationMin('');
     setLessonType('ENCRYPTED_VIDEO');
     setLessonPreview(false);
     setLessonStatus('PUBLISHED');
   };
 
   const handleSaveLesson = async (moduleId: string) => {
-    if (!editingCourse || !lessonTitleAr.trim() || !lessonTitleEn.trim()) return;
+    if (!editingCourse || lessonTitleAr.trim().length < 2) {
+      setError(new Error('يرجى إدخال عنوان الدرس بالعربية (حرفان على الأقل).'));
+      return;
+    }
+    const parsedMinutes = Number(lessonDurationMin);
+    const durationSeconds =
+      lessonDurationMin.trim() !== '' && Number.isFinite(parsedMinutes) && parsedMinutes >= 0
+        ? Math.round(parsedMinutes * 60)
+        : undefined;
+
     try {
       if (editingLesson) {
         await administrationApi.updateLesson(editingLesson.id, {
           titleAr: lessonTitleAr.trim(),
-          titleEn: lessonTitleEn.trim(),
+          titleEn: lessonTitleEn.trim() || lessonTitleAr.trim(),
           lessonType,
           isPreview: lessonPreview,
           publishStatus: lessonStatus,
+          contentAr: lessonContentAr.trim() || null,
+          ...(durationSeconds !== undefined ? { durationSeconds } : {}),
         });
-        showSuccess('تم تحديث الدرس.');
+        showSuccess('تم تحديث الدرس بنجاح.');
       } else {
         const mod = (editingCourse.modules ?? []).find((m) => m.id === moduleId);
         const nextSort = (mod?.lessons?.length ?? 0) + 1;
         await administrationApi.addLesson(moduleId, {
           sortOrder: nextSort,
           titleAr: lessonTitleAr.trim(),
-          titleEn: lessonTitleEn.trim(),
+          titleEn: lessonTitleEn.trim() || lessonTitleAr.trim(),
           lessonType,
           isPreview: lessonPreview,
           publishStatus: lessonStatus,
+          ...(lessonContentAr.trim() ? { contentAr: lessonContentAr.trim() } : {}),
+          ...(durationSeconds !== undefined ? { durationSeconds } : {}),
         });
-        showSuccess('تمت إضافة الدرس.');
+        showSuccess('تمت إضافة الدرس بنجاح.');
       }
       resetLessonForm();
       await reloadEditingCourse(editingCourse.id);
@@ -480,55 +650,161 @@ export default function AdminCoursesPage() {
     }
   };
 
-  const handleDeleteLesson = async (lessonId: string) => {
+  const handleReorderLesson = async (mod: AdminModule, lessonIndex: number, direction: -1 | 1) => {
     if (!editingCourse) return;
-    if (!window.confirm('هل أنت متأكد من حذف هذا الدرس؟')) return;
+    const targetIndex = lessonIndex + direction;
+    if (targetIndex < 0 || targetIndex >= mod.lessons.length) return;
+    const current = mod.lessons[lessonIndex];
+    const swapWith = mod.lessons[targetIndex];
     try {
-      await administrationApi.deleteLesson(lessonId);
+      await Promise.all([
+        administrationApi.updateLesson(current.id, { sortOrder: swapWith.sortOrder }),
+        administrationApi.updateLesson(swapWith.id, { sortOrder: current.sortOrder }),
+      ]);
       await reloadEditingCourse(editingCourse.id);
-      showSuccess('تم حذف الدرس.');
     } catch (err) {
       setError(err);
     }
   };
 
+  // 5-stage MP4/MOV/M4V upload lifecycle
   const handleUploadLessonVideo = async (lesson: AdminLesson, file: File | null) => {
     if (!file || !editingCourse) return;
-    if (!file.name.toLowerCase().endsWith('.mp4') && file.type !== 'video/mp4') {
-      setError(new Error('يرجى اختيار ملف فيديو بصيغة MP4 فقط.'));
+    if (!isSupportedVideoFile(file)) {
+      setUploadTrackers((prev) => ({
+        ...prev,
+        [lesson.id]: {
+          phase: 'failed',
+          percent: 0,
+          loadedBytes: 0,
+          totalBytes: file.size,
+          fileName: file.name,
+          errorMessage: 'يرجى اختيار ملف فيديو صالح بصيغة MP4 أو MOV أو M4V فقط.',
+        },
+      }));
       return;
     }
 
-    setUploadingLessonId(lesson.id);
-    setUploadProgress(0);
+    if (file.size > DEFAULT_MAX_VIDEO_BYTES) {
+      setUploadTrackers((prev) => ({
+        ...prev,
+        [lesson.id]: {
+          phase: 'failed',
+          percent: 0,
+          loadedBytes: 0,
+          totalBytes: file.size,
+          fileName: file.name,
+          errorMessage: `حجم الملف (${formatFileSize(file.size)}) يتجاوز الحد الأقصى المسموح (${formatFileSize(DEFAULT_MAX_VIDEO_BYTES)}).`,
+        },
+      }));
+      return;
+    }
+
+    lastFilesByLessonRef.current[lesson.id] = file;
+    uploadControllersRef.current[lesson.id]?.abort();
+    const controller = new AbortController();
+    uploadControllersRef.current[lesson.id] = controller;
+
     setError(null);
+    setUploadTrackers((prev) => ({
+      ...prev,
+      [lesson.id]: {
+        phase: 'uploading',
+        percent: 0,
+        loadedBytes: 0,
+        totalBytes: file.size,
+        fileName: file.name,
+      },
+    }));
+
     try {
-      await administrationApi.uploadVideoMp4({
+      const response = await administrationApi.uploadVideoMp4({
         file,
         title: lesson.titleAr || lesson.titleEn || file.name,
         lessonId: lesson.id,
-        onProgress: (pct) => setUploadProgress(pct),
+        signal: controller.signal,
+        onProgress: (pct, loadedBytes, totalBytes) => {
+          setUploadTrackers((prev) => ({
+            ...prev,
+            [lesson.id]: {
+              phase: pct >= 100 ? 'saving' : 'uploading',
+              percent: pct,
+              loadedBytes,
+              totalBytes,
+              fileName: file.name,
+            },
+          }));
+        },
+        onUploadSent: () => {
+          setUploadTrackers((prev) => ({
+            ...prev,
+            [lesson.id]: {
+              phase: 'saving',
+              percent: 100,
+              loadedBytes: file.size,
+              totalBytes: file.size,
+              fileName: file.name,
+            },
+          }));
+        },
       });
-      showSuccess('تم رفع الفيديو بنجاح وبدأت معالجته وحمايته تلقائيًا.');
+
+      if (response.asset?.id && response.uploadedBytes) {
+        setUploadedSizesByAsset((prev) => ({
+          ...prev,
+          [response.asset.id]: response.uploadedBytes!,
+        }));
+      }
+
+      setUploadTrackers((prev) => ({
+        ...prev,
+        [lesson.id]: {
+          phase: 'processing',
+          percent: 100,
+          loadedBytes: file.size,
+          totalBytes: file.size,
+          fileName: file.name,
+        },
+      }));
+
+      showSuccess('تم رفع الفيديو بنجاح وجاري تجهيزه للعرض.');
       await reloadEditingCourse(editingCourse.id);
     } catch (err) {
-      setError(err);
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        setUploadTrackers((prev) => {
+          const next = { ...prev };
+          delete next[lesson.id];
+          return next;
+        });
+        showSuccess('تم إلغاء رفع الفيديو.');
+        return;
+      }
+
+      const friendly = getFriendlyErrorCopy({
+        error: err,
+        locale: 'ar',
+        fallbackMessage: 'تعذّر رفع ملف الفيديو. يرجى التحقق من الملف والمحاولة مرة أخرى.',
+      });
+      setUploadTrackers((prev) => ({
+        ...prev,
+        [lesson.id]: {
+          phase: 'failed',
+          percent: 0,
+          loadedBytes: 0,
+          totalBytes: file.size,
+          fileName: file.name,
+          errorMessage: friendly.detail,
+        },
+      }));
     } finally {
-      setUploadingLessonId(null);
-      setUploadProgress(0);
+      if (uploadControllersRef.current[lesson.id] === controller) {
+        delete uploadControllersRef.current[lesson.id];
+      }
     }
   };
 
-  const handleDeleteLessonVideo = async (lesson: AdminLesson) => {
-    if (!editingCourse || !lesson.videoAssetId) return;
-    if (!window.confirm('هل تريد حذف فيديو هذا الدرس نهائيًا من الخادم؟')) return;
-    try {
-      await administrationApi.deleteVideoAsset(lesson.videoAssetId);
-      await reloadEditingCourse(editingCourse.id);
-      showSuccess('تم حذف الفيديو بنجاح.');
-    } catch (err) {
-      setError(err);
-    }
+  const handleCancelUpload = (lessonId: string) => {
+    uploadControllersRef.current[lessonId]?.abort();
   };
 
   const handleModerateReview = async (reviewId: string, status: 'APPROVED' | 'HIDDEN') => {
@@ -541,6 +817,166 @@ export default function AdminCoursesPage() {
     }
   };
 
+  const renderLessonVideoControls = (lesson: AdminLesson) => {
+    const tracker = uploadTrackers[lesson.id];
+    const isBusy = tracker?.phase === 'uploading' || tracker?.phase === 'saving';
+    const isProcessing =
+      tracker?.phase === 'processing' ||
+      lesson.videoAsset?.status === 'TRANSCODING' ||
+      lesson.videoAsset?.status === 'QUEUED' ||
+      lesson.videoAsset?.status === 'UPLOADING';
+    const isReady = lesson.videoAsset?.status === 'ENCRYPTED' && !isBusy && !isProcessing;
+    const isFailed = tracker?.phase === 'failed' || lesson.videoAsset?.status === 'FAILED';
+    const retryFile = lastFilesByLessonRef.current[lesson.id];
+
+    return (
+      <div className="space-y-2 w-full">
+        {/* Upload lifecycle status box */}
+        {tracker?.phase === 'uploading' && (
+          <div className="rounded-lg border border-gold-cta/40 bg-gold-cta/10 p-2.5 space-y-1.5">
+            <div className="flex items-center justify-between gap-2 text-[11px]">
+              <span className="font-semibold text-gold-cta">
+                جاري رفع الملف... {tracker.percent}%
+              </span>
+              <span className="text-portal-muted ltr-code">
+                {formatFileSize(tracker.loadedBytes)} / {formatFileSize(tracker.totalBytes)}
+              </span>
+            </div>
+            <div className="h-1.5 w-full rounded bg-portal-elevated overflow-hidden">
+              <div
+                className="h-full bg-gold-cta transition-all duration-150"
+                style={{ width: `${tracker.percent}%` }}
+              />
+            </div>
+            <div className="flex items-center justify-between text-[10px] text-portal-muted">
+              <span className="truncate max-w-[200px]" dir="ltr">{tracker.fileName}</span>
+              <button
+                type="button"
+                onClick={() => handleCancelUpload(lesson.id)}
+                className="inline-flex items-center gap-1 text-red-400 hover:text-red-300 font-semibold"
+              >
+                <X className="w-3 h-3" />
+                إلغاء الرفع
+              </button>
+            </div>
+          </div>
+        )}
+
+        {tracker?.phase === 'saving' && (
+          <div className="flex items-center gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[11px] font-semibold text-amber-300">
+            <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+            <span>تم إرسال الملف — جاري الحفظ وبدء المعالجة...</span>
+          </div>
+        )}
+
+        {!isBusy && isProcessing && (
+          <div className="flex items-center gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-200">
+            <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0 text-amber-400" />
+            <span>جاري تجهيز الفيديو للعرض... يتم التحديث تلقائيًا كل بضع ثوانٍ.</span>
+          </div>
+        )}
+
+        {isReady && lesson.videoAsset && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-3 py-2 text-[11px]">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-emerald-300">
+              <span className="inline-flex items-center gap-1 font-bold">
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                جاهز للعرض
+              </span>
+              {lesson.videoAsset.durationSeconds > 0 && (
+                <span className="text-emerald-200/90 ltr-code">
+                  المدة: {formatDurationLabel(lesson.videoAsset.durationSeconds)}
+                </span>
+              )}
+              {uploadedSizesByAsset[lesson.videoAsset.id] && (
+                <span className="text-emerald-200/90 ltr-code">
+                  {formatFileSize(uploadedSizesByAsset[lesson.videoAsset.id])}
+                </span>
+              )}
+              {lesson.videoAsset.createdAt && (
+                <span className="text-emerald-200/80">
+                  {formatSafeDate(lesson.videoAsset.createdAt, 'ar', '')}
+                </span>
+              )}
+            </div>
+          </div>
+        )}
+
+        {!isBusy && !isProcessing && isFailed && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-2 text-[11px] text-red-300">
+            <div className="min-w-0 space-y-0.5">
+              <p className="font-bold flex items-center gap-1">
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                فشل رفع أو تجهيز الفيديو
+              </p>
+              <p className="text-red-200/90">
+                {tracker?.errorMessage ||
+                  lesson.videoAsset?.errorMessage ||
+                  'تعذرت معالجة الفيديو. يرجى التحقق من الملف وإعادة المحاولة.'}
+              </p>
+            </div>
+            {retryFile && (
+              <button
+                type="button"
+                onClick={() => void handleUploadLessonVideo(lesson, retryFile)}
+                className="inline-flex items-center gap-1 rounded border border-red-400/50 bg-red-500/20 px-2.5 py-1 text-[11px] font-semibold text-red-100 hover:bg-red-500/30"
+              >
+                <RotateCcw className="w-3 h-3" />
+                إعادة المحاولة
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* Action buttons */}
+        <div className="flex flex-wrap items-center gap-1.5">
+          <label
+            className={`cursor-pointer inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold rounded transition-colors ${
+              isBusy
+                ? 'bg-portal-elevated text-portal-muted pointer-events-none'
+                : 'bg-gold-cta/15 text-gold-cta hover:bg-gold-cta/25'
+            }`}
+          >
+            <Upload className="w-3.5 h-3.5" />
+            <span>{lesson.videoAsset ? 'تبديل الفيديو' : 'رفع فيديو (MP4 / MOV / M4V)'}</span>
+            <input
+              type="file"
+              accept="video/mp4,video/quicktime,video/x-m4v,.mp4,.mov,.m4v"
+              className="hidden"
+              disabled={isBusy}
+              onChange={(e) => {
+                const f = e.target.files?.[0] ?? null;
+                void handleUploadLessonVideo(lesson, f);
+                e.target.value = '';
+              }}
+            />
+          </label>
+
+          {isReady && (
+            <button
+              type="button"
+              onClick={() => setPreviewLesson(lesson)}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold rounded border border-emerald-500/40 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20 transition-colors"
+            >
+              <Eye className="w-3.5 h-3.5" />
+              معاينة الفيديو
+            </button>
+          )}
+
+          {lesson.videoAssetId && !isBusy && (
+            <button
+              type="button"
+              onClick={() => setConfirmTarget({ kind: 'video', lesson })}
+              className="px-2 py-1.5 text-[11px] font-semibold rounded bg-red-500/10 text-red-400 hover:bg-red-500/20 transition-colors"
+            >
+              حذف الفيديو
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  };
+
   return (
     <div className="space-y-6" dir="rtl">
       <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
@@ -550,7 +986,7 @@ export default function AdminCoursesPage() {
             إدارة الكورسات والدروس والتقييمات
           </h1>
           <p className="text-sm text-portal-muted mt-1">
-            إنشاء وتعديل الكورسات، إدارة الوحدات والدروس، ورفع فيديوهات MP4 التي تُعالج وتُحمى تلقائيًا.
+            إنشاء وتعديل الكورسات، تنظيم الوحدات والدروس، ورفع فيديوهات MP4 أو MOV أو M4V مباشرة.
           </p>
         </div>
         <div className="flex items-center gap-3">
@@ -571,8 +1007,21 @@ export default function AdminCoursesPage() {
         </div>
       )}
 
+      {!storageWritable && (
+        <div className="flex items-start gap-3 rounded-card border border-red-500/40 bg-red-500/10 p-4 text-xs text-red-200">
+          <AlertTriangle className="w-5 h-5 shrink-0 text-red-400 mt-0.5" />
+          <div>
+            <p className="font-bold text-red-300">تنبيه للإدارة: مجلد تخزين الفيديو غير قابل للكتابة</p>
+            <p className="mt-1 text-red-200/90">يرجى مراجعة صلاحيات مجلد video-storage على السيرفر قبل رفع ملفات جديدة.</p>
+          </div>
+        </div>
+      )}
+
       {notice && (
-        <div className="flex items-center gap-2 rounded-card border border-emerald-500/40 bg-emerald-500/10 p-3.5 text-xs font-semibold text-emerald-300">
+        <div
+          role="status"
+          className="fixed bottom-4 start-4 z-[60] flex items-center gap-2 rounded-card border border-emerald-500/50 bg-[#0d1f17] px-4 py-3 text-xs font-semibold text-emerald-300 shadow-2xl"
+        >
           <CheckCircle2 className="w-4 h-4 shrink-0" />
           <span>{notice}</span>
         </div>
@@ -608,88 +1057,215 @@ export default function AdminCoursesPage() {
 
       {activeTab === 'courses' && (
         <PortalCard className="p-3 sm:p-6 space-y-4">
+          {/* Search & Filters */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+            <div className="relative">
+              <Search className="pointer-events-none absolute inset-y-0 start-3 my-auto w-3.5 h-3.5 text-portal-muted" />
+              <PortalInput
+                className="ps-9"
+                placeholder="ابحث باسم الكورس أو الرابط..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+              />
+            </div>
+            <select
+              value={filterStatus}
+              onChange={(e) => setFilterStatus(e.target.value as PublishStatus | '')}
+              className="rounded-cta border border-portal-border bg-portal-input px-3 py-2 text-xs text-portal-ink focus:border-gold-cta focus:outline-none"
+            >
+              <option value="">كل الحالات</option>
+              <option value="PUBLISHED">مفعل (منشور)</option>
+              <option value="DRAFT">غير مفعل (مسودة)</option>
+              <option value="IN_REVIEW">قيد المراجعة</option>
+              <option value="ARCHIVED">مؤرشف</option>
+            </select>
+            <select
+              value={filterLevel}
+              onChange={(e) => setFilterLevel(e.target.value)}
+              className="rounded-cta border border-portal-border bg-portal-input px-3 py-2 text-xs text-portal-ink focus:border-gold-cta focus:outline-none"
+            >
+              <option value="">كل المستويات</option>
+              {levels.map((lvl) => (
+                <option key={lvl.id} value={lvl.id}>
+                  {lvl.code} — {lvl.titleAr}
+                </option>
+              ))}
+            </select>
+            <select
+              value={filterTier}
+              onChange={(e) => setFilterTier(e.target.value as AccountTierCode | '')}
+              className="rounded-cta border border-portal-border bg-portal-input px-3 py-2 text-xs text-portal-ink focus:border-gold-cta focus:outline-none ltr-code"
+            >
+              <option value="">كل فئات الحساب</option>
+              <option value="ACADEMY_FREE">ACADEMY_FREE</option>
+              <option value="DEMO_TRADER">DEMO_TRADER</option>
+              <option value="LIVE_CLIENT">LIVE_CLIENT</option>
+              <option value="VIP_CLIENT">VIP_CLIENT</option>
+            </select>
+          </div>
+
           {loading ? (
             <div className="py-12 text-center text-sm text-portal-muted flex items-center justify-center gap-2">
               <Loader2 className="w-4 h-4 animate-spin" />
               جاري تحميل الكورسات...
             </div>
-          ) : courses.length === 0 ? (
+          ) : filteredCourses.length === 0 ? (
             <div className="py-12 text-center text-sm text-portal-muted">
-              لا توجد كورسات مسجلة حاليًا. اضغط &quot;إضافة كورس جديد&quot; للبدء.
+              {courses.length === 0
+                ? 'لا توجد كورسات مسجلة حاليًا. اضغط "إضافة كورس جديد" للبدء.'
+                : 'لا توجد كورسات تطابق معايير البحث الحالية.'}
             </div>
           ) : (
-            <PortalTable
-              headers={[
-                'عنوان الكورس',
-                'المستوى',
-                'فئة الحساب',
-                'المنصة',
-                'الحالة',
-                'تاريخ النشر',
-                'الإجراءات',
-              ]}
-            >
-              {courses.map((course) => (
-                <tr key={course.id} className="hover:bg-portal-elevated/40 transition-colors">
-                  <td className="py-3 px-4 font-medium text-portal-ink text-xs min-w-[200px]">
-                    <div>{course.titleAr}</div>
-                    <div className="text-portal-muted text-[11px] ltr-code">{course.titleEn}</div>
-                  </td>
-                  <td className="py-3 px-4 ltr-code text-xs text-portal-ink whitespace-nowrap">
-                    {course.level?.code || '—'}
-                  </td>
-                  <td className="py-3 px-4 ltr-code text-xs text-amber-400 font-semibold whitespace-nowrap">
-                    {course.requiredTier || '—'}
-                  </td>
-                  <td className="py-3 px-4 ltr-code text-xs text-portal-muted whitespace-nowrap">
-                    {Array.isArray(course.targetPlatforms) && course.targetPlatforms.length > 0
-                      ? course.targetPlatforms.join(' / ')
-                      : '—'}
-                  </td>
-                  <td className="py-3 px-4 whitespace-nowrap">
-                    <span
-                      className={`inline-flex items-center rounded border px-2 py-0.5 text-[11px] font-semibold ${getPublishBadgeClass(
-                        course.publishStatus,
-                      )}`}
-                    >
-                      {formatPublishStatusLabel(course.publishStatus, 'ar')}
-                    </span>
-                  </td>
-                  <td className="py-3 px-4 text-xs text-portal-muted whitespace-nowrap">
-                    {course.publishStatus === 'PUBLISHED'
-                      ? formatSafeDate(course.publishedAt ?? course.createdAt, 'ar', 'غير منشور')
-                      : 'غير منشور'}
-                  </td>
-                  <td className="py-3 px-4 whitespace-nowrap">
-                    <div className="flex items-center gap-1.5">
+            <>
+              {/* Mobile Cards View */}
+              <div className="grid gap-3 md:hidden">
+                {filteredCourses.map((course) => (
+                  <div
+                    key={course.id}
+                    className="rounded-lg border border-portal-border bg-portal-elevated/30 p-3.5 space-y-3"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="text-sm font-bold text-portal-ink truncate">{course.titleAr}</p>
+                        {course.titleEn && course.titleEn !== course.titleAr && (
+                          <p className="text-[11px] text-portal-muted ltr-code truncate">{course.titleEn}</p>
+                        )}
+                      </div>
+                      <span
+                        className={`shrink-0 inline-flex items-center rounded border px-2 py-0.5 text-[10px] font-semibold ${getPublishBadgeClass(
+                          course.publishStatus,
+                        )}`}
+                      >
+                        {formatPublishStatusLabel(course.publishStatus, 'ar')}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 text-[11px] text-portal-secondary">
+                      <span className="rounded bg-portal-card border border-portal-border px-2 py-0.5 ltr-code">
+                        المستوى: {course.level?.code || '—'}
+                      </span>
+                      <span className="rounded bg-portal-card border border-portal-border px-2 py-0.5 text-amber-400 ltr-code">
+                        {course.requiredTier || '—'}
+                      </span>
+                      <span className="text-portal-muted">
+                        {course.publishStatus === 'PUBLISHED'
+                          ? formatSafeDate(course.publishedAt ?? course.createdAt, 'ar', 'غير منشور')
+                          : 'غير منشور'}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-portal-border/60">
                       <button
                         type="button"
                         onClick={() => void openEditModal(course)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold rounded bg-amber-500/15 text-amber-300 hover:bg-amber-500/25 transition-colors"
+                        className="flex-1 inline-flex items-center justify-center gap-1 px-2.5 py-2 text-xs font-semibold rounded bg-amber-500/15 text-amber-300 hover:bg-amber-500/25"
                       >
                         <Edit3 className="w-3.5 h-3.5" />
-                        تعديل
+                        تعديل وإدارة الدروس
                       </button>
                       <button
                         type="button"
                         onClick={() => void handleToggleCourseStatus(course)}
-                        className="px-2.5 py-1.5 text-xs font-semibold rounded border border-portal-border text-portal-secondary hover:text-portal-ink hover:border-copper-core transition-colors"
+                        className="px-2.5 py-2 text-xs font-semibold rounded border border-portal-border text-portal-secondary hover:text-portal-ink"
                       >
                         {course.publishStatus === 'PUBLISHED' ? 'تعطيل' : 'تفعيل'}
                       </button>
                       <button
                         type="button"
-                        onClick={() => setConfirmDeleteCourse(course)}
-                        className="p-1.5 text-xs rounded bg-red-500/10 text-red-400 hover:bg-red-500/20 transition-colors"
+                        onClick={() => setConfirmTarget({ kind: 'course', course })}
+                        className="p-2 rounded bg-red-500/10 text-red-400 hover:bg-red-500/20"
                         title="حذف الكورس"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
                     </div>
-                  </td>
-                </tr>
-              ))}
-            </PortalTable>
+                  </div>
+                ))}
+              </div>
+
+              {/* Desktop Table View */}
+              <div className="hidden md:block">
+                <PortalTable
+                  headers={[
+                    'عنوان الكورس',
+                    'المستوى',
+                    'فئة الحساب',
+                    'المنصة',
+                    'الحالة',
+                    'تاريخ النشر',
+                    'الإجراءات',
+                  ]}
+                >
+                  {filteredCourses.map((course) => (
+                    <tr key={course.id} className="hover:bg-portal-elevated/40 transition-colors">
+                      <td className="py-3 px-4 font-medium text-portal-ink text-xs min-w-[200px]">
+                        <div>{course.titleAr}</div>
+                        <div className="text-portal-muted text-[11px] ltr-code">{course.titleEn}</div>
+                      </td>
+                      <td className="py-3 px-4 ltr-code text-xs text-portal-ink whitespace-nowrap">
+                        {course.level?.code || '—'}
+                      </td>
+                      <td className="py-3 px-4 ltr-code text-xs text-amber-400 font-semibold whitespace-nowrap">
+                        {course.requiredTier || '—'}
+                      </td>
+                      <td className="py-3 px-4 ltr-code text-xs text-portal-muted whitespace-nowrap">
+                        {Array.isArray(course.targetPlatforms) && course.targetPlatforms.length > 0
+                          ? course.targetPlatforms.join(' / ')
+                          : '—'}
+                      </td>
+                      <td className="py-3 px-4 whitespace-nowrap">
+                        <span
+                          className={`inline-flex items-center rounded border px-2 py-0.5 text-[11px] font-semibold ${getPublishBadgeClass(
+                            course.publishStatus,
+                          )}`}
+                        >
+                          {formatPublishStatusLabel(course.publishStatus, 'ar')}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 text-xs text-portal-muted whitespace-nowrap">
+                        {course.publishStatus === 'PUBLISHED'
+                          ? formatSafeDate(course.publishedAt ?? course.createdAt, 'ar', 'غير منشور')
+                          : 'غير منشور'}
+                      </td>
+                      <td className="py-3 px-4 whitespace-nowrap">
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => void openEditModal(course)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold rounded bg-amber-500/15 text-amber-300 hover:bg-amber-500/25 transition-colors"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                            تعديل
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleToggleCourseStatus(course)}
+                            className="px-2.5 py-1.5 text-xs font-semibold rounded border border-portal-border text-portal-secondary hover:text-portal-ink hover:border-copper-core transition-colors"
+                          >
+                            {course.publishStatus === 'PUBLISHED' ? 'تعطيل' : 'تفعيل'}
+                          </button>
+                          {course.publishStatus === 'PUBLISHED' && (
+                            <Link
+                              href={`/ar/courses/${encodeURIComponent(course.slug)}`}
+                              className="p-1.5 rounded border border-portal-border text-portal-secondary hover:text-gold-cta transition-colors"
+                              title="معاينة صفحة الكورس"
+                            >
+                              <ExternalLink className="w-3.5 h-3.5" />
+                            </Link>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => setConfirmTarget({ kind: 'course', course })}
+                            className="p-1.5 text-xs rounded bg-red-500/10 text-red-400 hover:bg-red-500/20 transition-colors"
+                            title="حذف الكورس"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </PortalTable>
+              </div>
+            </>
           )}
         </PortalCard>
       )}
@@ -699,45 +1275,30 @@ export default function AdminCoursesPage() {
           {reviews.length === 0 ? (
             <div className="py-10 text-center text-sm text-portal-muted">لا توجد تقييمات حاليًا.</div>
           ) : (
-            <PortalTable
-              headers={['الطالب', 'الكورس', 'التقييم', 'التعليق', 'الحالة', 'الإجراءات']}
-            >
-              {reviews.map((rev) => (
-                <tr key={rev.id} className="hover:bg-portal-elevated/40 transition-colors">
-                  <td className="py-3 px-4 font-medium text-portal-ink text-xs min-w-[140px]">
-                    <div>{rev.student?.fullName || rev.user?.fullName || '—'}</div>
-                    <div className="text-portal-muted text-[11px] ltr-code">
-                      {rev.student?.academyId || rev.user?.academyId || ''}
+            <>
+              <div className="grid gap-3 md:hidden">
+                {reviews.map((rev) => (
+                  <div
+                    key={rev.id}
+                    className="rounded-lg border border-portal-border bg-portal-elevated/30 p-3.5 space-y-2"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-portal-ink">
+                        {rev.student?.fullName || rev.user?.fullName || '—'}
+                      </span>
+                      <span className="inline-flex items-center gap-1 text-amber-400 font-bold ltr-code text-xs">
+                        <Star className="w-3.5 h-3.5 fill-current" />
+                        {rev.rating} / 5
+                      </span>
                     </div>
-                  </td>
-                  <td className="py-3 px-4 text-xs text-portal-ink">
-                    {rev.course?.titleAr || rev.course?.slug || '—'}
-                  </td>
-                  <td className="py-3 px-4 text-amber-400 font-bold ltr-code text-xs whitespace-nowrap">
-                    <span className="inline-flex items-center gap-1">
-                      <Star className="w-3.5 h-3.5 fill-current" />
-                      {rev.rating} / 5
-                    </span>
-                  </td>
-                  <td className="py-3 px-4 text-xs text-portal-muted max-w-xs truncate">
-                    {rev.comment || 'بدون تعليق'}
-                  </td>
-                  <td className="py-3 px-4 text-xs whitespace-nowrap">
-                    <span className="text-portal-secondary font-medium">
-                      {rev.status === 'APPROVED'
-                        ? 'معتمد'
-                        : rev.status === 'HIDDEN'
-                          ? 'مخفي'
-                          : 'قيد المراجعة'}
-                    </span>
-                  </td>
-                  <td className="py-3 px-4 whitespace-nowrap">
-                    <div className="flex items-center gap-2">
+                    <p className="text-[11px] text-portal-secondary">{rev.course?.titleAr || rev.course?.slug || '—'}</p>
+                    <p className="text-xs text-portal-muted">{rev.comment || 'بدون تعليق'}</p>
+                    <div className="flex items-center gap-2 pt-1">
                       {rev.status !== 'APPROVED' && (
                         <button
                           type="button"
                           onClick={() => void handleModerateReview(rev.id, 'APPROVED')}
-                          className="px-2.5 py-1 text-xs font-semibold rounded bg-emerald-500/15 text-emerald-400 hover:bg-emerald-500/25"
+                          className="px-3 py-1.5 text-xs font-semibold rounded bg-emerald-500/15 text-emerald-400"
                         >
                           قبول
                         </button>
@@ -746,16 +1307,73 @@ export default function AdminCoursesPage() {
                         <button
                           type="button"
                           onClick={() => void handleModerateReview(rev.id, 'HIDDEN')}
-                          className="px-2.5 py-1 text-xs font-semibold rounded bg-red-500/10 text-red-400 hover:bg-red-500/20"
+                          className="px-3 py-1.5 text-xs font-semibold rounded bg-red-500/10 text-red-400"
                         >
                           إخفاء
                         </button>
                       )}
                     </div>
-                  </td>
-                </tr>
-              ))}
-            </PortalTable>
+                  </div>
+                ))}
+              </div>
+              <div className="hidden md:block">
+                <PortalTable headers={['الطالب', 'الكورس', 'التقييم', 'التعليق', 'الحالة', 'الإجراءات']}>
+                  {reviews.map((rev) => (
+                    <tr key={rev.id} className="hover:bg-portal-elevated/40 transition-colors">
+                      <td className="py-3 px-4 font-medium text-portal-ink text-xs min-w-[140px]">
+                        <div>{rev.student?.fullName || rev.user?.fullName || '—'}</div>
+                        <div className="text-portal-muted text-[11px] ltr-code">
+                          {rev.student?.academyId || rev.user?.academyId || ''}
+                        </div>
+                      </td>
+                      <td className="py-3 px-4 text-xs text-portal-ink">
+                        {rev.course?.titleAr || rev.course?.slug || '—'}
+                      </td>
+                      <td className="py-3 px-4 text-amber-400 font-bold ltr-code text-xs whitespace-nowrap">
+                        <span className="inline-flex items-center gap-1">
+                          <Star className="w-3.5 h-3.5 fill-current" />
+                          {rev.rating} / 5
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 text-xs text-portal-muted max-w-xs truncate">
+                        {rev.comment || 'بدون تعليق'}
+                      </td>
+                      <td className="py-3 px-4 text-xs whitespace-nowrap">
+                        <span className="text-portal-secondary font-medium">
+                          {rev.status === 'APPROVED'
+                            ? 'معتمد'
+                            : rev.status === 'HIDDEN'
+                              ? 'مخفي'
+                              : 'قيد المراجعة'}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 whitespace-nowrap">
+                        <div className="flex items-center gap-2">
+                          {rev.status !== 'APPROVED' && (
+                            <button
+                              type="button"
+                              onClick={() => void handleModerateReview(rev.id, 'APPROVED')}
+                              className="px-2.5 py-1 text-xs font-semibold rounded bg-emerald-500/15 text-emerald-400 hover:bg-emerald-500/25"
+                            >
+                              قبول
+                            </button>
+                          )}
+                          {rev.status !== 'HIDDEN' && (
+                            <button
+                              type="button"
+                              onClick={() => void handleModerateReview(rev.id, 'HIDDEN')}
+                              className="px-2.5 py-1 text-xs font-semibold rounded bg-red-500/10 text-red-400 hover:bg-red-500/20"
+                            >
+                              إخفاء
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </PortalTable>
+              </div>
+            </>
           )}
         </PortalCard>
       )}
@@ -770,7 +1388,9 @@ export default function AdminCoursesPage() {
         <form onSubmit={handleSaveCourse} className="space-y-4">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-medium text-portal-muted mb-1">العنوان (عربي)</label>
+              <label className="block text-xs font-medium text-portal-muted mb-1">
+                العنوان (عربي) <span className="text-red-400">*</span>
+              </label>
               <PortalInput
                 required
                 value={titleAr}
@@ -779,9 +1399,10 @@ export default function AdminCoursesPage() {
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-portal-muted mb-1">العنوان (إنجليزي)</label>
+              <label className="block text-xs font-medium text-portal-muted mb-1">
+                العنوان (إنجليزي — اختياري، يُنسخ من العربي تلقائيًا)
+              </label>
               <PortalInput
-                required
                 dir="ltr"
                 value={titleEn}
                 onChange={(e) => setTitleEn(e.target.value)}
@@ -790,23 +1411,53 @@ export default function AdminCoursesPage() {
             </div>
           </div>
 
-          {!editingCourse && (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {!editingCourse ? (
+              <div>
+                <label className="block text-xs font-medium text-portal-muted mb-1">
+                  الرابط المختصر (Slug — يُنشأ تلقائيًا إذا تُرك فارغًا)
+                </label>
+                <PortalInput
+                  dir="ltr"
+                  value={slug}
+                  onChange={(e) => setSlug(e.target.value)}
+                  placeholder="technical-analysis-basics"
+                />
+              </div>
+            ) : (
+              <div>
+                <label className="block text-xs font-medium text-portal-muted mb-1">الرابط المختصر الحالي</label>
+                <div className="flex items-center gap-2">
+                  <PortalInput dir="ltr" value={slug} disabled className="opacity-70" />
+                  {editingCourse.publishStatus === 'PUBLISHED' && (
+                    <Link
+                      href={`/ar/courses/${encodeURIComponent(editingCourse.slug)}`}
+                      className="shrink-0 inline-flex items-center gap-1 rounded-cta border border-gold-cta/50 px-3 py-2 text-xs font-semibold text-gold-cta hover:bg-gold-cta hover:text-ink-onGold transition-colors"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                      معاينة
+                    </Link>
+                  )}
+                </div>
+              </div>
+            )}
+
             <div>
               <label className="block text-xs font-medium text-portal-muted mb-1">
-                الرابط المختصر (Slug بالإنجليزية — يُنشأ تلقائيًا إذا تُرك فارغًا)
+                رابط صورة الغلاف (اختياري — https:// أو /path)
               </label>
               <PortalInput
                 dir="ltr"
-                value={slug}
-                onChange={(e) => setSlug(e.target.value)}
-                placeholder="technical-analysis-basics"
+                value={thumbnailKey}
+                onChange={(e) => setThumbnailKey(e.target.value)}
+                placeholder="https://example.com/course-cover.jpg"
               />
             </div>
-          )}
+          </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-medium text-portal-muted mb-1">ملخص قصير (عربي)</label>
+              <label className="block text-xs font-medium text-portal-muted mb-1">ملخص قصير (عربي — اختياري)</label>
               <PortalInput
                 value={summaryAr}
                 onChange={(e) => setSummaryAr(e.target.value)}
@@ -814,7 +1465,7 @@ export default function AdminCoursesPage() {
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-portal-muted mb-1">ملخص قصير (إنجليزي)</label>
+              <label className="block text-xs font-medium text-portal-muted mb-1">ملخص قصير (إنجليزي — اختياري)</label>
               <PortalInput
                 dir="ltr"
                 value={summaryEn}
@@ -826,7 +1477,7 @@ export default function AdminCoursesPage() {
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-medium text-portal-muted mb-1">الوصف الكامل (عربي)</label>
+              <label className="block text-xs font-medium text-portal-muted mb-1">الوصف الكامل (عربي — اختياري)</label>
               <textarea
                 rows={3}
                 value={descriptionAr}
@@ -836,7 +1487,7 @@ export default function AdminCoursesPage() {
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-portal-muted mb-1">الوصف الكامل (إنجليزي)</label>
+              <label className="block text-xs font-medium text-portal-muted mb-1">الوصف الكامل (إنجليزي — اختياري)</label>
               <textarea
                 rows={3}
                 dir="ltr"
@@ -850,7 +1501,9 @@ export default function AdminCoursesPage() {
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             <div>
-              <label className="block text-xs font-medium text-portal-muted mb-1">المستوى</label>
+              <label className="block text-xs font-medium text-portal-muted mb-1">
+                المستوى <span className="text-red-400">*</span>
+              </label>
               <select
                 required
                 value={levelId}
@@ -946,7 +1599,7 @@ export default function AdminCoursesPage() {
             {editingCourse ? (
               <button
                 type="button"
-                onClick={() => setConfirmDeleteCourse(editingCourse)}
+                onClick={() => setConfirmTarget({ kind: 'course', course: editingCourse })}
                 className="inline-flex items-center gap-1.5 px-3 py-2 rounded-cta text-xs font-semibold bg-red-500/10 text-red-400 hover:bg-red-500/20"
               >
                 <Trash2 className="w-3.5 h-3.5" />
@@ -966,16 +1619,16 @@ export default function AdminCoursesPage() {
           </div>
         </form>
 
-        {/* Modules & Lessons Management Section (shown when editing existing course) */}
+        {/* Modules & Lessons Management Section */}
         {editingCourse && (
           <div className="mt-6 pt-5 border-t border-portal-border space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <h4 className="text-sm font-bold text-portal-ink flex items-center gap-2">
                 <Video className="w-4 h-4 text-gold-cta" />
-                إدارة الوحدات والدروس وفيديوهات MP4
+                إدارة الوحدات والدروس والفيديوهات
               </h4>
               <span className="text-[11px] text-portal-muted">
-                يُقبل رفع ملفات MP4 مباشرة وتُحوَّل وتُحمى تلقائيًا على الخادم
+                يُقبل رفع MP4 / MOV / M4V حتى 500 MB وتتم المعالجة تلقائيًا في الخلفية
               </span>
             </div>
 
@@ -983,14 +1636,14 @@ export default function AdminCoursesPage() {
             <div className="grid grid-cols-1 sm:grid-cols-5 gap-2 rounded-lg border border-portal-border bg-portal-elevated/40 p-3">
               <PortalInput
                 className="sm:col-span-2"
-                placeholder="عنوان الوحدة الجديدة (عربي)"
+                placeholder="عنوان الوحدة الجديدة (عربي) *"
                 value={newModTitleAr}
                 onChange={(e) => setNewModTitleAr(e.target.value)}
               />
               <PortalInput
                 className="sm:col-span-2"
                 dir="ltr"
-                placeholder="Module title (English)"
+                placeholder="Module title (English — optional)"
                 value={newModTitleEn}
                 onChange={(e) => setNewModTitleEn(e.target.value)}
               />
@@ -1006,57 +1659,115 @@ export default function AdminCoursesPage() {
                   لا توجد وحدات بعد. أضف أول وحدة لإدراج الدروس ورفع الفيديوهات.
                 </p>
               ) : (
-                (editingCourse.modules ?? []).map((mod) => (
+                (editingCourse.modules ?? []).map((mod, modIdx) => (
                   <div
                     key={mod.id}
                     className="rounded-lg border border-portal-border bg-portal-elevated/20 p-3 sm:p-4 space-y-3"
                   >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div>
-                        <p className="text-xs font-bold text-portal-ink">
-                          {mod.sortOrder}. {mod.titleAr}
-                        </p>
-                        <p className="text-[11px] text-portal-muted ltr-code">{mod.titleEn}</p>
+                    {editingModuleId === mod.id ? (
+                      <div className="grid grid-cols-1 sm:grid-cols-5 gap-2 rounded-lg border border-gold-cta/40 bg-portal-card p-2.5">
+                        <PortalInput
+                          className="sm:col-span-2"
+                          value={editModTitleAr}
+                          onChange={(e) => setEditModTitleAr(e.target.value)}
+                          placeholder="عنوان الوحدة (عربي)"
+                        />
+                        <PortalInput
+                          className="sm:col-span-2"
+                          dir="ltr"
+                          value={editModTitleEn}
+                          onChange={(e) => setEditModTitleEn(e.target.value)}
+                          placeholder="Module title (English)"
+                        />
+                        <div className="flex items-center gap-1.5">
+                          <ActionButton variant="gold" onClick={() => void handleSaveModuleEdit(mod.id)}>
+                            حفظ
+                          </ActionButton>
+                          <ActionButton variant="secondary" onClick={() => setEditingModuleId(null)}>
+                            إلغاء
+                          </ActionButton>
+                        </div>
                       </div>
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            resetLessonForm();
-                            setActiveLessonModuleId(mod.id);
-                          }}
-                          className="px-2.5 py-1 text-xs font-semibold rounded bg-gold-cta/15 text-gold-cta hover:bg-gold-cta/25"
-                        >
-                          + إضافة درس
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void handleDeleteModule(mod.id)}
-                          className="p-1.5 rounded bg-red-500/10 text-red-400 hover:bg-red-500/20"
-                          title="حذف الوحدة"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                    ) : (
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <p className="text-xs font-bold text-portal-ink">
+                            {mod.sortOrder}. {mod.titleAr}
+                          </p>
+                          {mod.titleEn && mod.titleEn !== mod.titleAr && (
+                            <p className="text-[11px] text-portal-muted ltr-code">{mod.titleEn}</p>
+                          )}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <button
+                            type="button"
+                            disabled={modIdx === 0}
+                            onClick={() => void handleReorderModule(modIdx, -1)}
+                            className="p-1.5 rounded border border-portal-border text-portal-secondary hover:text-portal-ink disabled:opacity-30"
+                            title="تحريك للأعلى"
+                          >
+                            <ArrowUp className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={modIdx === (editingCourse.modules?.length ?? 1) - 1}
+                            onClick={() => void handleReorderModule(modIdx, 1)}
+                            className="p-1.5 rounded border border-portal-border text-portal-secondary hover:text-portal-ink disabled:opacity-30"
+                            title="تحريك للأسفل"
+                          >
+                            <ArrowDown className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingModuleId(mod.id);
+                              setEditModTitleAr(mod.titleAr);
+                              setEditModTitleEn(mod.titleEn);
+                            }}
+                            className="p-1.5 rounded border border-portal-border text-portal-secondary hover:text-portal-ink"
+                            title="تعديل الوحدة"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              resetLessonForm();
+                              setActiveLessonModuleId(mod.id);
+                            }}
+                            className="px-2.5 py-1 text-xs font-semibold rounded bg-gold-cta/15 text-gold-cta hover:bg-gold-cta/25"
+                          >
+                            + إضافة درس
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmTarget({ kind: 'module', mod })}
+                            className="p-1.5 rounded bg-red-500/10 text-red-400 hover:bg-red-500/20"
+                            title="حذف الوحدة"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
                       </div>
-                    </div>
+                    )}
 
                     {/* Add / Edit Lesson Form */}
                     {activeLessonModuleId === mod.id && (
                       <div className="rounded-lg border border-gold-cta/40 bg-portal-card p-3 space-y-2.5">
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                           <PortalInput
-                            placeholder="عنوان الدرس (عربي)"
+                            placeholder="عنوان الدرس (عربي) *"
                             value={lessonTitleAr}
                             onChange={(e) => setLessonTitleAr(e.target.value)}
                           />
                           <PortalInput
                             dir="ltr"
-                            placeholder="Lesson title (English)"
+                            placeholder="Lesson title (English — optional)"
                             value={lessonTitleEn}
                             onChange={(e) => setLessonTitleEn(e.target.value)}
                           />
                         </div>
-                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                        <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
                           <select
                             value={lessonType}
                             onChange={(e) => setLessonType(e.target.value as LessonType)}
@@ -1074,6 +1785,13 @@ export default function AdminCoursesPage() {
                             <option value="PUBLISHED">مفعل (منشور)</option>
                             <option value="DRAFT">غير مفعل (مسودة)</option>
                           </select>
+                          <PortalInput
+                            type="number"
+                            min={0}
+                            placeholder="المدة (دقائق)"
+                            value={lessonDurationMin}
+                            onChange={(e) => setLessonDurationMin(e.target.value)}
+                          />
                           <label className="flex items-center gap-2 text-xs text-portal-secondary px-2">
                             <input
                               type="checkbox"
@@ -1081,9 +1799,25 @@ export default function AdminCoursesPage() {
                               onChange={(e) => setLessonPreview(e.target.checked)}
                               className="accent-amber-500"
                             />
-                            متاح كمعاينة مجانية
+                            معاينة مجانية
                           </label>
                         </div>
+                        <textarea
+                          rows={2}
+                          value={lessonContentAr}
+                          onChange={(e) => setLessonContentAr(e.target.value)}
+                          placeholder="وصف الدرس أو محتواه النصي (اختياري)..."
+                          className="w-full rounded-cta border border-portal-border bg-portal-input p-2.5 text-xs text-portal-ink focus:border-gold-cta focus:outline-none"
+                        />
+                        {editingLesson && (
+                          <div className="pt-1 border-t border-portal-border/60 space-y-1.5">
+                            <p className="text-[11px] font-semibold text-portal-secondary flex items-center gap-1">
+                              <Film className="w-3.5 h-3.5 text-gold-cta" />
+                              فيديو الدرس
+                            </p>
+                            {renderLessonVideoControls(editingLesson)}
+                          </div>
+                        )}
                         <div className="flex items-center justify-end gap-2">
                           <ActionButton variant="secondary" onClick={resetLessonForm}>
                             إلغاء
@@ -1100,13 +1834,12 @@ export default function AdminCoursesPage() {
                       {(mod.lessons ?? []).length === 0 ? (
                         <p className="text-[11px] text-portal-muted">لا توجد دروس في هذه الوحدة بعد.</p>
                       ) : (
-                        (mod.lessons ?? []).map((lesson) => {
-                          const isUploadingThis = uploadingLessonId === lesson.id;
-                          return (
-                            <div
-                              key={lesson.id}
-                              className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 rounded-lg border border-portal-border bg-portal-card p-3"
-                            >
+                        (mod.lessons ?? []).map((lesson, lessonIdx) => (
+                          <div
+                            key={lesson.id}
+                            className="rounded-lg border border-portal-border bg-portal-card p-3 space-y-2.5"
+                          >
+                            <div className="flex flex-wrap items-start justify-between gap-2">
                               <div className="min-w-0 space-y-1">
                                 <div className="flex flex-wrap items-center gap-2">
                                   <span className="text-xs font-semibold text-portal-ink">
@@ -1119,6 +1852,11 @@ export default function AdminCoursesPage() {
                                   >
                                     {formatPublishStatusLabel(lesson.publishStatus, 'ar')}
                                   </span>
+                                  {lesson.isPreview && (
+                                    <span className="rounded border border-sky-500/30 bg-sky-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-sky-300">
+                                      معاينة مجانية
+                                    </span>
+                                  )}
                                   {lesson.videoAsset ? (
                                     <span
                                       className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${getVideoBadgeClass(
@@ -1131,49 +1869,27 @@ export default function AdminCoursesPage() {
                                     <span className="text-[10px] text-portal-muted">بدون فيديو</span>
                                   )}
                                 </div>
-                                {lesson.videoAsset?.status === 'FAILED' && lesson.videoAsset.errorMessage && (
-                                  <p className="text-[11px] text-red-400">{lesson.videoAsset.errorMessage}</p>
-                                )}
-                                {isUploadingThis && (
-                                  <div className="w-full max-w-xs space-y-1 pt-1">
-                                    <div className="h-1.5 w-full rounded bg-portal-elevated overflow-hidden">
-                                      <div
-                                        className="h-full bg-gold-cta transition-all"
-                                        style={{ width: `${uploadProgress}%` }}
-                                      />
-                                    </div>
-                                    <p className="text-[10px] text-gold-cta">
-                                      جاري الرفع: {uploadProgress}%
-                                    </p>
-                                  </div>
-                                )}
                               </div>
 
-                              <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                                <label className="cursor-pointer inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold rounded bg-gold-cta/15 text-gold-cta hover:bg-gold-cta/25 transition-colors">
-                                  <Upload className="w-3.5 h-3.5" />
-                                  <span>{lesson.videoAsset ? 'تبديل MP4' : 'رفع MP4'}</span>
-                                  <input
-                                    type="file"
-                                    accept="video/mp4,.mp4"
-                                    className="hidden"
-                                    disabled={isUploadingThis}
-                                    onChange={(e) => {
-                                      const f = e.target.files?.[0] ?? null;
-                                      void handleUploadLessonVideo(lesson, f);
-                                      e.target.value = '';
-                                    }}
-                                  />
-                                </label>
-                                {lesson.videoAssetId && (
-                                  <button
-                                    type="button"
-                                    onClick={() => void handleDeleteLessonVideo(lesson)}
-                                    className="px-2 py-1.5 text-[11px] font-semibold rounded bg-red-500/10 text-red-400 hover:bg-red-500/20"
-                                  >
-                                    حذف الفيديو
-                                  </button>
-                                )}
+                              <div className="flex items-center gap-1 shrink-0">
+                                <button
+                                  type="button"
+                                  disabled={lessonIdx === 0}
+                                  onClick={() => void handleReorderLesson(mod, lessonIdx, -1)}
+                                  className="p-1.5 rounded border border-portal-border text-portal-secondary hover:text-portal-ink disabled:opacity-30"
+                                  title="تحريك الدرس للأعلى"
+                                >
+                                  <ArrowUp className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={lessonIdx === mod.lessons.length - 1}
+                                  onClick={() => void handleReorderLesson(mod, lessonIdx, 1)}
+                                  className="p-1.5 rounded border border-portal-border text-portal-secondary hover:text-portal-ink disabled:opacity-30"
+                                  title="تحريك الدرس للأسفل"
+                                >
+                                  <ArrowDown className="w-3.5 h-3.5" />
+                                </button>
                                 <button
                                   type="button"
                                   onClick={() => {
@@ -1182,6 +1898,12 @@ export default function AdminCoursesPage() {
                                     setLessonTitleAr(lesson.titleAr);
                                     setLessonTitleEn(lesson.titleEn);
                                     setLessonType(lesson.lessonType);
+                                    setLessonContentAr(lesson.contentAr ?? '');
+                                    setLessonDurationMin(
+                                      lesson.durationSeconds > 0
+                                        ? String(Math.round(lesson.durationSeconds / 60))
+                                        : '',
+                                    );
                                     setLessonPreview(lesson.isPreview);
                                     setLessonStatus(lesson.publishStatus);
                                   }}
@@ -1192,7 +1914,7 @@ export default function AdminCoursesPage() {
                                 </button>
                                 <button
                                   type="button"
-                                  onClick={() => void handleDeleteLesson(lesson.id)}
+                                  onClick={() => setConfirmTarget({ kind: 'lesson', lesson })}
                                   className="p-1.5 rounded bg-red-500/10 text-red-400 hover:bg-red-500/20"
                                   title="حذف الدرس"
                                 >
@@ -1200,8 +1922,11 @@ export default function AdminCoursesPage() {
                                 </button>
                               </div>
                             </div>
-                          );
-                        })
+
+                            {/* 5-stage video upload/preview/replace/delete bar */}
+                            {renderLessonVideoControls(lesson)}
+                          </div>
+                        ))
                       )}
                     </div>
                   </div>
@@ -1212,23 +1937,78 @@ export default function AdminCoursesPage() {
         )}
       </PortalModal>
 
-      {/* Delete Course Confirmation Modal */}
+      {/* Admin Video Preview Modal */}
       <PortalModal
-        isOpen={Boolean(confirmDeleteCourse)}
-        onClose={() => setConfirmDeleteCourse(null)}
-        title="تأكيد حذف الكورس"
+        isOpen={Boolean(previewLesson)}
+        onClose={() => setPreviewLesson(null)}
+        title={previewLesson ? `معاينة الفيديو: ${previewLesson.titleAr}` : 'معاينة الفيديو'}
+        maxWidthClass="max-w-3xl"
+      >
+        {previewLesson && (
+          <div className="space-y-3">
+            <ProtectedVideoPlayer
+              lessonId={previewLesson.id}
+              title={previewLesson.titleAr}
+              portalType="ADMINISTRATION"
+            />
+            <div className="flex justify-end">
+              <ActionButton variant="secondary" onClick={() => setPreviewLesson(null)}>
+                إغلاق المعاينة
+              </ActionButton>
+            </div>
+          </div>
+        )}
+      </PortalModal>
+
+      {/* Unified Delete Confirmation Modal */}
+      <PortalModal
+        isOpen={Boolean(confirmTarget)}
+        onClose={() => setConfirmTarget(null)}
+        title={
+          confirmTarget?.kind === 'course'
+            ? 'تأكيد حذف الكورس'
+            : confirmTarget?.kind === 'module'
+              ? 'تأكيد حذف الوحدة'
+              : confirmTarget?.kind === 'lesson'
+                ? 'تأكيد حذف الدرس'
+                : 'تأكيد حذف الفيديو'
+        }
       >
         <p className="text-sm text-portal-secondary leading-relaxed">
-          هل أنت متأكد من حذف الكورس{' '}
-          <span className="font-bold text-portal-ink">{confirmDeleteCourse?.titleAr}</span> وجميع
-          الوحدات والدروس المرتبطة به؟ لا يمكن التراجع عن هذا الإجراء.
+          {confirmTarget?.kind === 'course' && (
+            <>
+              هل أنت متأكد من حذف الكورس{' '}
+              <span className="font-bold text-portal-ink">{confirmTarget.course.titleAr}</span> وجميع
+              الوحدات والدروس المرتبطة به؟ لا يمكن التراجع عن هذا الإجراء.
+            </>
+          )}
+          {confirmTarget?.kind === 'module' && (
+            <>
+              هل أنت متأكد من حذف الوحدة{' '}
+              <span className="font-bold text-portal-ink">{confirmTarget.mod.titleAr}</span> وجميع
+              دروسها؟
+            </>
+          )}
+          {confirmTarget?.kind === 'lesson' && (
+            <>
+              هل أنت متأكد من حذف الدرس{' '}
+              <span className="font-bold text-portal-ink">{confirmTarget.lesson.titleAr}</span>؟
+            </>
+          )}
+          {confirmTarget?.kind === 'video' && (
+            <>
+              هل أنت متأكد من حذف الفيديو المرتبط بالدرس{' '}
+              <span className="font-bold text-portal-ink">{confirmTarget.lesson.titleAr}</span> نهائيًا
+              من الخادم؟
+            </>
+          )}
         </p>
         <div className="flex justify-end gap-2 pt-4">
-          <ActionButton variant="secondary" onClick={() => setConfirmDeleteCourse(null)}>
+          <ActionButton variant="secondary" onClick={() => setConfirmTarget(null)} disabled={deleting}>
             إلغاء
           </ActionButton>
-          <ActionButton variant="danger" onClick={() => void handleConfirmDeleteCourse()}>
-            تأكيد الحذف
+          <ActionButton variant="danger" onClick={() => void handleExecuteDelete()} disabled={deleting}>
+            {deleting ? 'جاري الحذف...' : 'تأكيد الحذف'}
           </ActionButton>
         </div>
       </PortalModal>

@@ -601,15 +601,37 @@ export class VideoProtectionService {
   }
 
   async getSystemVideoStatus() {
-    const ffmpeg = await this.ffmpeg.checkAvailability();
-    return { ffmpeg };
+    const [ffmpeg, storage] = await Promise.all([
+      this.ffmpeg.checkAvailability(),
+      this.storage.checkStorageWritable(),
+    ]);
+    return { ffmpeg, storage };
   }
 
-  private async assertValidMp4MagicBytes(filePath: string): Promise<void> {
+  static isValidIsoBmffHeader(header: Buffer, bytesRead: number): boolean {
+    if (bytesRead < 8) return false;
+    const validTopLevelBoxes = new Set(['ftyp', 'moov', 'mdat', 'wide', 'free', 'skip', 'pnot']);
+    // Primary check: standard ISO BMFF box type at bytes 4..8.
+    const primaryBox = header.subarray(4, 8).toString('ascii');
+    if (validTopLevelBoxes.has(primaryBox)) {
+      return true;
+    }
+    // Secondary scan within first 64 bytes in case of leading container padding.
+    const limit = Math.min(bytesRead - 4, 60);
+    for (let offset = 0; offset <= limit; offset += 1) {
+      const marker = header.subarray(offset, offset + 4).toString('ascii');
+      if (marker === 'ftyp' || marker === 'moov') {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private async assertValidMp4MagicBytes(filePath: string, fileName?: string): Promise<void> {
     const handle = await open(filePath, 'r');
     try {
-      const header = Buffer.alloc(16);
-      const { bytesRead } = await handle.read(header, 0, 16, 0);
+      const header = Buffer.alloc(64);
+      const { bytesRead } = await handle.read(header, 0, 64, 0);
       if (bytesRead < 8) {
         throw new AppException({
           code: 'INVALID_VIDEO_FILE',
@@ -618,13 +640,20 @@ export class VideoProtectionService {
           status: HttpStatus.BAD_REQUEST,
         });
       }
-      // ISO Base Media File Format (MP4) stores "ftyp" box type at bytes 4..8.
-      const boxType = header.subarray(4, 8).toString('ascii');
-      if (boxType !== 'ftyp') {
+      if (!VideoProtectionService.isValidIsoBmffHeader(header, bytesRead)) {
+        this.logger?.warn(
+          {
+            event: 'video_upload_invalid_signature',
+            fileName: fileName ?? null,
+            bytesRead,
+            firstBoxAscii: header.subarray(4, 8).toString('ascii').replace(/[^\x20-\x7e]/g, '?'),
+          },
+          'VideoProtectionService',
+        );
         throw new AppException({
           code: 'INVALID_MP4_SIGNATURE',
           title: 'صيغة فيديو غير مدعومة',
-          detail: 'يرجى رفع ملف فيديو بصيغة MP4 صحيحة فقط.',
+          detail: 'يرجى رفع ملف فيديو صالح بصيغة MP4 أو MOV أو M4V فقط.',
           status: HttpStatus.BAD_REQUEST,
         });
       }
@@ -683,7 +712,7 @@ export class VideoProtectionService {
               new AppException({
                 code: 'EMPTY_VIDEO_UPLOAD',
                 title: 'لم يتم استلام ملف الفيديو',
-                detail: 'يرجى اختيار ملف MP4 صالح قبل الرفع.',
+                detail: 'يرجى اختيار ملف فيديو صالح (MP4 / MOV / M4V) قبل الرفع.',
                 status: HttpStatus.BAD_REQUEST,
               }),
             );
@@ -713,17 +742,50 @@ export class VideoProtectionService {
     req: Request;
     actor: AuthenticatedUser;
     title: string;
+    fileName?: string;
     lessonId?: string;
   }) {
+    const contentType = String(params.req.headers['content-type'] ?? '').split(';')[0].trim().toLowerCase();
+    const contentLengthHeader = Number(params.req.headers['content-length'] ?? 0);
+    const safeFileName = params.fileName?.trim().slice(0, 200) || undefined;
+
+    this.logger?.log(
+      {
+        event: 'video_upload_received',
+        contentType: contentType || 'unknown',
+        contentLength: Number.isFinite(contentLengthHeader) ? contentLengthHeader : 0,
+        hasLessonId: Boolean(params.lessonId?.trim()),
+        hasFileName: Boolean(safeFileName),
+      },
+      'VideoProtectionService',
+    );
+
     // Check FFmpeg availability up front (admin-only error message if missing).
     await this.ffmpeg.assertAvailableForAdmin();
 
-    const safeTitle = params.title.trim().slice(0, 200);
+    // Validate extension when provided.
+    if (safeFileName && !/\.(mp4|mov|m4v)$/i.test(safeFileName)) {
+      this.logger?.warn(
+        { event: 'video_upload_rejected_extension', fileName: safeFileName },
+        'VideoProtectionService',
+      );
+      throw new AppException({
+        code: 'INVALID_VIDEO_EXTENSION',
+        title: 'صيغة فيديو غير مدعومة',
+        detail: 'يرجى رفع ملف فيديو بصيغة MP4 أو MOV أو M4V فقط.',
+        status: HttpStatus.BAD_REQUEST,
+      });
+    }
+
+    const fallbackTitle = safeFileName
+      ? safeFileName.replace(/\.(mp4|mov|m4v)$/i, '').trim()
+      : 'Lesson Video';
+    const safeTitle = (params.title.trim() || fallbackTitle).slice(0, 200);
     if (safeTitle.length < 2) {
       throw new AppException({
         code: 'INVALID_VIDEO_TITLE',
         title: 'عنوان الفيديو مطلوب',
-        detail: 'يرجى إدخال عنوان واضح للفيديو.',
+        detail: 'يرجى إدخال عنوان واضح للفيديو (حرفان على الأقل).',
         status: HttpStatus.BAD_REQUEST,
       });
     }
@@ -768,15 +830,42 @@ export class VideoProtectionService {
         : 500 * 1024 * 1024;
 
     const providerVideoId = `vid_${randomUUID().replace(/-/g, '').slice(0, 20)}`;
-    await this.storage.ensureTempUploadDir();
+    try {
+      await this.storage.ensureTempUploadDir();
+    } catch (err) {
+      this.logger?.error(
+        {
+          event: 'video_storage_dir_error',
+          errMessage: err instanceof Error ? err.message : String(err),
+        },
+        err instanceof Error ? err.stack : undefined,
+        'VideoProtectionService',
+      );
+      throw new AppException({
+        code: 'VIDEO_STORAGE_UNAVAILABLE',
+        title: 'تعذّر حفظ ملف الفيديو',
+        detail: 'مجلد تخزين الفيديو على الخادم غير قابل للكتابة حاليًا.',
+        status: HttpStatus.INTERNAL_SERVER_ERROR,
+      });
+    }
     const tempMp4Path = this.storage.getTempUploadPath(providerVideoId);
 
     let uploadedBytes = 0;
     try {
       uploadedBytes = await this.streamRequestToTempMp4(params.req, tempMp4Path, maxBytes);
-      await this.assertValidMp4MagicBytes(tempMp4Path);
+      await this.assertValidMp4MagicBytes(tempMp4Path, safeFileName);
     } catch (error) {
       await this.storage.safeUnlink(tempMp4Path);
+      this.logger?.warn(
+        {
+          event: 'video_upload_failed_validation',
+          uploadedBytes,
+          fileName: safeFileName ?? null,
+          code: error instanceof AppException ? error.code : 'UPLOAD_STREAM_ERROR',
+          errMessage: error instanceof Error ? error.message : String(error),
+        },
+        'VideoProtectionService',
+      );
       throw error;
     }
 
@@ -812,9 +901,21 @@ export class VideoProtectionService {
       metadata: {
         providerVideoId,
         uploadedBytes,
+        fileName: safeFileName ?? null,
         lessonId: targetLessonId ?? null,
       },
     });
+
+    this.logger?.log(
+      {
+        event: 'video_upload_queued_for_processing',
+        assetId: asset.id,
+        providerVideoId,
+        uploadedBytes,
+        lessonId: targetLessonId ?? null,
+      },
+      'VideoProtectionService',
+    );
 
     // Run FFmpeg AES-128 encryption asynchronously so HTTP request returns quickly on cPanel.
     setImmediate(() => {
@@ -829,6 +930,8 @@ export class VideoProtectionService {
     return {
       asset,
       linkedLessonId: targetLessonId ?? null,
+      uploadedBytes,
+      fileName: safeFileName ?? null,
     };
   }
 

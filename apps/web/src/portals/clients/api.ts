@@ -58,12 +58,23 @@ function qs(params: Record<string, string | number | boolean | undefined | null>
   return encoded ? `?${encoded}` : '';
 }
 
+export function buildClientRegisterRequest(payload: ClientRegisterPayload) {
+  return {
+    fullName: payload.fullName.trim(),
+    email: payload.email.trim().toLowerCase(),
+    password: payload.password,
+    preferredLocale: payload.preferredLocale,
+    certificateDisplayMode: payload.certificateDisplayMode ?? 'FULL_NAME',
+    clientMode: 'web' as const,
+  };
+}
+
 export const clientsApi = {
   // Authentication (strictly CLIENTS portal)
   register: (payload: ClientRegisterPayload) =>
     clientHttpClient.request<AuthSessionResponse>('/auth/portals/clients/register', {
       method: 'POST',
-      body: { ...payload, clientMode: 'web' },
+      body: buildClientRegisterRequest(payload),
       skipAuthRefresh: true,
     }),
 

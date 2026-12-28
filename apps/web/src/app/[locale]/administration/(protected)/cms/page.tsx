@@ -353,37 +353,38 @@ export default function AdminCmsPage() {
               لا توجد أقسام محتوى مسجلة بعد. يمكنك إضافة قسم جديد من الزر أعلاه.
             </div>
           ) : (
-            <PortalTable
-              headers={['رمز القسم', 'العنوان (عربي / إنجليزي)', 'الحالة', 'آخر تحديث', 'الإجراءات']}
-            >
-              {sections.map((sec) => {
-                const isPublished = sec.publishStatus === 'PUBLISHED';
-                return (
-                  <tr key={sec.key} className="hover:bg-portal-elevated/50 transition-colors">
-                    <td className="px-4 py-3 font-mono text-xs font-bold text-gold-cta whitespace-nowrap">
-                      <span dir="ltr">{sec.key}</span>
-                    </td>
-                    <td className="px-4 py-3 text-xs text-portal-ink min-w-[200px]">
-                      <div className="font-semibold">{sec.titleAr}</div>
-                      <div dir="ltr" className="text-[11px] text-portal-muted mt-0.5 text-start">
-                        {sec.titleEn}
+            <>
+              <div className="space-y-3 md:hidden">
+                {sections.map((sec) => {
+                  const isPublished = sec.publishStatus === 'PUBLISHED';
+                  return (
+                    <div
+                      key={sec.key}
+                      className="rounded-card border border-portal-border bg-portal-elevated/40 p-3.5 space-y-2.5"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div dir="ltr" className="font-mono text-[11px] font-bold text-gold-cta text-start">
+                            {sec.key}
+                          </div>
+                          <div className="text-xs font-semibold text-portal-ink mt-0.5">{sec.titleAr}</div>
+                          <div dir="ltr" className="text-[11px] text-portal-muted text-start">
+                            {sec.titleEn}
+                          </div>
+                        </div>
+                        <StatusBadge
+                          status={isPublished ? 'ACTIVE' : 'DRAFT'}
+                          label={formatPublishStatusLabel(sec.publishStatus, 'ar')}
+                        />
                       </div>
-                    </td>
-                    <td className="px-4 py-3 whitespace-nowrap">
-                      <StatusBadge
-                        status={isPublished ? 'ACTIVE' : 'DRAFT'}
-                        label={formatPublishStatusLabel(sec.publishStatus, 'ar')}
-                      />
-                    </td>
-                    <td className="px-4 py-3 text-xs text-portal-secondary whitespace-nowrap">
-                      {formatSafeDate(sec.updatedAt, 'ar', '—')}
-                    </td>
-                    <td className="px-4 py-3 whitespace-nowrap">
-                      <div className="flex items-center gap-2">
+                      <div className="text-[11px] text-portal-secondary">
+                        آخر تحديث: {formatSafeDate(sec.updatedAt, 'ar', '—')}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-portal-border/60">
                         <button
                           type="button"
                           onClick={() => openEditSectionModal(sec)}
-                          className="inline-flex h-8 items-center gap-1 rounded-cta border border-gold-cta/50 bg-gold-cta/10 px-2.5 text-[11px] font-semibold text-gold-cta hover:bg-gold-cta/20 transition-colors whitespace-nowrap"
+                          className="inline-flex h-8 items-center gap-1 rounded-cta border border-gold-cta/50 bg-gold-cta/10 px-2.5 text-[11px] font-semibold text-gold-cta"
                         >
                           <Edit3 className="h-3.5 w-3.5" />
                           <span>تعديل</span>
@@ -392,21 +393,77 @@ export default function AdminCmsPage() {
                           type="button"
                           disabled={isPending}
                           onClick={() => handleToggleSectionStatus(sec)}
-                          className={`inline-flex h-8 items-center gap-1 rounded-cta border px-2.5 text-[11px] font-semibold transition-colors whitespace-nowrap disabled:opacity-50 ${
+                          className={`inline-flex h-8 items-center gap-1 rounded-cta border px-2.5 text-[11px] font-semibold disabled:opacity-50 ${
                             isPublished
-                              ? 'border-portal-border text-portal-secondary hover:border-copper-glow hover:text-copper-amber'
-                              : 'border-emerald-500/40 text-emerald-600 dark:text-emerald-300 hover:bg-emerald-500/10'
+                              ? 'border-portal-border text-portal-secondary'
+                              : 'border-emerald-500/40 text-emerald-600 dark:text-emerald-300'
                           }`}
                         >
                           <Power className="h-3.5 w-3.5" />
                           <span>{isPublished ? 'تعطيل' : 'تفعيل'}</span>
                         </button>
                       </div>
-                    </td>
-                  </tr>
-                );
-              })}
-            </PortalTable>
+                    </div>
+                  );
+                })}
+              </div>
+              <div className="hidden md:block">
+                <PortalTable
+                  headers={['رمز القسم', 'العنوان (عربي / إنجليزي)', 'الحالة', 'آخر تحديث', 'الإجراءات']}
+                >
+                  {sections.map((sec) => {
+                    const isPublished = sec.publishStatus === 'PUBLISHED';
+                    return (
+                      <tr key={sec.key} className="hover:bg-portal-elevated/50 transition-colors">
+                        <td className="px-4 py-3 font-mono text-xs font-bold text-gold-cta whitespace-nowrap">
+                          <span dir="ltr">{sec.key}</span>
+                        </td>
+                        <td className="px-4 py-3 text-xs text-portal-ink min-w-[200px]">
+                          <div className="font-semibold">{sec.titleAr}</div>
+                          <div dir="ltr" className="text-[11px] text-portal-muted mt-0.5 text-start">
+                            {sec.titleEn}
+                          </div>
+                        </td>
+                        <td className="px-4 py-3 whitespace-nowrap">
+                          <StatusBadge
+                            status={isPublished ? 'ACTIVE' : 'DRAFT'}
+                            label={formatPublishStatusLabel(sec.publishStatus, 'ar')}
+                          />
+                        </td>
+                        <td className="px-4 py-3 text-xs text-portal-secondary whitespace-nowrap">
+                          {formatSafeDate(sec.updatedAt, 'ar', '—')}
+                        </td>
+                        <td className="px-4 py-3 whitespace-nowrap">
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => openEditSectionModal(sec)}
+                              className="inline-flex h-8 items-center gap-1 rounded-cta border border-gold-cta/50 bg-gold-cta/10 px-2.5 text-[11px] font-semibold text-gold-cta hover:bg-gold-cta/20 transition-colors whitespace-nowrap"
+                            >
+                              <Edit3 className="h-3.5 w-3.5" />
+                              <span>تعديل</span>
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isPending}
+                              onClick={() => handleToggleSectionStatus(sec)}
+                              className={`inline-flex h-8 items-center gap-1 rounded-cta border px-2.5 text-[11px] font-semibold transition-colors whitespace-nowrap disabled:opacity-50 ${
+                                isPublished
+                                  ? 'border-portal-border text-portal-secondary hover:border-copper-glow hover:text-copper-amber'
+                                  : 'border-emerald-500/40 text-emerald-600 dark:text-emerald-300 hover:bg-emerald-500/10'
+                              }`}
+                            >
+                              <Power className="h-3.5 w-3.5" />
+                              <span>{isPublished ? 'تعطيل' : 'تفعيل'}</span>
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </PortalTable>
+              </div>
+            </>
           )}
         </PortalCard>
       ) : (
@@ -425,58 +482,39 @@ export default function AdminCmsPage() {
               لا توجد تراخيص مسجلة حاليًا.
             </div>
           ) : (
-            <PortalTable
-              headers={[
-                'الولاية / الجهة',
-                'الهيئة التنظيمية',
-                'رقم الترخيص',
-                'الترتيب',
-                'الحالة',
-                'الإجراءات',
-              ]}
-            >
-              {licenses.map((lic) => (
-                <tr key={lic.code} className="hover:bg-portal-elevated/50 transition-colors">
-                  <td className="px-4 py-3 text-xs min-w-[200px]">
-                    <div className="font-bold text-portal-ink">{lic.jurisdictionAr}</div>
-                    <div dir="ltr" className="text-[11px] text-portal-muted text-start mt-0.5">
-                      {lic.jurisdictionEn}
-                    </div>
-                    <div dir="ltr" className="text-[11px] text-portal-secondary text-start mt-0.5">
-                      {lic.entityName}
-                    </div>
-                  </td>
-                  <td className="px-4 py-3 text-xs min-w-[160px]">
-                    <div className="text-portal-ink">{lic.regulatorLabelAr}</div>
-                    <div dir="ltr" className="text-[11px] text-portal-muted text-start mt-0.5">
-                      {lic.regulatorLabelEn}
-                    </div>
-                  </td>
-                  <td className="px-4 py-3 whitespace-nowrap">
-                    <span dir="ltr" className="font-mono text-xs font-bold text-gold-cta">
-                      {lic.licenseNumber}
-                    </span>
-                    {lic.isPrimaryFour ? (
-                      <div className="text-[10px] text-emerald-600 dark:text-emerald-400 mt-0.5">
-                        رئيسي
+            <>
+              <div className="space-y-3 md:hidden">
+                {licenses.map((lic) => (
+                  <div
+                    key={lic.code}
+                    className="rounded-card border border-portal-border bg-portal-elevated/40 p-3.5 space-y-2.5"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <div className="text-xs font-bold text-portal-ink">{lic.jurisdictionAr}</div>
+                        <div dir="ltr" className="text-[11px] text-portal-secondary text-start">
+                          {lic.entityName}
+                        </div>
                       </div>
-                    ) : null}
-                  </td>
-                  <td className="px-4 py-3 whitespace-nowrap font-mono text-xs text-portal-secondary">
-                    <span dir="ltr">{lic.sortOrder}</span>
-                  </td>
-                  <td className="px-4 py-3 whitespace-nowrap">
-                    <StatusBadge
-                      status={lic.isActive ? 'ACTIVE' : 'INACTIVE'}
-                      label={lic.isActive ? 'مفعل' : 'غير مفعل'}
-                    />
-                  </td>
-                  <td className="px-4 py-3 whitespace-nowrap">
-                    <div className="flex items-center gap-2">
+                      <StatusBadge
+                        status={lic.isActive ? 'ACTIVE' : 'INACTIVE'}
+                        label={lic.isActive ? 'مفعل' : 'غير مفعل'}
+                      />
+                    </div>
+                    <div className="grid grid-cols-2 gap-2 text-[11px] text-portal-secondary">
+                      <div>الهيئة: {lic.regulatorLabelAr}</div>
+                      <div>
+                        رقم الترخيص:{' '}
+                        <span dir="ltr" className="font-mono font-bold text-gold-cta">
+                          {lic.licenseNumber}
+                        </span>
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-portal-border/60">
                       <button
                         type="button"
                         onClick={() => openEditLicenseModal(lic)}
-                        className="inline-flex h-8 items-center gap-1 rounded-cta border border-gold-cta/50 bg-gold-cta/10 px-2.5 text-[11px] font-semibold text-gold-cta hover:bg-gold-cta/20 transition-colors whitespace-nowrap"
+                        className="inline-flex h-8 items-center gap-1 rounded-cta border border-gold-cta/50 bg-gold-cta/10 px-2.5 text-[11px] font-semibold text-gold-cta"
                       >
                         <Edit3 className="h-3.5 w-3.5" />
                         <span>تعديل</span>
@@ -485,20 +523,96 @@ export default function AdminCmsPage() {
                         type="button"
                         disabled={isPending}
                         onClick={() => handleToggleLicenseActive(lic)}
-                        className={`inline-flex h-8 items-center gap-1 rounded-cta border px-2.5 text-[11px] font-semibold transition-colors whitespace-nowrap disabled:opacity-50 ${
+                        className={`inline-flex h-8 items-center gap-1 rounded-cta border px-2.5 text-[11px] font-semibold disabled:opacity-50 ${
                           lic.isActive
-                            ? 'border-portal-border text-portal-secondary hover:border-copper-glow hover:text-copper-amber'
-                            : 'border-emerald-500/40 text-emerald-600 dark:text-emerald-300 hover:bg-emerald-500/10'
+                            ? 'border-portal-border text-portal-secondary'
+                            : 'border-emerald-500/40 text-emerald-600 dark:text-emerald-300'
                         }`}
                       >
                         <Power className="h-3.5 w-3.5" />
                         <span>{lic.isActive ? 'تعطيل' : 'تفعيل'}</span>
                       </button>
                     </div>
-                  </td>
-                </tr>
-              ))}
-            </PortalTable>
+                  </div>
+                ))}
+              </div>
+              <div className="hidden md:block">
+                <PortalTable
+                  headers={[
+                    'الولاية / الجهة',
+                    'الهيئة التنظيمية',
+                    'رقم الترخيص',
+                    'الترتيب',
+                    'الحالة',
+                    'الإجراءات',
+                  ]}
+                >
+                  {licenses.map((lic) => (
+                    <tr key={lic.code} className="hover:bg-portal-elevated/50 transition-colors">
+                      <td className="px-4 py-3 text-xs min-w-[200px]">
+                        <div className="font-bold text-portal-ink">{lic.jurisdictionAr}</div>
+                        <div dir="ltr" className="text-[11px] text-portal-muted text-start mt-0.5">
+                          {lic.jurisdictionEn}
+                        </div>
+                        <div dir="ltr" className="text-[11px] text-portal-secondary text-start mt-0.5">
+                          {lic.entityName}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3 text-xs min-w-[160px]">
+                        <div className="text-portal-ink">{lic.regulatorLabelAr}</div>
+                        <div dir="ltr" className="text-[11px] text-portal-muted text-start mt-0.5">
+                          {lic.regulatorLabelEn}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3 whitespace-nowrap">
+                        <span dir="ltr" className="font-mono text-xs font-bold text-gold-cta">
+                          {lic.licenseNumber}
+                        </span>
+                        {lic.isPrimaryFour ? (
+                          <div className="text-[10px] text-emerald-600 dark:text-emerald-400 mt-0.5">
+                            رئيسي
+                          </div>
+                        ) : null}
+                      </td>
+                      <td className="px-4 py-3 whitespace-nowrap font-mono text-xs text-portal-secondary">
+                        <span dir="ltr">{lic.sortOrder}</span>
+                      </td>
+                      <td className="px-4 py-3 whitespace-nowrap">
+                        <StatusBadge
+                          status={lic.isActive ? 'ACTIVE' : 'INACTIVE'}
+                          label={lic.isActive ? 'مفعل' : 'غير مفعل'}
+                        />
+                      </td>
+                      <td className="px-4 py-3 whitespace-nowrap">
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => openEditLicenseModal(lic)}
+                            className="inline-flex h-8 items-center gap-1 rounded-cta border border-gold-cta/50 bg-gold-cta/10 px-2.5 text-[11px] font-semibold text-gold-cta hover:bg-gold-cta/20 transition-colors whitespace-nowrap"
+                          >
+                            <Edit3 className="h-3.5 w-3.5" />
+                            <span>تعديل</span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isPending}
+                            onClick={() => handleToggleLicenseActive(lic)}
+                            className={`inline-flex h-8 items-center gap-1 rounded-cta border px-2.5 text-[11px] font-semibold transition-colors whitespace-nowrap disabled:opacity-50 ${
+                              lic.isActive
+                                ? 'border-portal-border text-portal-secondary hover:border-copper-glow hover:text-copper-amber'
+                                : 'border-emerald-500/40 text-emerald-600 dark:text-emerald-300 hover:bg-emerald-500/10'
+                            }`}
+                          >
+                            <Power className="h-3.5 w-3.5" />
+                            <span>{lic.isActive ? 'تعطيل' : 'تفعيل'}</span>
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </PortalTable>
+              </div>
+            </>
           )}
         </PortalCard>
       )}
