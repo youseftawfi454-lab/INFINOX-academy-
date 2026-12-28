@@ -121,10 +121,38 @@ jobs:
         if: steps.target.outputs.deploy_target == 'all' || steps.target.outputs.deploy_target == 'web'
         env:
           NEXT_PUBLIC_SITE_URL: ${{ vars.NEXT_PUBLIC_SITE_URL || 'https://academy.infinox.com' }}
-          NEXT_PUBLIC_API_BASE_URL: ${{ vars.NEXT_PUBLIC_API_BASE_URL || '' }}
+          RAW_NEXT_PUBLIC_API_BASE_URL: ${{ vars.NEXT_PUBLIC_API_BASE_URL || '/api/v1' }}
           NEXT_PUBLIC_FXBO_PORTAL_URL: ${{ vars.NEXT_PUBLIC_FXBO_PORTAL_URL || 'https://fxbackoffice.com' }}
-          API_URL: ${{ secrets.API_URL || vars.NEXT_PUBLIC_API_BASE_URL || '' }}
+          RAW_API_URL: ${{ secrets.API_URL || '' }}
         run: |
+          normalize_api_base() {
+            node -e '
+              const raw = (process.argv[1] || "").trim().replace(/\/+$/, "");
+              const fallback = process.argv[2];
+              if (!raw) { process.stdout.write(fallback); process.exit(0); }
+              const deduped = raw.replace(/(\/api\/v1)+$/i, "/api/v1").replace(/(\/v1)+$/i, "/v1");
+              if (/\/api\/v1$/i.test(deduped)) {
+                process.stdout.write(deduped.replace(/\/api\/v1$/i, "/api/v1"));
+              } else if (/\/api$/i.test(deduped)) {
+                process.stdout.write(deduped.replace(/\/api$/i, "/api/v1"));
+              } else if (/^\/v1$/i.test(deduped)) {
+                process.stdout.write("/api/v1");
+              } else if (/\/v1$/i.test(deduped)) {
+                process.stdout.write(deduped.replace(/\/v1$/i, "/api/v1"));
+              } else {
+                process.stdout.write(`${deduped}/api/v1`);
+              }
+            ' "$1" "$2"
+          }
+          export NEXT_PUBLIC_API_BASE_URL="$(normalize_api_base "${RAW_NEXT_PUBLIC_API_BASE_URL}" "/api/v1")"
+          if [ -n "${RAW_API_URL}" ]; then
+            export API_URL="$(normalize_api_base "${RAW_API_URL}" "http://127.0.0.1:4000/api/v1")"
+          elif printf '%s' "${NEXT_PUBLIC_API_BASE_URL}" | grep -qE '^https?://'; then
+            export API_URL="${NEXT_PUBLIC_API_BASE_URL}"
+          else
+            export API_URL="http://127.0.0.1:4000/api/v1"
+          fi
+          echo "[INFO] Baked NEXT_PUBLIC_API_BASE_URL=${NEXT_PUBLIC_API_BASE_URL}"
           npm --prefix apps/web ci --no-audit --no-fund
           npm --prefix apps/web run typecheck
           NODE_ENV=production npm --prefix apps/web run build

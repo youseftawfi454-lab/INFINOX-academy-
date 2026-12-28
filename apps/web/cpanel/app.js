@@ -75,6 +75,44 @@ function shouldProxyToApi(rawUrl) {
   return pathname === '/api' || pathname.startsWith('/api/');
 }
 
+function normalizeApiProxyPath(rawUrl) {
+  const safeUrl =
+    typeof rawUrl === 'string' && rawUrl.startsWith('/') ? rawUrl : `/${rawUrl || ''}`;
+  const queryIndex = safeUrl.indexOf('?');
+  const hashIndex = safeUrl.indexOf('#');
+  let splitIndex = -1;
+  if (queryIndex !== -1 && hashIndex !== -1) {
+    splitIndex = Math.min(queryIndex, hashIndex);
+  } else {
+    splitIndex = queryIndex !== -1 ? queryIndex : hashIndex;
+  }
+
+  const pathname = splitIndex === -1 ? safeUrl : safeUrl.slice(0, splitIndex);
+  const suffix = splitIndex === -1 ? '' : safeUrl.slice(splitIndex);
+
+  if (pathname === '/api/public' || pathname.startsWith('/api/public/')) {
+    return `${pathname}${suffix}`;
+  }
+
+  if (pathname === '/api/v1/v1' || pathname.startsWith('/api/v1/v1/')) {
+    return `/api/v1${pathname.slice('/api/v1/v1'.length)}${suffix}`;
+  }
+
+  if (pathname === '/api/v1' || pathname.startsWith('/api/v1/')) {
+    return `${pathname}${suffix}`;
+  }
+
+  if (pathname === '/api' || pathname === '/api/') {
+    return `/api/v1${suffix}`;
+  }
+
+  if (pathname.startsWith('/api/')) {
+    return `/api/v1/${pathname.slice('/api/'.length)}${suffix}`;
+  }
+
+  return `${pathname}${suffix}`;
+}
+
 function buildUpstreamUrl(upstreamBase) {
   const parsed = new URL(upstreamBase);
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
@@ -137,7 +175,7 @@ function createApiProxyHandler(upstreamBase) {
       : 80;
   const basePath =
     upstream.pathname && upstream.pathname !== '/'
-      ? upstream.pathname.replace(/\/+$/, '')
+      ? upstream.pathname.replace(/\/+$/, '').replace(/\/api(\/v1)?$/i, '')
       : '';
   const timeoutMs = Math.max(
     5_000,
@@ -147,7 +185,8 @@ function createApiProxyHandler(upstreamBase) {
   return function proxyRequestToApi(req, res) {
     const rawUrl =
       typeof req.url === 'string' && req.url.startsWith('/') ? req.url : `/${req.url || ''}`;
-    const targetPath = `${basePath}${rawUrl}`;
+    const normalizedUrl = normalizeApiProxyPath(rawUrl);
+    const targetPath = `${basePath}${normalizedUrl}`;
 
     const forwardHeaders = copyFilteredHeaders(req.headers, req.headers.connection);
 
@@ -323,6 +362,7 @@ if (
 
 module.exports = {
   shouldProxyToApi,
+  normalizeApiProxyPath,
   createApiProxyHandler,
   wrapRequestListener,
   installApiProxy,

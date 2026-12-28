@@ -1,6 +1,7 @@
 import {
   API_BASE_URL,
   assertNoRawVideoUrl,
+  buildApiUrl,
   isProblemDetailsError,
   ProblemDetailsError,
   sanitizeReturnTo,
@@ -138,7 +139,7 @@ async function performPortalSingleFlightRefresh(portalType: PortalType): Promise
   const meta = PORTAL_CONFIG[portalType];
   const promise = (async () => {
     try {
-      const response = await fetch(`${API_BASE_URL}${meta.authPrefix}/refresh`, {
+      const response = await fetch(buildApiUrl(`${meta.authPrefix}/refresh`), {
         method: 'POST',
         credentials: 'include',
         headers: {
@@ -197,7 +198,7 @@ export function createPortalHttpClient(portalType: PortalType): PortalHttpClient
 
       try {
         const hasBody = options.body !== undefined && options.body !== null;
-        const response = await fetch(`${API_BASE_URL}${normalizedPath}`, {
+        const response = await fetch(buildApiUrl(normalizedPath), {
           method,
           credentials: 'include',
           keepalive: options.keepalive,
@@ -270,7 +271,7 @@ export function createPortalHttpClient(portalType: PortalType): PortalHttpClient
   const downloadText = async (path: string, acceptHeader = 'text/csv, application/json'): Promise<string> => {
     const normalizedPath = path.startsWith('/') ? path : `/${path}`;
     const executeDownload = async (allowRetry: boolean): Promise<string> => {
-      const response = await fetch(`${API_BASE_URL}${normalizedPath}`, {
+      const response = await fetch(buildApiUrl(normalizedPath), {
         method: 'GET',
         credentials: 'include',
         headers: {

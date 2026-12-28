@@ -17,13 +17,16 @@ import type {
   UpcomingLiveSessionItem,
 } from './types';
 
-const API_BASE_URL = (
-  process.env.API_URL ||
-  process.env.API_INTERNAL_URL ||
-  process.env.NEXT_PUBLIC_API_BASE_URL ||
-  process.env.NEXT_PUBLIC_API_URL ||
-  'http://127.0.0.1:4000/api/v1'
-).replace(/\/+$/, '');
+import { normalizeApiBaseUrl } from './http-client';
+
+const serverPublicBase = [process.env.NEXT_PUBLIC_API_BASE_URL, process.env.NEXT_PUBLIC_API_URL].find(
+  (value) => typeof value === 'string' && /^https?:\/\//i.test(value.trim()),
+);
+
+const API_BASE_URL = normalizeApiBaseUrl(
+  process.env.API_URL || process.env.API_INTERNAL_URL || serverPublicBase,
+  false,
+);
 
 const API_COOLDOWN_MS = 45_000;
 const apiCircuitState = globalThis as typeof globalThis & {

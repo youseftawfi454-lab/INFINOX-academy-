@@ -1,8 +1,43 @@
 import type { ProblemDetailsPayload } from './types';
 
-export const API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_BASE_URL?.trim().replace(/\/+$/, '') ||
-  (typeof window !== 'undefined' ? '/api/v1' : 'http://127.0.0.1:4000/api/v1');
+export function normalizeApiBaseUrl(
+  rawValue?: string | null,
+  isBrowser = typeof window !== 'undefined',
+): string {
+  const fallback = isBrowser ? '/api/v1' : 'http://127.0.0.1:4000/api/v1';
+  const trimmed = (rawValue ?? '').trim().replace(/\/+$/, '');
+  if (!trimmed) {
+    return fallback;
+  }
+
+  const deduped = trimmed
+    .replace(/(\/api\/v1)+$/i, '/api/v1')
+    .replace(/(\/v1)+$/i, '/v1');
+
+  if (/\/api\/v1$/i.test(deduped)) {
+    return deduped.replace(/\/api\/v1$/i, '/api/v1');
+  }
+  if (/\/api$/i.test(deduped)) {
+    return deduped.replace(/\/api$/i, '/api/v1');
+  }
+  if (/^\/v1$/i.test(deduped)) {
+    return '/api/v1';
+  }
+  if (/\/v1$/i.test(deduped)) {
+    return deduped.replace(/\/v1$/i, '/api/v1');
+  }
+  return `${deduped}/api/v1`;
+}
+
+export const API_BASE_URL = normalizeApiBaseUrl(process.env.NEXT_PUBLIC_API_BASE_URL);
+
+export function buildApiUrl(path: string, baseUrl: string = API_BASE_URL): string {
+  const normalizedPath = path.startsWith('/') ? path : `/${path}`;
+  const cleanPath = normalizedPath
+    .replace(/^\/api\/v1(?=\/|$)/i, '')
+    .replace(/^\/v1(?=\/|$)/i, '');
+  return `${baseUrl}${cleanPath || '/'}`;
+}
 
 const RAW_VIDEO_PATTERN = /\.(mp4|mov|mkv|avi|wmv)(\?|$|#)/i;
 
@@ -76,7 +111,7 @@ async function performSingleFlightRefresh(): Promise<boolean> {
 
   refreshInFlight = (async () => {
     try {
-      const response = await fetch(`${API_BASE_URL}/auth/refresh`, {
+      const response = await fetch(buildApiUrl('/auth/refresh'), {
         method: 'POST',
         credentials: 'include',
         headers: {
@@ -176,7 +211,7 @@ export async function apiRequest<T>(path: string, options: ApiRequestOptions = {
 
     try {
       const hasBody = options.body !== undefined && options.body !== null;
-      const response = await fetch(`${API_BASE_URL}${normalizedPath}`, {
+      const response = await fetch(buildApiUrl(normalizedPath), {
         method,
         credentials: 'include',
         keepalive: options.keepalive,
