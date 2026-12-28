@@ -357,7 +357,10 @@ export function CourseDetailClient({
         </div>
       </section>
 
-      <ProblemAlert error={error} />
+      <ProblemAlert
+        error={error}
+        loginHref={`/${locale}/clients/login?next=${encodeURIComponent(`/${locale}/courses/${slug}`)}`}
+      />
 
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="space-y-6 lg:col-span-2">

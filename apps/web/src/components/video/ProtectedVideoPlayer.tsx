@@ -68,7 +68,7 @@ export function ProtectedVideoPlayer({
   onProgressTick?: (currentSeconds: number, durationSeconds: number) => void;
   onSessionReady?: (sessionId: string) => void;
 }) {
-  const { messages } = useLocale();
+  const { locale, messages } = useLocale();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const watermarkRef = useRef<HTMLDivElement | null>(null);
@@ -598,8 +598,8 @@ export function ProtectedVideoPlayer({
             <span className="truncate max-w-[260px] sm:max-w-md font-medium">{title}</span>
           </div>
           {session ? (
-            <span dir="ltr" className="font-mono text-[10px] text-copper-amber">
-              {session.playback.manifestType} • {session.playback.encryptionMode}
+            <span className="text-[10px] font-medium text-copper-amber">
+              {locale === 'ar' ? 'عرض محمي' : 'Protected'}
             </span>
           ) : null}
         </div>

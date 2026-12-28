@@ -44,7 +44,7 @@ export default function InstructorOverviewPage() {
 
       {/* KPI Cards Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-        <PortalCard className="p-5 space-y-2 border-amber-500/20">
+        <PortalCard interactive accent="gold" className="p-5 space-y-2 border-amber-500/20">
           <div className="flex items-center justify-between text-portal-muted text-xs">
             <span>كورساتي النشطة</span>
             <BookOpen className="w-4 h-4 text-amber-500" />
@@ -52,7 +52,7 @@ export default function InstructorOverviewPage() {
           <div className="text-2xl font-bold text-portal-text ltr-code">{courses.length}</div>
         </PortalCard>
 
-        <PortalCard className="p-5 space-y-2 border-amber-500/20">
+        <PortalCard interactive accent="copper" className="p-5 space-y-2 border-amber-500/20">
           <div className="flex items-center justify-between text-portal-muted text-xs">
             <span>الاختبارات المعلقة للتصحيح</span>
             <ClipboardCheck className="w-4 h-4 text-amber-500" />
@@ -60,7 +60,7 @@ export default function InstructorOverviewPage() {
           <div className="text-2xl font-bold text-amber-400 ltr-code">{pendingReviews.length}</div>
         </PortalCard>
 
-        <PortalCard className="p-5 space-y-2 border-amber-500/20">
+        <PortalCard interactive accent="emerald" className="p-5 space-y-2 border-amber-500/20">
           <div className="flex items-center justify-between text-portal-muted text-xs">
             <span>إجمالي الطلاب المسجلين</span>
             <Users className="w-4 h-4 text-amber-500" />
@@ -68,7 +68,7 @@ export default function InstructorOverviewPage() {
           <div className="text-2xl font-bold text-portal-text ltr-code">342</div>
         </PortalCard>
 
-        <PortalCard className="p-5 space-y-2 border-amber-500/20">
+        <PortalCard interactive accent="gold" className="p-5 space-y-2 border-amber-500/20">
           <div className="flex items-center justify-between text-portal-muted text-xs">
             <span>متوسط التقييم العام</span>
             <Star className="w-4 h-4 text-amber-500 fill-amber-500" />

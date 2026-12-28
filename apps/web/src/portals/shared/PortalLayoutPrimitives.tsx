@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
+import { motion, useReducedMotion } from 'framer-motion';
 import {
   AlertTriangle,
   Inbox,
@@ -11,6 +12,12 @@ import {
   X,
 } from 'lucide-react';
 import { useLocale } from '@/lib/i18n/locale-context';
+import {
+  DASHBOARD_CARD_REST_SHADOW,
+  DASHBOARD_CARD_SPRING,
+  getDashboardCardHoverAnimation,
+  getDashboardCardTapAnimation,
+} from '@/components/dashboard/card-motion';
 
 export function KpiCard({
   label,
@@ -27,6 +34,10 @@ export function KpiCard({
   accent?: 'copper' | 'gold' | 'emerald' | 'neutral';
   ltrValue?: boolean;
 }) {
+  const shouldReduceMotion = useReducedMotion();
+  const hoverAnimation = getDashboardCardHoverAnimation('kpi', accent, Boolean(shouldReduceMotion));
+  const tapAnimation = getDashboardCardTapAnimation(Boolean(shouldReduceMotion));
+
   const accentRing =
     accent === 'gold'
       ? 'border-gold-cta/50 bg-gold-cta/15 text-gold-cta'
@@ -36,8 +47,23 @@ export function KpiCard({
           ? 'border-portal-border bg-portal-elevated text-portal-secondary'
           : 'border-copper-core/50 bg-portal-accentSurface text-portal-accentInk';
 
+  const hoverBorder =
+    accent === 'gold'
+      ? 'hover:border-gold-cta/70'
+      : accent === 'emerald'
+        ? 'hover:border-emerald-500/60'
+        : accent === 'neutral'
+          ? 'hover:border-portal-ink/30'
+          : 'hover:border-copper-core/70';
+
   return (
-    <div className="rounded-card border border-portal-border bg-portal-card p-5 transition-colors hover:border-copper-core/60">
+    <motion.div
+      initial={{ boxShadow: DASHBOARD_CARD_REST_SHADOW }}
+      whileHover={hoverAnimation}
+      whileTap={tapAnimation}
+      transition={DASHBOARD_CARD_SPRING}
+      className={`group will-change-transform rounded-card border border-portal-border bg-portal-card p-5 transition-colors duration-200 ${hoverBorder}`}
+    >
       <div className="flex items-start justify-between gap-3">
         <div className="space-y-1.5">
           <p className="text-xs font-medium text-portal-secondary">{label}</p>
@@ -48,12 +74,14 @@ export function KpiCard({
             {value}
           </p>
         </div>
-        <span className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border ${accentRing}`}>
+        <span
+          className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border transition-transform duration-200 group-hover:scale-105 ${accentRing}`}
+        >
           <Icon className="h-5 w-5" aria-hidden="true" />
         </span>
       </div>
       {hint ? <p className="mt-3 text-[11px] text-portal-muted">{hint}</p> : null}
-    </div>
+    </motion.div>
   );
 }
 
@@ -381,14 +409,22 @@ export function ChartContainer({
   subtitle?: string;
   children: React.ReactNode;
 }) {
+  const shouldReduceMotion = useReducedMotion();
+  const hoverAnimation = getDashboardCardHoverAnimation('chart', 'gold', Boolean(shouldReduceMotion));
+
   return (
-    <section className="rounded-card border border-portal-border bg-portal-card p-5 space-y-4">
+    <motion.section
+      initial={{ boxShadow: DASHBOARD_CARD_REST_SHADOW }}
+      whileHover={hoverAnimation}
+      transition={DASHBOARD_CARD_SPRING}
+      className="will-change-transform rounded-card border border-portal-border bg-portal-card p-5 space-y-4 transition-colors duration-200 hover:border-gold-cta/45"
+    >
       <div>
         <h3 className="text-sm font-bold text-portal-ink">{title}</h3>
         {subtitle ? <p className="mt-0.5 text-[11px] text-portal-muted">{subtitle}</p> : null}
       </div>
       {children}
-    </section>
+    </motion.section>
   );
 }
 

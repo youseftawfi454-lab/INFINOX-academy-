@@ -1,10 +1,24 @@
 import type { AccountTierCode, UserRoleCode } from './types';
 
 export type UserStatusCode = 'ACTIVE' | 'SUSPENDED' | 'LOCKED' | 'PENDING_VERIFICATION';
-export type PublishStatusCode = 'DRAFT' | 'REVIEW' | 'PUBLISHED' | 'ARCHIVED';
-export type VideoProviderCode = 'MUX' | 'CLOUDFLARE_STREAM' | 'BUNNY_STREAM' | 'MOCK_ENCRYPTED';
+export type PublishStatusCode = 'DRAFT' | 'REVIEW' | 'IN_REVIEW' | 'PUBLISHED' | 'ARCHIVED';
+export type VideoProviderCode =
+  | 'INTERNAL_SANDBOX'
+  | 'MUX'
+  | 'CLOUDFLARE_STREAM'
+  | 'BUNNY_STREAM'
+  | 'AWS_MEDIA_CONVERT'
+  | 'MOCK_ENCRYPTED';
 export type VideoEncryptionCode = 'HLS_AES_128' | 'MULTI_DRM_READY';
-export type VideoAssetStatusCode = 'UPLOADED' | 'PROCESSING' | 'ENCRYPTED' | 'FAILED';
+export type VideoAssetStatusCode =
+  | 'UPLOADING'
+  | 'QUEUED'
+  | 'TRANSCODING'
+  | 'UPLOADED'
+  | 'PROCESSING'
+  | 'ENCRYPTED'
+  | 'FAILED'
+  | 'ARCHIVED';
 export type WatermarkScopeCode = 'GLOBAL_DEFAULT' | 'COURSE' | 'LESSON';
 export type WebhookStatusCode = 'PENDING' | 'VERIFIED' | 'PROCESSED' | 'FAILED' | 'DLQ';
 

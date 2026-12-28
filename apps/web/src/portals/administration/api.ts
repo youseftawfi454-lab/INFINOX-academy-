@@ -1,4 +1,5 @@
-import { createPortalHttpClient } from '@/portals/shared/portal-http-client';
+import { buildApiUrl } from '@/lib/api/http-client';
+import { createPortalHttpClient, ProblemDetailsError } from '@/portals/shared/portal-http-client';
 import type {
   AccountTierCode,
   AccountTierRecord,
@@ -419,7 +420,84 @@ export const administrationApi = {
       },
     ),
 
-  listVideoAssets: () => adminHttpClient.request<VideoAssetRecord[]>('/video-assets'),
+  getVideoSystemStatus: () =>
+    adminHttpClient.request<{
+      ffmpeg: {
+        available: boolean;
+        version: string | null;
+        checkedAt: string;
+        messageAr: string;
+        messageEn: string;
+      };
+    }>('/video-assets/system-status'),
+
+  listVideoAssets: () => adminHttpClient.request<Array<VideoAssetRecord & { errorMessage?: string | null; lessons?: Array<{ id: string; titleAr: string; titleEn: string; module?: { courseId: string; course?: { id: string; titleAr: string; titleEn: string } } }> }>>('/video-assets'),
+
+  getVideoAsset: (assetId: string) =>
+    adminHttpClient.request<VideoAssetRecord & { errorMessage?: string | null }>(`/video-assets/${encodeURIComponent(assetId)}`),
+
+  deleteVideoAsset: (assetId: string) =>
+    adminHttpClient.request<{ deleted: boolean; id: string }>(
+      `/video-assets/${encodeURIComponent(assetId)}`,
+      { method: 'DELETE' },
+    ),
+
+  uploadVideoMp4: (params: {
+    file: File;
+    title: string;
+    lessonId?: string;
+    onProgress?: (percent: number) => void;
+  }): Promise<{ asset: VideoAssetRecord; linkedLessonId: string | null }> =>
+    new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      const query = new URLSearchParams({ title: params.title.trim() });
+      if (params.lessonId) query.set('lessonId', params.lessonId);
+      xhr.open('POST', buildApiUrl(`/video-assets/upload?${query.toString()}`), true);
+      xhr.withCredentials = true;
+      xhr.timeout = 300_000;
+      xhr.setRequestHeader('Accept', 'application/json');
+      xhr.setRequestHeader('Content-Type', 'video/mp4');
+      xhr.setRequestHeader('X-Requested-With', 'INFINOX-Academy-Web');
+      xhr.setRequestHeader('X-Portal-Type', 'ADMINISTRATION');
+      xhr.setRequestHeader('X-Video-Title', encodeURIComponent(params.title.trim()));
+      if (params.lessonId) {
+        xhr.setRequestHeader('X-Lesson-Id', params.lessonId);
+      }
+
+      xhr.upload.onprogress = (evt) => {
+        if (evt.lengthComputable && params.onProgress) {
+          params.onProgress(Math.min(100, Math.round((evt.loaded / evt.total) * 100)));
+        }
+      };
+
+      xhr.onload = () => {
+        if (xhr.status >= 200 && xhr.status < 300) {
+          try {
+            resolve(JSON.parse(xhr.responseText));
+          } catch {
+            reject(new Error('تعذّر قراءة استجابة الخادم بعد رفع الفيديو.'));
+          }
+          return;
+        }
+        try {
+          const payload = JSON.parse(xhr.responseText || '{}');
+          reject(
+            new ProblemDetailsError({
+              status: payload.status ?? xhr.status,
+              code: payload.code ?? 'UPLOAD_FAILED',
+              title: payload.title ?? 'فشل رفع الفيديو',
+              detail: payload.detail ?? 'تعذّر رفع أو تشفير ملف الفيديو. يرجى المحاولة مرة أخرى.',
+            }),
+          );
+        } catch {
+          reject(new Error('تعذّر رفع ملف الفيديو. تأكد من الاتصال وحجم الملف.'));
+        }
+      };
+
+      xhr.onerror = () => reject(new Error('انقطع الاتصال بالخادم أثناء رفع الفيديو.'));
+      xhr.ontimeout = () => reject(new Error('استغرق رفع الفيديو وقتًا أطول من المسموح.'));
+      xhr.send(params.file);
+    }),
 
   registerVideoAsset: (payload: {
     provider: VideoProviderCode;
@@ -455,12 +533,36 @@ export const administrationApi = {
       body: payload,
     }),
 
+  updateWatermarkProfile: (
+    profileId: string,
+    payload: Partial<{
+      name: string;
+      templateText: string;
+      opacity: number;
+      fontSize: number;
+      moveIntervalSeconds: number;
+      rotationDegrees: number;
+      enabled: boolean;
+      isDefault: boolean;
+    }>,
+  ) =>
+    adminHttpClient.request<WatermarkProfileRecord>(
+      `/watermark-profiles/${encodeURIComponent(profileId)}`,
+      { method: 'PATCH', body: payload },
+    ),
+
+  deleteWatermarkProfile: (profileId: string) =>
+    adminHttpClient.request<{ deleted: boolean; id: string }>(
+      `/watermark-profiles/${encodeURIComponent(profileId)}`,
+      { method: 'DELETE' },
+    ),
+
   listSecurityIncidents: () =>
     adminHttpClient.request<VideoSecurityIncidentRecord[]>('/video-security/incidents'),
 
   revokeVideoSession: (sessionId: string) =>
     adminHttpClient.request<{ revoked: boolean }>(
-      `/video-security/sessions/${encodeURIComponent(sessionId)}`,
+      `/video-sessions/${encodeURIComponent(sessionId)}`,
       { method: 'DELETE' },
     ),
 
@@ -570,44 +672,245 @@ export const administrationApi = {
       body: payload,
     }),
 
-  listCourses: () =>
-    adminHttpClient.request<PaginatedResponse<Record<string, unknown>> | Array<Record<string, unknown>>>(
-      '/courses?limit=50',
+  listCourseLevels: () =>
+    adminHttpClient.request<Array<{ id: string; code: string; titleAr: string; titleEn: string; sortOrder: number }>>(
+      '/courses/levels',
     ),
 
+  listCourses: () =>
+    adminHttpClient.request<PaginatedResponse<Record<string, unknown>> | Array<Record<string, unknown>>>(
+      '/courses/admin?limit=50',
+    ),
+
+  getAdminCourseDetail: (courseId: string) =>
+    adminHttpClient.request<Record<string, unknown>>(`/courses/admin/${encodeURIComponent(courseId)}`),
+
   createCourse: (payload: {
+    slug: string;
     titleAr: string;
     titleEn: string;
+    summaryAr: string;
+    summaryEn: string;
     descriptionAr: string;
     descriptionEn: string;
-    levelCode: string;
-    requiredTierCode: AccountTierCode;
-    platform: 'MT4' | 'MT5' | 'IX_APP' | 'IX_SOCIAL';
-    assetCategory: string;
-    isPublished: boolean;
+    levelId: string;
+    instructorId?: string;
+    requiredTier: AccountTierCode;
+    targetPlatforms: Array<'MT4' | 'MT5' | 'IX_APP' | 'IX_SOCIAL'>;
+    publishStatus: 'DRAFT' | 'IN_REVIEW' | 'PUBLISHED' | 'ARCHIVED';
+    isExclusive?: boolean;
+    estimatedMinutes?: number;
   }) =>
     adminHttpClient.request<Record<string, unknown>>('/courses', {
       method: 'POST',
       body: payload,
     }),
 
+  updateCourse: (
+    courseId: string,
+    payload: Partial<{
+      titleAr: string;
+      titleEn: string;
+      summaryAr: string;
+      summaryEn: string;
+      descriptionAr: string;
+      descriptionEn: string;
+      levelId: string;
+      instructorId: string;
+      requiredTier: AccountTierCode;
+      targetPlatforms: Array<'MT4' | 'MT5' | 'IX_APP' | 'IX_SOCIAL'>;
+      publishStatus: 'DRAFT' | 'IN_REVIEW' | 'PUBLISHED' | 'ARCHIVED';
+      isExclusive: boolean;
+      estimatedMinutes: number;
+    }>,
+  ) =>
+    adminHttpClient.request<Record<string, unknown>>(`/courses/${encodeURIComponent(courseId)}`, {
+      method: 'PATCH',
+      body: payload,
+    }),
+
+  deleteCourse: (courseId: string) =>
+    adminHttpClient.request<{ deleted: boolean; id: string }>(
+      `/courses/${encodeURIComponent(courseId)}`,
+      { method: 'DELETE' },
+    ),
+
+  addModule: (
+    courseId: string,
+    payload: { sortOrder: number; titleAr: string; titleEn: string; descriptionAr?: string; descriptionEn?: string },
+  ) =>
+    adminHttpClient.request<Record<string, unknown>>(
+      `/courses/${encodeURIComponent(courseId)}/modules`,
+      { method: 'POST', body: payload },
+    ),
+
+  updateModule: (
+    moduleId: string,
+    payload: Partial<{ sortOrder: number; titleAr: string; titleEn: string }>,
+  ) =>
+    adminHttpClient.request<Record<string, unknown>>(
+      `/courses/modules/${encodeURIComponent(moduleId)}`,
+      { method: 'PATCH', body: payload },
+    ),
+
+  deleteModule: (moduleId: string) =>
+    adminHttpClient.request<{ deleted: boolean; id: string }>(
+      `/courses/modules/${encodeURIComponent(moduleId)}`,
+      { method: 'DELETE' },
+    ),
+
+  addLesson: (
+    moduleId: string,
+    payload: {
+      sortOrder: number;
+      titleAr: string;
+      titleEn: string;
+      lessonType: 'ENCRYPTED_VIDEO' | 'ARTICLE' | 'LIVE_REPLAY';
+      durationSeconds?: number;
+      videoAssetId?: string;
+      isPreview?: boolean;
+      contentAr?: string;
+      contentEn?: string;
+      publishStatus?: 'DRAFT' | 'IN_REVIEW' | 'PUBLISHED' | 'ARCHIVED';
+    },
+  ) =>
+    adminHttpClient.request<Record<string, unknown>>(
+      `/courses/modules/${encodeURIComponent(moduleId)}/lessons`,
+      { method: 'POST', body: payload },
+    ),
+
+  updateLesson: (
+    lessonId: string,
+    payload: Partial<{
+      sortOrder: number;
+      titleAr: string;
+      titleEn: string;
+      lessonType: 'ENCRYPTED_VIDEO' | 'ARTICLE' | 'LIVE_REPLAY';
+      durationSeconds: number;
+      videoAssetId: string | null;
+      isPreview: boolean;
+      contentAr: string | null;
+      contentEn: string | null;
+      publishStatus: 'DRAFT' | 'IN_REVIEW' | 'PUBLISHED' | 'ARCHIVED';
+    }>,
+  ) =>
+    adminHttpClient.request<Record<string, unknown>>(
+      `/courses/lessons/${encodeURIComponent(lessonId)}`,
+      { method: 'PATCH', body: payload },
+    ),
+
+  deleteLesson: (lessonId: string) =>
+    adminHttpClient.request<{ deleted: boolean; id: string }>(
+      `/courses/lessons/${encodeURIComponent(lessonId)}`,
+      { method: 'DELETE' },
+    ),
+
+  listAdminBooks: (query?: { page?: number; limit?: number; search?: string }) =>
+    adminHttpClient.request<PaginatedResponse<Record<string, unknown>>>(
+      `/books/admin${qs({ page: query?.page ?? 1, limit: query?.limit ?? 50, search: query?.search })}`,
+    ),
+
+  createBook: (payload: {
+    slug: string;
+    titleAr: string;
+    titleEn: string;
+    descriptionAr: string;
+    descriptionEn: string;
+    authorName: string;
+    category: string;
+    levelId?: string;
+    originalFileName: string;
+    mimeType: 'application/pdf';
+    contentBase64: string;
+    pageCount?: number;
+    watermarkEnabled?: boolean;
+    requiredTier?: AccountTierCode;
+    isPreview?: boolean;
+    publishStatus?: 'DRAFT' | 'PUBLISHED' | 'ARCHIVED';
+  }) =>
+    adminHttpClient.request<Record<string, unknown>>('/books', {
+      method: 'POST',
+      body: payload,
+    }),
+
+  updateBook: (
+    bookId: string,
+    payload: Partial<{
+      titleAr: string;
+      titleEn: string;
+      descriptionAr: string;
+      descriptionEn: string;
+      authorName: string;
+      category: string;
+      levelId: string | null;
+      pageCount: number | null;
+      watermarkEnabled: boolean;
+      requiredTier: AccountTierCode;
+      isPreview: boolean;
+      publishStatus: 'DRAFT' | 'PUBLISHED' | 'ARCHIVED';
+      originalFileName: string;
+      mimeType: 'application/pdf';
+      contentBase64: string;
+    }>,
+  ) =>
+    adminHttpClient.request<Record<string, unknown>>(`/books/${encodeURIComponent(bookId)}`, {
+      method: 'PATCH',
+      body: payload,
+    }),
+
+  deleteBook: (bookId: string) =>
+    adminHttpClient.request<{ deleted: boolean; id: string }>(
+      `/books/${encodeURIComponent(bookId)}`,
+      { method: 'DELETE' },
+    ),
+
   listLiveSessions: () =>
     adminHttpClient.request<PaginatedResponse<Record<string, unknown>> | Array<Record<string, unknown>>>(
-      '/live-sessions',
+      '/live-sessions/admin',
     ),
 
   createLiveSession: (payload: {
+    instructorId?: string;
     titleAr: string;
     titleEn: string;
-    maxSeats: number;
+    descriptionAr: string;
+    descriptionEn: string;
+    capacity: number;
     startAt: string;
+    endAt: string;
+    requiredTier?: AccountTierCode;
   }) =>
     adminHttpClient.request<Record<string, unknown>>('/live-sessions', {
       method: 'POST',
       body: payload,
     }),
 
-  linkSessionRecording: (sessionId: string, payload: { videoAssetId: string }) =>
+  updateLiveSession: (
+    sessionId: string,
+    payload: Partial<{
+      titleAr: string;
+      titleEn: string;
+      descriptionAr: string;
+      descriptionEn: string;
+      capacity: number;
+      startAt: string;
+      endAt: string;
+      requiredTier: AccountTierCode;
+      status: 'SCHEDULED' | 'LIVE' | 'ENDED' | 'CANCELLED';
+    }>,
+  ) =>
+    adminHttpClient.request<Record<string, unknown>>(
+      `/live-sessions/${encodeURIComponent(sessionId)}`,
+      { method: 'PATCH', body: payload },
+    ),
+
+  deleteLiveSession: (sessionId: string) =>
+    adminHttpClient.request<{ deleted: boolean; id: string }>(
+      `/live-sessions/${encodeURIComponent(sessionId)}`,
+      { method: 'DELETE' },
+    ),
+
+  linkSessionRecording: (sessionId: string, payload: { recordingVideoAssetId: string }) =>
     adminHttpClient.request<{ linked?: boolean }>(
       `/live-sessions/${encodeURIComponent(sessionId)}/recording`,
       { method: 'POST', body: payload },

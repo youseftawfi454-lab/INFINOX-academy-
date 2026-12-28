@@ -8,7 +8,7 @@ import { PrismaService } from '../../common/prisma/prisma.service';
 import type { AuthenticatedUser } from '../auth/interfaces/auth-user.interface';
 import { maskEmailForWatermark } from '../video-protection/video-protection.service';
 import { STORAGE_ADAPTER, type StorageAdapter } from './adapters/storage.adapter';
-import type { CreateBookDto, ListBooksQueryDto } from './dto/books.dto';
+import type { CreateBookDto, ListBooksQueryDto, UpdateBookDto } from './dto/books.dto';
 
 export interface PdfWatermarkJobPayload {
   bookId: string;
@@ -165,6 +165,129 @@ export class BooksService implements PdfWatermarkQueue {
       ...book,
       sizeBytes: book.sizeBytes.toString(),
     };
+  }
+
+  async listAdminBooks(query: ListBooksQueryDto) {
+    const where: Prisma.BookWhereInput = {};
+    if (query.category) where.category = query.category;
+    if (query.requiredTier) where.requiredTier = query.requiredTier;
+    if (query.search) {
+      where.OR = [
+        { titleAr: { contains: query.search, mode: 'insensitive' } },
+        { titleEn: { contains: query.search, mode: 'insensitive' } },
+        { authorName: { contains: query.search, mode: 'insensitive' } },
+      ];
+    }
+    const skip = (query.page - 1) * query.limit;
+    const [rows, total] = await this.prisma.$transaction([
+      this.prisma.book.findMany({
+        where,
+        select: {
+          id: true,
+          slug: true,
+          titleAr: true,
+          titleEn: true,
+          descriptionAr: true,
+          descriptionEn: true,
+          authorName: true,
+          category: true,
+          levelId: true,
+          sizeBytes: true,
+          pageCount: true,
+          watermarkEnabled: true,
+          requiredTier: true,
+          isPreview: true,
+          publishStatus: true,
+          createdAt: true,
+          updatedAt: true,
+          level: { select: { id: true, code: true, titleAr: true, titleEn: true } },
+        },
+        orderBy: { createdAt: 'desc' },
+        skip,
+        take: query.limit,
+      }),
+      this.prisma.book.count({ where }),
+    ]);
+
+    return {
+      items: rows.map((row) => ({ ...row, sizeBytes: row.sizeBytes.toString() })),
+      meta: buildPaginatedMeta(total, query.page, query.limit),
+    };
+  }
+
+  async updateBook(bookId: string, dto: UpdateBookDto, actor: AuthenticatedUser) {
+    const existing = await this.prisma.book.findUnique({ where: { id: bookId } });
+    if (!existing) {
+      throw new AppException({
+        code: 'BOOK_NOT_FOUND',
+        title: 'الكتاب غير موجود',
+        detail: 'لم يتم العثور على الكتاب المطلوب.',
+        status: HttpStatus.NOT_FOUND,
+      });
+    }
+
+    const data: Prisma.BookUpdateInput = {};
+    if (dto.titleAr !== undefined) data.titleAr = dto.titleAr;
+    if (dto.titleEn !== undefined) data.titleEn = dto.titleEn;
+    if (dto.descriptionAr !== undefined) data.descriptionAr = dto.descriptionAr;
+    if (dto.descriptionEn !== undefined) data.descriptionEn = dto.descriptionEn;
+    if (dto.authorName !== undefined) data.authorName = dto.authorName;
+    if (dto.category !== undefined) data.category = dto.category;
+    if (dto.levelId !== undefined) {
+      data.level = dto.levelId === null ? { disconnect: true } : { connect: { id: dto.levelId } };
+    }
+    if (dto.pageCount !== undefined) data.pageCount = dto.pageCount;
+    if (dto.watermarkEnabled !== undefined) data.watermarkEnabled = dto.watermarkEnabled;
+    if (dto.requiredTier !== undefined) data.requiredTier = dto.requiredTier;
+    if (dto.isPreview !== undefined) data.isPreview = dto.isPreview;
+    if (dto.publishStatus !== undefined) data.publishStatus = dto.publishStatus;
+
+    if (dto.contentBase64 && dto.originalFileName && dto.mimeType) {
+      const buffer = this.validatePdfBuffer(dto.originalFileName, dto.mimeType, dto.contentBase64);
+      const safeObjectKey = `private/books/${randomUUID()}.pdf`;
+      await this.storage.putPrivateObject(safeObjectKey, buffer, 'application/pdf');
+      data.storageObjectKey = safeObjectKey;
+      data.sizeBytes = BigInt(buffer.byteLength);
+    }
+
+    const updated = await this.prisma.book.update({
+      where: { id: bookId },
+      data,
+    });
+
+    await this.auditLog.record({
+      actorId: actor.userId,
+      actorRoleCode: actor.roleCode,
+      action: 'BOOK_UPDATED',
+      entityType: 'book',
+      entityId: bookId,
+      severity: SecuritySeverity.MEDIUM,
+      metadata: { publishStatus: updated.publishStatus, watermarkEnabled: updated.watermarkEnabled },
+    });
+
+    return { ...updated, sizeBytes: updated.sizeBytes.toString() };
+  }
+
+  async deleteBook(bookId: string, actor: AuthenticatedUser) {
+    const existing = await this.prisma.book.findUnique({ where: { id: bookId } });
+    if (!existing) {
+      throw new AppException({
+        code: 'BOOK_NOT_FOUND',
+        title: 'الكتاب غير موجود',
+        detail: 'لم يتم العثور على الكتاب المطلوب.',
+        status: HttpStatus.NOT_FOUND,
+      });
+    }
+    await this.prisma.book.delete({ where: { id: bookId } });
+    await this.auditLog.record({
+      actorId: actor.userId,
+      actorRoleCode: actor.roleCode,
+      action: 'BOOK_DELETED',
+      entityType: 'book',
+      entityId: bookId,
+      severity: SecuritySeverity.MEDIUM,
+    });
+    return { deleted: true, id: bookId };
   }
 
   async getSignedAccessUrl(bookId: string, actor: AuthenticatedUser) {

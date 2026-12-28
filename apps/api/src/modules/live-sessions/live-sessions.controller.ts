@@ -7,6 +7,7 @@ import {
   HttpStatus,
   Param,
   ParseUUIDPipe,
+  Patch,
   Post,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
@@ -16,6 +17,7 @@ import {
   CreateLiveSessionDto,
   LinkSessionRecordingDto,
   RecordAttendanceDto,
+  UpdateLiveSessionDto,
 } from './dto/live-sessions.dto';
 import { LiveSessionsService } from './live-sessions.service';
 
@@ -31,12 +33,43 @@ export class LiveSessionsController {
     return this.liveService.listUpcoming();
   }
 
+  @Get('admin')
+  @ApiBearerAuth()
+  @Roles('SUPER_ADMIN', 'ACADEMY_MANAGER', 'INSTRUCTOR')
+  @ApiOperation({ summary: 'List all live sessions including ended and cancelled for admin' })
+  listAdmin() {
+    return this.liveService.listAdminSessions();
+  }
+
   @Post()
   @ApiBearerAuth()
   @Roles('SUPER_ADMIN', 'ACADEMY_MANAGER', 'INSTRUCTOR')
   @ApiOperation({ summary: 'Schedule a new live session' })
   create(@Body() dto: CreateLiveSessionDto, @CurrentUser() user: AuthenticatedUser) {
     return this.liveService.createSession(dto, user);
+  }
+
+  @Patch(':id')
+  @ApiBearerAuth()
+  @Roles('SUPER_ADMIN', 'ACADEMY_MANAGER', 'INSTRUCTOR')
+  @ApiOperation({ summary: 'Update a live session' })
+  update(
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Body() dto: UpdateLiveSessionDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.liveService.updateSession(id, dto, user);
+  }
+
+  @Delete(':id')
+  @ApiBearerAuth()
+  @Roles('SUPER_ADMIN', 'ACADEMY_MANAGER', 'INSTRUCTOR')
+  @ApiOperation({ summary: 'Delete a live session' })
+  remove(
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.liveService.deleteSession(id, user);
   }
 
   @Post(':id/book')

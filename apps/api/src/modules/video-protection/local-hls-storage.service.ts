@@ -1,7 +1,7 @@
 import { HttpStatus, Injectable, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createReadStream, type ReadStream } from 'node:fs';
-import { readFile, realpath, stat } from 'node:fs/promises';
+import { mkdir, readFile, realpath, rm, stat, unlink } from 'node:fs/promises';
 import * as path from 'node:path';
 import { AppException } from '../../common/exceptions/app.exception';
 import { PinoLoggerService } from '../../common/logger/pino-logger.service';
@@ -95,6 +95,40 @@ export class LocalHlsStorageService {
       });
     }
     return target;
+  }
+
+  getTempUploadDir(): string {
+    return this.resolveContainedPath('tmp-uploads');
+  }
+
+  async ensureTempUploadDir(): Promise<string> {
+    const dir = this.getTempUploadDir();
+    await mkdir(dir, { recursive: true, mode: 0o700 });
+    return dir;
+  }
+
+  getTempUploadPath(assetId: string): string {
+    const safeId = this.assertValidVideoId(assetId);
+    return this.resolveContainedPath('tmp-uploads', `${safeId}.mp4`);
+  }
+
+  getVideoAssetDir(videoId: string): string {
+    const safeVideoId = this.assertValidVideoId(videoId);
+    return this.resolveContainedPath(safeVideoId);
+  }
+
+  async removeVideoAssetDir(videoId: string): Promise<void> {
+    const dir = this.getVideoAssetDir(videoId);
+    await rm(dir, { recursive: true, force: true }).catch(() => undefined);
+  }
+
+  async safeUnlink(filePath: string): Promise<void> {
+    const root = path.resolve(this.storageRoot);
+    const resolved = path.resolve(filePath);
+    if (!resolved.startsWith(root + path.sep)) {
+      return;
+    }
+    await unlink(resolved).catch(() => undefined);
   }
 
   private async resolveExistingRealFile(...segments: string[]): Promise<string> {

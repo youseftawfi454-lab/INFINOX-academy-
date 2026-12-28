@@ -25,12 +25,68 @@ import {
 } from './adapters/stream-provider.adapter';
 import { LocalHlsStorageService } from './local-hls-storage.service';
 
+const BLOCKED_DOWNLOADER_UA_REGEX =
+  /\b(1dm|adm|idm|internet download manager|wget|curl|aria2|yt-dlp|youtube-dl|ffmpeg|httpie|python-requests|go-http-client|libwww-perl)\b/i;
+
+export function extractOriginFromUrl(rawUrl: string | undefined): string | null {
+  if (!rawUrl || typeof rawUrl !== 'string') return null;
+  try {
+    const parsed = new URL(rawUrl.trim());
+    return parsed.origin.toLowerCase();
+  } catch {
+    return null;
+  }
+}
+
+export function isBlockedDownloaderUserAgent(userAgent: string | undefined): boolean {
+  if (!userAgent || typeof userAgent !== 'string') return false;
+  return BLOCKED_DOWNLOADER_UA_REGEX.test(userAgent);
+}
+
+export function isAllowedStreamOrigin(params: {
+  originHeader?: string;
+  refererHeader?: string;
+  requestHost?: string;
+  allowedOrigins: string[];
+}): boolean {
+  const candidateOrigin =
+    extractOriginFromUrl(params.originHeader) || extractOriginFromUrl(params.refererHeader);
+
+  // Native iOS/Android players or same-site HLS requests may omit Origin/Referer.
+  if (!candidateOrigin) {
+    return true;
+  }
+
+  const normalizedAllowed = new Set(
+    params.allowedOrigins.map((origin) => origin.trim().replace(/\/+$/, '').toLowerCase()).filter(Boolean),
+  );
+
+  if (normalizedAllowed.has(candidateOrigin)) {
+    return true;
+  }
+
+  if (params.requestHost) {
+    const cleanHost = params.requestHost.split(',')[0].trim().toLowerCase();
+    try {
+      const candidateHost = new URL(candidateOrigin).host.toLowerCase();
+      if (candidateHost === cleanHost) {
+        return true;
+      }
+    } catch {
+      return false;
+    }
+  }
+
+  return false;
+}
+
 @ApiTags('Protected HLS Video Delivery')
 @Public()
 @Controller('video-stream')
 export class VideoStreamController {
   private readonly signingSecret: string;
   private readonly videoAllowedOrigins: string[];
+  private readonly trustedOrigins: string[];
 
   constructor(
     private readonly storage: LocalHlsStorageService,
@@ -44,7 +100,42 @@ export class VideoStreamController {
     const parsedVideoOrigins = rawVideoOrigins
       ? rawVideoOrigins.split(',').map((item) => item.trim()).filter(Boolean)
       : [];
+    const corsOrigins = config.get('CORS_ALLOWED_ORIGINS', { infer: true }) ?? [];
     this.videoAllowedOrigins = parsedVideoOrigins;
+    this.trustedOrigins = Array.from(new Set([...parsedVideoOrigins, ...corsOrigins]));
+  }
+
+  private enforceClientPolicy(req: Request): void {
+    const userAgent = typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'] : '';
+    if (isBlockedDownloaderUserAgent(userAgent)) {
+      throw new AppException({
+        code: 'STREAM_ACCESS_DENIED',
+        title: 'Playback Restricted',
+        detail: 'This content can only be played inside the authorized academy player.',
+        status: HttpStatus.FORBIDDEN,
+      });
+    }
+
+    const requestHost =
+      (typeof req.headers['x-forwarded-host'] === 'string'
+        ? req.headers['x-forwarded-host']
+        : req.headers.host) || '';
+
+    const originOk = isAllowedStreamOrigin({
+      originHeader: typeof req.headers.origin === 'string' ? req.headers.origin : undefined,
+      refererHeader: typeof req.headers.referer === 'string' ? req.headers.referer : undefined,
+      requestHost,
+      allowedOrigins: this.trustedOrigins,
+    });
+
+    if (!originOk) {
+      throw new AppException({
+        code: 'STREAM_ACCESS_DENIED',
+        title: 'Playback Restricted',
+        detail: 'Playback is only permitted from authorized academy domains.',
+        status: HttpStatus.FORBIDDEN,
+      });
+    }
   }
 
   private applyDefensiveHeaders(req: Request, res: Response): void {
@@ -53,6 +144,8 @@ export class VideoStreamController {
     res.setHeader('Expires', '0');
     res.setHeader('Content-Disposition', 'inline');
     res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Robots-Tag', 'noindex, nofollow, noarchive');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
 
     const originHeader = typeof req.headers.origin === 'string' ? req.headers.origin.trim() : '';
     const allowCrossOrigin =
@@ -253,6 +346,7 @@ export class VideoStreamController {
     @Req() req: Request,
     @Res() res: Response,
   ): Promise<void> {
+    this.enforceClientPolicy(req);
     const safeVideoId = this.storage.assertValidVideoId(videoId);
     const { token, payload } = this.extractAndVerifyToken(safeVideoId, queryToken, req);
     await this.enforceStreamRateLimit('manifest', payload.sid, req, 30, 60);
@@ -275,6 +369,7 @@ export class VideoStreamController {
     @Req() req: Request,
     @Res() res: Response,
   ): Promise<void> {
+    this.enforceClientPolicy(req);
     const safeVideoId = this.storage.assertValidVideoId(videoId);
     const { payload } = this.extractAndVerifyToken(safeVideoId, queryToken, req);
     await this.enforceStreamRateLimit('key', payload.sid, req, 20, 60);
@@ -299,6 +394,7 @@ export class VideoStreamController {
     @Req() req: Request,
     @Res() res: Response,
   ): Promise<void> {
+    this.enforceClientPolicy(req);
     const safeVideoId = this.storage.assertValidVideoId(videoId);
     const safeSegment = this.storage.assertValidSegmentName(segment);
     const { payload } = this.extractAndVerifyToken(safeVideoId, queryToken, req);

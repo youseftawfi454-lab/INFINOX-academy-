@@ -179,14 +179,17 @@ function createApiProxyHandler(upstreamBase) {
       : '';
   const timeoutMs = Math.max(
     5_000,
-    Math.min(120_000, Number(process.env.API_PROXY_TIMEOUT_MS || 60_000) || 60_000),
+    Math.min(600_000, Number(process.env.API_PROXY_TIMEOUT_MS || 60_000) || 60_000),
   );
+  const uploadTimeoutMs = Math.max(timeoutMs, 300_000);
 
   return function proxyRequestToApi(req, res) {
     const rawUrl =
       typeof req.url === 'string' && req.url.startsWith('/') ? req.url : `/${req.url || ''}`;
     const normalizedUrl = normalizeApiProxyPath(rawUrl);
     const targetPath = `${basePath}${normalizedUrl}`;
+    const isVideoUploadRoute = /\/video-assets\/upload(\?|$)/i.test(normalizedUrl);
+    const effectiveTimeoutMs = isVideoUploadRoute ? uploadTimeoutMs : timeoutMs;
 
     const forwardHeaders = copyFilteredHeaders(req.headers, req.headers.connection);
 
@@ -232,7 +235,7 @@ function createApiProxyHandler(upstreamBase) {
         method: req.method,
         path: targetPath,
         headers: forwardHeaders,
-        timeout: timeoutMs,
+        timeout: effectiveTimeoutMs,
       },
       (response) => {
         upstreamRes = response;

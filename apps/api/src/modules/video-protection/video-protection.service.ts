@@ -1,14 +1,21 @@
-import { HttpStatus, Inject, Injectable } from '@nestjs/common';
+import { HttpStatus, Inject, Injectable, Optional } from '@nestjs/common';
 import {
   LessonType,
   SecurityIncidentType,
   SecuritySeverity,
   VideoAssetStatus,
+  VideoEncryptionMode,
+  VideoProvider,
   WatermarkScope,
 } from '@prisma/client';
+import { randomUUID } from 'node:crypto';
+import { createWriteStream } from 'node:fs';
+import { open } from 'node:fs/promises';
+import type { Request } from 'express';
 import { AuditLogService } from '../../common/audit/audit-log.service';
 import { CryptoService } from '../../common/crypto/crypto.service';
 import { AppException } from '../../common/exceptions/app.exception';
+import { PinoLoggerService } from '../../common/logger/pino-logger.service';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import type { AuthenticatedUser } from '../auth/interfaces/auth-user.interface';
 import {
@@ -22,6 +29,8 @@ import type {
   UpsertWatermarkProfileDto,
   VideoHeartbeatDto,
 } from './dto/video-protection.dto';
+import { FfmpegHlsService } from './ffmpeg-hls.service';
+import { LocalHlsStorageService } from './local-hls-storage.service';
 
 export interface RequestContextMeta {
   ip?: string;
@@ -45,7 +54,10 @@ export class VideoProtectionService {
     private readonly prisma: PrismaService,
     private readonly crypto: CryptoService,
     private readonly auditLog: AuditLogService,
+    private readonly storage: LocalHlsStorageService,
+    private readonly ffmpeg: FfmpegHlsService,
     @Inject(STREAM_PROVIDER_ADAPTER) private readonly streamProvider: StreamProviderAdapter,
+    @Optional() private readonly logger?: PinoLoggerService,
   ) {
     const rawTtl = Number(process.env.VIDEO_SESSION_TTL_SECONDS ?? 180);
     this.sessionTtlSeconds = Number.isFinite(rawTtl) && rawTtl >= 60 && rawTtl <= 900 ? rawTtl : 180;
@@ -549,8 +561,373 @@ export class VideoProtectionService {
 
   async listVideoAssets() {
     return this.prisma.videoAsset.findMany({
+      include: {
+        lessons: {
+          select: {
+            id: true,
+            titleAr: true,
+            titleEn: true,
+            module: {
+              select: {
+                courseId: true,
+                course: { select: { id: true, titleAr: true, titleEn: true } },
+              },
+            },
+          },
+        },
+      },
       orderBy: { createdAt: 'desc' },
     });
+  }
+
+  async getVideoAssetById(assetId: string) {
+    const asset = await this.prisma.videoAsset.findUnique({
+      where: { id: assetId },
+      include: {
+        lessons: {
+          select: { id: true, titleAr: true, titleEn: true },
+        },
+      },
+    });
+    if (!asset) {
+      throw new AppException({
+        code: 'VIDEO_ASSET_NOT_FOUND',
+        title: 'Video Not Found',
+        detail: 'The requested video asset does not exist.',
+        status: HttpStatus.NOT_FOUND,
+      });
+    }
+    return asset;
+  }
+
+  async getSystemVideoStatus() {
+    const ffmpeg = await this.ffmpeg.checkAvailability();
+    return { ffmpeg };
+  }
+
+  private async assertValidMp4MagicBytes(filePath: string): Promise<void> {
+    const handle = await open(filePath, 'r');
+    try {
+      const header = Buffer.alloc(16);
+      const { bytesRead } = await handle.read(header, 0, 16, 0);
+      if (bytesRead < 8) {
+        throw new AppException({
+          code: 'INVALID_VIDEO_FILE',
+          title: 'ملف فيديو غير صالح',
+          detail: 'الملف المرفوع فارغ أو تالف.',
+          status: HttpStatus.BAD_REQUEST,
+        });
+      }
+      // ISO Base Media File Format (MP4) stores "ftyp" box type at bytes 4..8.
+      const boxType = header.subarray(4, 8).toString('ascii');
+      if (boxType !== 'ftyp') {
+        throw new AppException({
+          code: 'INVALID_MP4_SIGNATURE',
+          title: 'صيغة فيديو غير مدعومة',
+          detail: 'يرجى رفع ملف فيديو بصيغة MP4 صحيحة فقط.',
+          status: HttpStatus.BAD_REQUEST,
+        });
+      }
+    } finally {
+      await handle.close();
+    }
+  }
+
+  private streamRequestToTempMp4(
+    req: Request,
+    tempPath: string,
+    maxBytes: number,
+  ): Promise<number> {
+    return new Promise((resolve, reject) => {
+      let totalBytes = 0;
+      let settled = false;
+      const writeStream = createWriteStream(tempPath, { mode: 0o600 });
+
+      const fail = (err: Error) => {
+        if (settled) return;
+        settled = true;
+        writeStream.destroy();
+        reject(err);
+      };
+
+      writeStream.on('error', (err) => fail(err));
+
+      req.on('data', (chunk: Buffer) => {
+        if (settled) return;
+        totalBytes += chunk.length;
+        if (totalBytes > maxBytes) {
+          req.pause();
+          fail(
+            new AppException({
+              code: 'VIDEO_FILE_TOO_LARGE',
+              title: 'حجم الفيديو أكبر من المسموح',
+              detail: `الحد الأقصى لحجم الفيديو هو ${Math.round(maxBytes / (1024 * 1024))} ميجابايت.`,
+              status: HttpStatus.PAYLOAD_TOO_LARGE,
+            }),
+          );
+          return;
+        }
+        if (!writeStream.write(chunk)) {
+          req.pause();
+          writeStream.once('drain', () => req.resume());
+        }
+      });
+
+      req.on('end', () => {
+        if (settled) return;
+        writeStream.end(() => {
+          if (settled) return;
+          if (totalBytes === 0) {
+            settled = true;
+            reject(
+              new AppException({
+                code: 'EMPTY_VIDEO_UPLOAD',
+                title: 'لم يتم استلام ملف الفيديو',
+                detail: 'يرجى اختيار ملف MP4 صالح قبل الرفع.',
+                status: HttpStatus.BAD_REQUEST,
+              }),
+            );
+            return;
+          }
+          settled = true;
+          resolve(totalBytes);
+        });
+      });
+
+      req.on('aborted', () => {
+        fail(
+          new AppException({
+            code: 'UPLOAD_ABORTED',
+            title: 'توقف رفع الفيديو',
+            detail: 'انقطع الاتصال أثناء رفع الفيديو. يرجى المحاولة مرة أخرى.',
+            status: HttpStatus.BAD_REQUEST,
+          }),
+        );
+      });
+
+      req.on('error', (err) => fail(err));
+    });
+  }
+
+  async uploadAndEncryptMp4(params: {
+    req: Request;
+    actor: AuthenticatedUser;
+    title: string;
+    lessonId?: string;
+  }) {
+    // Check FFmpeg availability up front (admin-only error message if missing).
+    await this.ffmpeg.assertAvailableForAdmin();
+
+    const safeTitle = params.title.trim().slice(0, 200);
+    if (safeTitle.length < 2) {
+      throw new AppException({
+        code: 'INVALID_VIDEO_TITLE',
+        title: 'عنوان الفيديو مطلوب',
+        detail: 'يرجى إدخال عنوان واضح للفيديو.',
+        status: HttpStatus.BAD_REQUEST,
+      });
+    }
+
+    let targetLessonId: string | undefined;
+    if (params.lessonId && params.lessonId.trim()) {
+      const lesson = await this.prisma.lesson.findUnique({
+        where: { id: params.lessonId.trim() },
+        include: {
+          module: {
+            include: { course: { include: { instructor: { select: { userId: true } } } } },
+          },
+        },
+      });
+      if (!lesson) {
+        throw new AppException({
+          code: 'LESSON_NOT_FOUND',
+          title: 'الدرس غير موجود',
+          detail: 'لم يتم العثور على الدرس المطلوب لربط الفيديو.',
+          status: HttpStatus.NOT_FOUND,
+        });
+      }
+      const isAdminOrEditor =
+        params.actor.roleCode === 'SUPER_ADMIN' ||
+        params.actor.roleCode === 'ACADEMY_MANAGER' ||
+        params.actor.roleCode === 'CONTENT_EDITOR';
+      if (!isAdminOrEditor && lesson.module.course.instructor.userId !== params.actor.userId) {
+        throw new AppException({
+          code: 'IDOR_ACCESS_DENIED',
+          title: 'غير مصرح',
+          detail: 'لا تملك صلاحية تعديل هذا الدرس.',
+          status: HttpStatus.FORBIDDEN,
+        });
+      }
+      targetLessonId = lesson.id;
+    }
+
+    const maxBytesRaw = Number(process.env.VIDEO_MAX_UPLOAD_BYTES ?? 500 * 1024 * 1024);
+    const maxBytes =
+      Number.isFinite(maxBytesRaw) && maxBytesRaw >= 1024 * 1024
+        ? maxBytesRaw
+        : 500 * 1024 * 1024;
+
+    const providerVideoId = `vid_${randomUUID().replace(/-/g, '').slice(0, 20)}`;
+    await this.storage.ensureTempUploadDir();
+    const tempMp4Path = this.storage.getTempUploadPath(providerVideoId);
+
+    let uploadedBytes = 0;
+    try {
+      uploadedBytes = await this.streamRequestToTempMp4(params.req, tempMp4Path, maxBytes);
+      await this.assertValidMp4MagicBytes(tempMp4Path);
+    } catch (error) {
+      await this.storage.safeUnlink(tempMp4Path);
+      throw error;
+    }
+
+    const asset = await this.prisma.videoAsset.create({
+      data: {
+        provider: VideoProvider.INTERNAL_SANDBOX,
+        providerVideoId,
+        title: safeTitle,
+        encryptionMode: VideoEncryptionMode.HLS_AES_128,
+        status: VideoAssetStatus.TRANSCODING,
+        durationSeconds: 0,
+        availableQualities: ['auto'],
+      },
+    });
+
+    if (targetLessonId) {
+      await this.prisma.lesson.update({
+        where: { id: targetLessonId },
+        data: {
+          videoAssetId: asset.id,
+          lessonType: LessonType.ENCRYPTED_VIDEO,
+        },
+      });
+    }
+
+    await this.auditLog.record({
+      actorId: params.actor.userId,
+      actorRoleCode: params.actor.roleCode,
+      action: 'VIDEO_UPLOAD_STARTED',
+      entityType: 'video_asset',
+      entityId: asset.id,
+      severity: SecuritySeverity.MEDIUM,
+      metadata: {
+        providerVideoId,
+        uploadedBytes,
+        lessonId: targetLessonId ?? null,
+      },
+    });
+
+    // Run FFmpeg AES-128 encryption asynchronously so HTTP request returns quickly on cPanel.
+    setImmediate(() => {
+      void this.runBackgroundTranscode({
+        assetId: asset.id,
+        providerVideoId,
+        tempMp4Path,
+        lessonId: targetLessonId,
+      });
+    });
+
+    return {
+      asset,
+      linkedLessonId: targetLessonId ?? null,
+    };
+  }
+
+  private async runBackgroundTranscode(params: {
+    assetId: string;
+    providerVideoId: string;
+    tempMp4Path: string;
+    lessonId?: string;
+  }): Promise<void> {
+    try {
+      const result = await this.ffmpeg.transcodeMp4ToHlsAes128({
+        inputMp4Path: params.tempMp4Path,
+        providerVideoId: params.providerVideoId,
+      });
+
+      await this.prisma.videoAsset.update({
+        where: { id: params.assetId },
+        data: {
+          status: VideoAssetStatus.ENCRYPTED,
+          durationSeconds: result.durationSeconds,
+          availableQualities: result.availableQualities,
+          sourceDeletedAt: new Date(),
+          errorMessage: null,
+        },
+      });
+
+      if (params.lessonId && result.durationSeconds > 0) {
+        await this.prisma.lesson.update({
+          where: { id: params.lessonId },
+          data: { durationSeconds: result.durationSeconds },
+        }).catch(() => undefined);
+      }
+    } catch (error) {
+      this.logger?.error(
+        {
+          event: 'background_video_transcode_failed',
+          assetId: params.assetId,
+          providerVideoId: params.providerVideoId,
+          errMessage: error instanceof Error ? error.message : String(error),
+        },
+        error instanceof Error ? error.stack : undefined,
+        'VideoProtectionService',
+      );
+
+      await this.prisma.videoAsset.update({
+        where: { id: params.assetId },
+        data: {
+          status: VideoAssetStatus.FAILED,
+          errorMessage:
+            error instanceof AppException
+              ? error.detail
+              : 'تعذرت معالجة ملف الفيديو. يرجى التحقق من الملف وإعادة المحاولة.',
+          sourceDeletedAt: new Date(),
+        },
+      }).catch(() => undefined);
+    }
+  }
+
+  async deleteVideoAsset(assetId: string, actor: AuthenticatedUser) {
+    const asset = await this.prisma.videoAsset.findUnique({ where: { id: assetId } });
+    if (!asset) {
+      throw new AppException({
+        code: 'VIDEO_ASSET_NOT_FOUND',
+        title: 'الفيديو غير موجود',
+        detail: 'لم يتم العثور على أصل الفيديو المطلوب.',
+        status: HttpStatus.NOT_FOUND,
+      });
+    }
+
+    await this.prisma.$transaction([
+      this.prisma.lesson.updateMany({
+        where: { videoAssetId: assetId },
+        data: { videoAssetId: null },
+      }),
+      this.prisma.liveSession.updateMany({
+        where: { recordingVideoAssetId: assetId },
+        data: { recordingVideoAssetId: null },
+      }),
+      this.prisma.videoAccessSession.updateMany({
+        where: { videoAssetId: assetId, revokedAt: null },
+        data: { revokedAt: new Date(), revokeReason: 'ASSET_DELETED' },
+      }),
+      this.prisma.videoAsset.delete({ where: { id: assetId } }),
+    ]);
+
+    await this.storage.removeVideoAssetDir(asset.providerVideoId);
+    await this.storage.safeUnlink(this.storage.getTempUploadPath(asset.providerVideoId));
+
+    await this.auditLog.record({
+      actorId: actor.userId,
+      actorRoleCode: actor.roleCode,
+      action: 'VIDEO_ASSET_DELETED',
+      entityType: 'video_asset',
+      entityId: assetId,
+      severity: SecuritySeverity.MEDIUM,
+      metadata: { providerVideoId: asset.providerVideoId },
+    });
+
+    return { deleted: true, id: assetId };
   }
 
   async listWatermarkProfiles() {
@@ -586,6 +963,71 @@ export class VideoProtectionService {
     });
 
     return profile;
+  }
+
+  async updateWatermarkProfile(
+    profileId: string,
+    dto: Partial<UpsertWatermarkProfileDto>,
+    actor: AuthenticatedUser,
+  ) {
+    const existing = await this.prisma.watermarkProfile.findUnique({ where: { id: profileId } });
+    if (!existing) {
+      throw new AppException({
+        code: 'WATERMARK_PROFILE_NOT_FOUND',
+        title: 'الملف غير موجود',
+        detail: 'لم يتم العثور على إعدادات العلامة المائية المطلوبة.',
+        status: HttpStatus.NOT_FOUND,
+      });
+    }
+
+    const updated = await this.prisma.watermarkProfile.update({
+      where: { id: profileId },
+      data: {
+        ...(dto.name !== undefined ? { name: dto.name } : {}),
+        ...(dto.templateText !== undefined ? { templateText: dto.templateText } : {}),
+        ...(dto.opacity !== undefined ? { opacity: dto.opacity } : {}),
+        ...(dto.fontSize !== undefined ? { fontSize: dto.fontSize } : {}),
+        ...(dto.moveIntervalSeconds !== undefined
+          ? { moveIntervalSeconds: dto.moveIntervalSeconds }
+          : {}),
+        ...(dto.rotationDegrees !== undefined ? { rotationDegrees: dto.rotationDegrees } : {}),
+        ...(dto.enabled !== undefined ? { enabled: dto.enabled } : {}),
+        ...(dto.isDefault !== undefined ? { isDefault: dto.isDefault } : {}),
+      },
+    });
+
+    await this.auditLog.record({
+      actorId: actor.userId,
+      actorRoleCode: actor.roleCode,
+      action: 'WATERMARK_PROFILE_UPDATED',
+      entityType: 'watermark_profile',
+      entityId: profileId,
+      severity: SecuritySeverity.MEDIUM,
+    });
+
+    return updated;
+  }
+
+  async deleteWatermarkProfile(profileId: string, actor: AuthenticatedUser) {
+    const existing = await this.prisma.watermarkProfile.findUnique({ where: { id: profileId } });
+    if (!existing) {
+      throw new AppException({
+        code: 'WATERMARK_PROFILE_NOT_FOUND',
+        title: 'الملف غير موجود',
+        detail: 'لم يتم العثور على إعدادات العلامة المائية المطلوبة.',
+        status: HttpStatus.NOT_FOUND,
+      });
+    }
+    await this.prisma.watermarkProfile.delete({ where: { id: profileId } });
+    await this.auditLog.record({
+      actorId: actor.userId,
+      actorRoleCode: actor.roleCode,
+      action: 'WATERMARK_PROFILE_DELETED',
+      entityType: 'watermark_profile',
+      entityId: profileId,
+      severity: SecuritySeverity.MEDIUM,
+    });
+    return { deleted: true, id: profileId };
   }
 
   async reportIncident(dto: ReportVideoIncidentDto, actor: AuthenticatedUser, meta: RequestContextMeta) {

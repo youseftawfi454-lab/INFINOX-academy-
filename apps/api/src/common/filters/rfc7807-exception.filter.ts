@@ -30,8 +30,6 @@ export class Rfc7807ExceptionFilter implements ExceptionFilter {
     const ctx = host.switchToHttp();
     const request = ctx.getRequest<Request & { requestId?: string }>();
     const response = ctx.getResponse<Response>();
-    const hideSensitiveDetails =
-      process.env.NODE_ENV === 'production' || process.env.NODE_ENV === 'staging';
 
     let status = HttpStatus.INTERNAL_SERVER_ERROR;
     let code = 'INTERNAL_SERVER_ERROR';
@@ -93,25 +91,41 @@ export class Rfc7807ExceptionFilter implements ExceptionFilter {
       );
     }
 
+    const clientDetail =
+      status >= HttpStatus.INTERNAL_SERVER_ERROR
+        ? 'An unexpected server error occurred. Please try again later.'
+        : this.sanitizeClientDetail(detail);
+
     const body: ProblemDetailsBody = {
       type,
-      title,
+      title:
+        status >= HttpStatus.INTERNAL_SERVER_ERROR
+          ? 'Server Error'
+          : title,
       status,
-      detail: hideSensitiveDetails && status >= 500 ? 'An unexpected server error occurred.' : detail,
+      detail: clientDetail,
       instance: sanitizedPath,
       code,
       requestId: request.requestId,
       timestamp: new Date().toISOString(),
       ...(invalidParams ? { invalidParams } : {}),
-      ...(!hideSensitiveDetails && exception instanceof Error && status >= 500
-        ? { stack: exception.stack }
-        : {}),
     };
 
     response
       .status(status)
       .setHeader('Content-Type', 'application/problem+json; charset=utf-8')
       .json(body);
+  }
+
+  private sanitizeClientDetail(detail: string): string {
+    if (!detail) return 'Request could not be completed.';
+    // Never expose local filesystem paths, Prisma errors, or raw stack traces to clients.
+    if (
+      /\/home\/|\/var\/|\/app\/|prisma|select\s+.*from|stack|econnrefused|enoent/i.test(detail)
+    ) {
+      return 'Request could not be completed at this time. Please try again.';
+    }
+    return detail;
   }
 
   private statusToDefaultCode(status: number): string {

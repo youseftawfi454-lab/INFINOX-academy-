@@ -19,6 +19,13 @@ import { ProblemAlert } from '@/components/ui/StateBlocks';
 import { useLocale, type SupportedLocale } from '@/lib/i18n/locale-context';
 import { administrationApi } from '@/portals/administration/api';
 import type { AdminExtendedAnalyticsOverview, FxboDualStatusRecord } from '@/portals/administration/types';
+import { motion, useReducedMotion } from 'framer-motion';
+import {
+  DASHBOARD_CARD_REST_SHADOW,
+  DASHBOARD_CARD_SPRING,
+  getDashboardCardHoverAnimation,
+  getDashboardCardTapAnimation,
+} from '@/components/dashboard/card-motion';
 import {
   ChartContainer,
   DonutRingChart,
@@ -36,6 +43,8 @@ export default function AdministrationExecutiveOverviewPage({
   const { locale: raw } = use(params);
   const locale: SupportedLocale = raw === 'en' ? 'en' : 'ar';
   const { messages } = useLocale();
+  const shouldReduceMotion = useReducedMotion();
+  const quickLinkTap = getDashboardCardTapAnimation(Boolean(shouldReduceMotion));
 
   const [analytics, setAnalytics] = useState<AdminExtendedAnalyticsOverview | null>(null);
   const [fxbo, setFxbo] = useState<FxboDualStatusRecord | null>(null);
@@ -259,34 +268,49 @@ export default function AdministrationExecutiveOverviewPage({
           ) : null}
 
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <Link
-              href={`/${locale}/administration/users`}
-              className="flex items-center justify-between rounded-card border border-portal-border bg-portal-card p-4 transition-colors hover:border-gold-cta/60"
-            >
-              <span className="text-xs font-bold text-portal-ink">{messages.admin.navUsers}</span>
-              <Users className="h-4 w-4 text-portal-accentInk" />
-            </Link>
-            <Link
-              href={`/${locale}/administration/kyc`}
-              className="flex items-center justify-between rounded-card border border-portal-border bg-portal-card p-4 transition-colors hover:border-gold-cta/60"
-            >
-              <span className="text-xs font-bold text-portal-ink">{messages.admin.navKyc}</span>
-              <ShieldPlus className="h-4 w-4 text-gold-cta" />
-            </Link>
-            <Link
-              href={`/${locale}/administration/integrations`}
-              className="flex items-center justify-between rounded-card border border-portal-border bg-portal-card p-4 transition-colors hover:border-gold-cta/60"
-            >
-              <span className="text-xs font-bold text-portal-ink">{messages.admin.navFxbo}</span>
-              <Link2 className="h-4 w-4 text-emerald-500 dark:text-emerald-400" />
-            </Link>
-            <Link
-              href={`/${locale}/administration/live-sessions`}
-              className="flex items-center justify-between rounded-card border border-portal-border bg-portal-card p-4 transition-colors hover:border-gold-cta/60"
-            >
-              <span className="text-xs font-bold text-portal-ink">{messages.admin.navLive}</span>
-              <Radio className="h-4 w-4 text-gold-cta" />
-            </Link>
+            {[
+              {
+                href: `/${locale}/administration/users`,
+                label: messages.admin.navUsers,
+                accent: 'copper' as const,
+                icon: <Users className="h-4 w-4 text-portal-accentInk" />,
+              },
+              {
+                href: `/${locale}/administration/kyc`,
+                label: messages.admin.navKyc,
+                accent: 'gold' as const,
+                icon: <ShieldPlus className="h-4 w-4 text-gold-cta" />,
+              },
+              {
+                href: `/${locale}/administration/integrations`,
+                label: messages.admin.navFxbo,
+                accent: 'emerald' as const,
+                icon: <Link2 className="h-4 w-4 text-emerald-500 dark:text-emerald-400" />,
+              },
+              {
+                href: `/${locale}/administration/live-sessions`,
+                label: messages.admin.navLive,
+                accent: 'gold' as const,
+                icon: <Radio className="h-4 w-4 text-gold-cta" />,
+              },
+            ].map((item) => (
+              <motion.div
+                key={item.href}
+                initial={{ boxShadow: DASHBOARD_CARD_REST_SHADOW }}
+                whileHover={getDashboardCardHoverAnimation('quicklink', item.accent, Boolean(shouldReduceMotion))}
+                whileTap={quickLinkTap}
+                transition={DASHBOARD_CARD_SPRING}
+                className="will-change-transform rounded-card"
+              >
+                <Link
+                  href={item.href}
+                  className="flex items-center justify-between rounded-card border border-portal-border bg-portal-card p-4 transition-colors duration-200 hover:border-gold-cta/60"
+                >
+                  <span className="text-xs font-bold text-portal-ink">{item.label}</span>
+                  {item.icon}
+                </Link>
+              </motion.div>
+            ))}
           </div>
         </>
       )}

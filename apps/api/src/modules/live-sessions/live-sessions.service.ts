@@ -17,6 +17,7 @@ import type {
   CreateLiveSessionDto,
   LinkSessionRecordingDto,
   RecordAttendanceDto,
+  UpdateLiveSessionDto,
 } from './dto/live-sessions.dto';
 
 @Injectable()
@@ -57,6 +58,24 @@ export class LiveSessionsService {
     });
   }
 
+  async listAdminSessions() {
+    return this.prisma.liveSession.findMany({
+      include: {
+        instructor: {
+          select: {
+            id: true,
+            user: { select: { fullName: true, shortName: true } },
+          },
+        },
+        recordingVideoAsset: {
+          select: { id: true, title: true, status: true },
+        },
+        _count: { select: { bookings: true } },
+      },
+      orderBy: { startAt: 'desc' },
+    });
+  }
+
   async createSession(dto: CreateLiveSessionDto, actor: AuthenticatedUser) {
     const startAt = new Date(dto.startAt);
     const endAt = new Date(dto.endAt);
@@ -86,12 +105,21 @@ export class LiveSessionsService {
     }
 
     if (!instructorId) {
-      throw new AppException({
-        code: 'INSTRUCTOR_REQUIRED',
-        title: 'Instructor Required',
-        detail: 'An instructorId must be specified.',
-        status: HttpStatus.BAD_REQUEST,
+      const defaultInstructor = await this.prisma.instructor.findFirst({
+        where: { isActive: true },
+        orderBy: { createdAt: 'asc' },
+        select: { id: true },
       });
+      if (defaultInstructor) {
+        instructorId = defaultInstructor.id;
+      } else {
+        throw new AppException({
+          code: 'INSTRUCTOR_REQUIRED',
+          title: 'المحاضر مطلوب',
+          detail: 'يرجى تحديد محاضر نشط للجلسة أولًا.',
+          status: HttpStatus.BAD_REQUEST,
+        });
+      }
     }
 
     const room = await this.meetingProvider.createMeetingRoom({
@@ -118,6 +146,44 @@ export class LiveSessionsService {
         status: LiveSessionStatus.SCHEDULED,
       },
     });
+  }
+
+  async updateSession(
+    liveSessionId: string,
+    dto: UpdateLiveSessionDto,
+    actor: AuthenticatedUser,
+  ) {
+    await this.assertSessionOwnership(liveSessionId, actor);
+    const startAt = dto.startAt ? new Date(dto.startAt) : undefined;
+    const endAt = dto.endAt ? new Date(dto.endAt) : undefined;
+    if (startAt && endAt && endAt <= startAt) {
+      throw new AppException({
+        code: 'INVALID_TIME_RANGE',
+        title: 'Invalid Session Window',
+        detail: 'endAt must be strictly after startAt.',
+        status: HttpStatus.BAD_REQUEST,
+      });
+    }
+    return this.prisma.liveSession.update({
+      where: { id: liveSessionId },
+      data: {
+        ...(dto.titleAr !== undefined ? { titleAr: dto.titleAr } : {}),
+        ...(dto.titleEn !== undefined ? { titleEn: dto.titleEn } : {}),
+        ...(dto.descriptionAr !== undefined ? { descriptionAr: dto.descriptionAr } : {}),
+        ...(dto.descriptionEn !== undefined ? { descriptionEn: dto.descriptionEn } : {}),
+        ...(startAt ? { startAt } : {}),
+        ...(endAt ? { endAt } : {}),
+        ...(dto.capacity !== undefined ? { capacity: dto.capacity } : {}),
+        ...(dto.requiredTier !== undefined ? { requiredTier: dto.requiredTier } : {}),
+        ...(dto.status !== undefined ? { status: dto.status } : {}),
+      },
+    });
+  }
+
+  async deleteSession(liveSessionId: string, actor: AuthenticatedUser) {
+    await this.assertSessionOwnership(liveSessionId, actor);
+    await this.prisma.liveSession.delete({ where: { id: liveSessionId } });
+    return { deleted: true, id: liveSessionId };
   }
 
   // ATOMIC SEAT BOOKING: Uses PostgreSQL row-level locking (FOR UPDATE) inside a transaction

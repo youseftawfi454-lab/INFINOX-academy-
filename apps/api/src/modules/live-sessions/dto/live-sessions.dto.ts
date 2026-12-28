@@ -100,3 +100,58 @@ export class UpdateLiveStatusDto {
   @IsEnum(LiveSessionStatus)
   status!: LiveSessionStatus;
 }
+
+export class UpdateLiveSessionDto {
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MinLength(3)
+  @MaxLength(200)
+  titleAr?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MinLength(3)
+  @MaxLength(200)
+  titleEn?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MinLength(5)
+  descriptionAr?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MinLength(5)
+  descriptionEn?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsDateString()
+  startAt?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsDateString()
+  endAt?: string;
+
+  @ApiPropertyOptional({ minimum: 1, maximum: 5000 })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(5000)
+  capacity?: number;
+
+  @ApiPropertyOptional({ enum: AccountTierCode })
+  @IsOptional()
+  @IsEnum(AccountTierCode)
+  requiredTier?: AccountTierCode;
+
+  @ApiPropertyOptional({ enum: LiveSessionStatus })
+  @IsOptional()
+  @IsEnum(LiveSessionStatus)
+  status?: LiveSessionStatus;
+}

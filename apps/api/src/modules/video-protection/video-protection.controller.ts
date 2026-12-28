@@ -7,7 +7,9 @@ import {
   HttpStatus,
   Param,
   ParseUUIDPipe,
+  Patch,
   Post,
+  Query,
   Req,
   UseInterceptors,
 } from '@nestjs/common';
@@ -96,6 +98,46 @@ export class VideoProtectionController {
     });
   }
 
+  @Get('video-assets/system-status')
+  @Roles('SUPER_ADMIN', 'ACADEMY_MANAGER', 'CONTENT_EDITOR')
+  @ApiOperation({ summary: 'Check server-side FFmpeg availability for admins only' })
+  getSystemVideoStatus() {
+    return this.videoService.getSystemVideoStatus();
+  }
+
+  @Post('video-assets/upload')
+  @HttpCode(HttpStatus.ACCEPTED)
+  @Roles('SUPER_ADMIN', 'ACADEMY_MANAGER', 'CONTENT_EDITOR', 'INSTRUCTOR')
+  @RateLimit({ limit: 15, windowSeconds: 60, scope: 'user' })
+  @ApiOperation({ summary: 'Stream MP4 video outside public_html and encrypt to HLS AES-128 via FFmpeg' })
+  uploadMp4(
+    @Req() req: Request,
+    @CurrentUser() user: AuthenticatedUser,
+    @Query('title') queryTitle?: string,
+    @Query('lessonId') queryLessonId?: string,
+  ) {
+    const headerTitle = req.headers['x-video-title'];
+    let rawTitle = queryTitle || 'Lesson Video';
+    if (typeof headerTitle === 'string' && headerTitle.trim()) {
+      try {
+        rawTitle = decodeURIComponent(headerTitle.trim());
+      } catch {
+        rawTitle = headerTitle.trim();
+      }
+    }
+    const headerLessonId = req.headers['x-lesson-id'];
+    const lessonId =
+      typeof headerLessonId === 'string' && headerLessonId.trim()
+        ? headerLessonId.trim()
+        : queryLessonId;
+    return this.videoService.uploadAndEncryptMp4({
+      req,
+      actor: user,
+      title: rawTitle,
+      lessonId,
+    });
+  }
+
   @Post('video-assets')
   @Roles('SUPER_ADMIN', 'ACADEMY_MANAGER', 'CONTENT_EDITOR', 'INSTRUCTOR')
   @ApiOperation({ summary: 'Register encrypted VideoAsset provider ID (ZERO MP4 URLs allowed)' })
@@ -113,6 +155,23 @@ export class VideoProtectionController {
     return this.videoService.listVideoAssets();
   }
 
+  @Get('video-assets/:id')
+  @Roles('SUPER_ADMIN', 'ACADEMY_MANAGER', 'CONTENT_EDITOR', 'INSTRUCTOR')
+  @ApiOperation({ summary: 'Get video asset status for polling during transcoding' })
+  getAsset(@Param('id', new ParseUUIDPipe({ version: '4' })) id: string) {
+    return this.videoService.getVideoAssetById(id);
+  }
+
+  @Delete('video-assets/:id')
+  @Roles('SUPER_ADMIN', 'ACADEMY_MANAGER', 'CONTENT_EDITOR')
+  @ApiOperation({ summary: 'Delete encrypted video asset, unlink lessons, and remove files from disk' })
+  deleteAsset(
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.videoService.deleteVideoAsset(id, user);
+  }
+
   @Get('watermark-profiles')
   @Roles('SUPER_ADMIN', 'ACADEMY_MANAGER', 'CONTENT_EDITOR')
   @ApiOperation({ summary: 'List dynamic watermark profiles' })
@@ -128,6 +187,27 @@ export class VideoProtectionController {
     @CurrentUser() user: AuthenticatedUser,
   ) {
     return this.videoService.createWatermarkProfile(dto, user);
+  }
+
+  @Patch('watermark-profiles/:id')
+  @Roles('SUPER_ADMIN', 'ACADEMY_MANAGER')
+  @ApiOperation({ summary: 'Update dynamic watermark profile' })
+  updateWatermarkProfile(
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Body() dto: Partial<UpsertWatermarkProfileDto>,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.videoService.updateWatermarkProfile(id, dto, user);
+  }
+
+  @Delete('watermark-profiles/:id')
+  @Roles('SUPER_ADMIN', 'ACADEMY_MANAGER')
+  @ApiOperation({ summary: 'Delete dynamic watermark profile' })
+  deleteWatermarkProfile(
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.videoService.deleteWatermarkProfile(id, user);
   }
 
   @Get('video-security/incidents')

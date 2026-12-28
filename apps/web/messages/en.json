@@ -390,8 +390,8 @@
     "notesEmpty": "No private notes on this lesson yet."
   },
   "videoPlayer": {
-    "initializing": "Issuing short-lived encrypted stream session...",
-    "protectedHint": "Protected with encrypted HLS streaming and a dynamic watermark.",
+    "initializing": "Preparing lesson video...",
+    "protectedHint": "This content is protected for authorized academy learners.",
     "deviceLimitTitle": "Concurrent video device limit reached",
     "sessionRevokedMessage": "Playback stopped to protect your account due to expiration, revocation, or exceeding concurrent devices.",
     "tamperTitle": "Playback paused to protect watermark",
@@ -413,7 +413,7 @@
     "volumeLabel": "Volume",
     "qualityLabel": "Stream quality",
     "fullscreenLabel": "Toggle fullscreen",
-    "hlsUnsupported": "Your browser does not support encrypted HLS playback."
+    "hlsUnsupported": "Please update your browser or use a modern browser to play this lesson."
   },
   "library": {
     "kicker": "Digital Library",

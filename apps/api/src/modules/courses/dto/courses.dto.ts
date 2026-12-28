@@ -171,6 +171,22 @@ export class UpdateCourseDto {
   @IsString()
   descriptionEn?: string;
 
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsUUID()
+  levelId?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsUUID()
+  instructorId?: string;
+
+  @ApiPropertyOptional({ minimum: 0 })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  estimatedMinutes?: number;
+
   @ApiPropertyOptional({ enum: AccountTierCode })
   @IsOptional()
   @IsEnum(AccountTierCode)
@@ -228,6 +244,38 @@ export class CreateModuleDto {
   descriptionEn?: string;
 }
 
+export class UpdateModuleDto {
+  @ApiPropertyOptional({ minimum: 1 })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  sortOrder?: number;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MinLength(2)
+  @MaxLength(200)
+  titleAr?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MinLength(2)
+  @MaxLength(200)
+  titleEn?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  descriptionAr?: string | null;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  descriptionEn?: string | null;
+}
+
 export class CreateLessonDto {
   @ApiProperty({ minimum: 1 })
   @IsInt()
@@ -277,6 +325,64 @@ export class CreateLessonDto {
   contentEn?: string;
 
   @ApiPropertyOptional({ enum: PublishStatus, default: PublishStatus.DRAFT })
+  @IsOptional()
+  @IsEnum(PublishStatus)
+  publishStatus?: PublishStatus;
+}
+
+export class UpdateLessonDto {
+  @ApiPropertyOptional({ minimum: 1 })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  sortOrder?: number;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MinLength(2)
+  @MaxLength(200)
+  titleAr?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MinLength(2)
+  @MaxLength(200)
+  titleEn?: string;
+
+  @ApiPropertyOptional({ enum: LessonType })
+  @IsOptional()
+  @IsEnum(LessonType)
+  lessonType?: LessonType;
+
+  @ApiPropertyOptional({ minimum: 0 })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  durationSeconds?: number;
+
+  @ApiPropertyOptional({ description: 'Encrypted VideoAsset UUID or null to unlink' })
+  @IsOptional()
+  @IsUUID()
+  videoAssetId?: string | null;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsBoolean()
+  isPreview?: boolean;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  contentAr?: string | null;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  contentEn?: string | null;
+
+  @ApiPropertyOptional({ enum: PublishStatus })
   @IsOptional()
   @IsEnum(PublishStatus)
   publishStatus?: PublishStatus;

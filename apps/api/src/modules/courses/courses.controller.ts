@@ -21,7 +21,9 @@ import {
   CreateModuleDto,
   ListCoursesQueryDto,
   UpdateCourseDto,
+  UpdateLessonDto,
   UpdateLessonProgressDto,
+  UpdateModuleDto,
 } from './dto/courses.dto';
 
 @ApiTags('Courses, Levels, Lessons & Progress')
@@ -34,6 +36,27 @@ export class CoursesController {
   @ApiOperation({ summary: 'List the 4 educational levels (01..04)' })
   listLevels() {
     return this.coursesService.listLevels();
+  }
+
+  @Get('admin')
+  @ApiBearerAuth()
+  @AllowedPortals(PortalType.ADMINISTRATION, PortalType.INSTRUCTORS)
+  @Roles('SUPER_ADMIN', 'ACADEMY_MANAGER', 'CONTENT_EDITOR', 'INSTRUCTOR')
+  @ApiOperation({ summary: 'Admin/Instructor list all courses including drafts and timestamps' })
+  listAdmin(@Query() query: ListCoursesQueryDto, @CurrentUser() user: AuthenticatedUser) {
+    return this.coursesService.listAdminCourses(query, user);
+  }
+
+  @Get('admin/:id')
+  @ApiBearerAuth()
+  @AllowedPortals(PortalType.ADMINISTRATION, PortalType.INSTRUCTORS)
+  @Roles('SUPER_ADMIN', 'ACADEMY_MANAGER', 'CONTENT_EDITOR', 'INSTRUCTOR')
+  @ApiOperation({ summary: 'Admin/Instructor course detail with modules, lessons, and video assets' })
+  getAdminDetail(
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.coursesService.getAdminCourseDetail(id, user);
   }
 
   @Public()
@@ -72,6 +95,18 @@ export class CoursesController {
     return this.coursesService.updateCourse(id, dto, user);
   }
 
+  @Delete(':id')
+  @ApiBearerAuth()
+  @AllowedPortals(PortalType.ADMINISTRATION, PortalType.INSTRUCTORS)
+  @Roles('SUPER_ADMIN', 'ACADEMY_MANAGER', 'CONTENT_EDITOR', 'INSTRUCTOR')
+  @ApiOperation({ summary: 'Delete a course and its modules/lessons' })
+  deleteCourse(
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.coursesService.deleteCourse(id, user);
+  }
+
   @Post(':id/modules')
   @ApiBearerAuth()
   @AllowedPortals(PortalType.ADMINISTRATION, PortalType.INSTRUCTORS)
@@ -85,6 +120,31 @@ export class CoursesController {
     return this.coursesService.addModule(id, dto, user);
   }
 
+  @Patch('modules/:moduleId')
+  @ApiBearerAuth()
+  @AllowedPortals(PortalType.ADMINISTRATION, PortalType.INSTRUCTORS)
+  @Roles('SUPER_ADMIN', 'ACADEMY_MANAGER', 'CONTENT_EDITOR', 'INSTRUCTOR')
+  @ApiOperation({ summary: 'Update a module' })
+  updateModule(
+    @Param('moduleId', new ParseUUIDPipe({ version: '4' })) moduleId: string,
+    @Body() dto: UpdateModuleDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.coursesService.updateModule(moduleId, dto, user);
+  }
+
+  @Delete('modules/:moduleId')
+  @ApiBearerAuth()
+  @AllowedPortals(PortalType.ADMINISTRATION, PortalType.INSTRUCTORS)
+  @Roles('SUPER_ADMIN', 'ACADEMY_MANAGER', 'CONTENT_EDITOR', 'INSTRUCTOR')
+  @ApiOperation({ summary: 'Delete a module and its lessons' })
+  deleteModule(
+    @Param('moduleId', new ParseUUIDPipe({ version: '4' })) moduleId: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.coursesService.deleteModule(moduleId, user);
+  }
+
   @Post('modules/:moduleId/lessons')
   @ApiBearerAuth()
   @AllowedPortals(PortalType.ADMINISTRATION, PortalType.INSTRUCTORS)
@@ -96,6 +156,31 @@ export class CoursesController {
     @CurrentUser() user: AuthenticatedUser,
   ) {
     return this.coursesService.addLesson(moduleId, dto, user);
+  }
+
+  @Patch('lessons/:lessonId')
+  @ApiBearerAuth()
+  @AllowedPortals(PortalType.ADMINISTRATION, PortalType.INSTRUCTORS)
+  @Roles('SUPER_ADMIN', 'ACADEMY_MANAGER', 'CONTENT_EDITOR', 'INSTRUCTOR')
+  @ApiOperation({ summary: 'Update a lesson or link/unlink encrypted video asset' })
+  updateLesson(
+    @Param('lessonId', new ParseUUIDPipe({ version: '4' })) lessonId: string,
+    @Body() dto: UpdateLessonDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.coursesService.updateLesson(lessonId, dto, user);
+  }
+
+  @Delete('lessons/:lessonId')
+  @ApiBearerAuth()
+  @AllowedPortals(PortalType.ADMINISTRATION, PortalType.INSTRUCTORS)
+  @Roles('SUPER_ADMIN', 'ACADEMY_MANAGER', 'CONTENT_EDITOR', 'INSTRUCTOR')
+  @ApiOperation({ summary: 'Delete a lesson' })
+  deleteLesson(
+    @Param('lessonId', new ParseUUIDPipe({ version: '4' })) lessonId: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.coursesService.deleteLesson(lessonId, user);
   }
 
   @Post(':id/enroll')

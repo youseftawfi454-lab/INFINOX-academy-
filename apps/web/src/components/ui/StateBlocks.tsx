@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
 import QRCode from 'qrcode';
 import {
   AlertCircle,
@@ -8,41 +9,43 @@ import {
   Crown,
   Inbox,
   Lock,
+  LogIn,
   ShieldCheck,
   Sparkles,
   UserCheck,
   X,
 } from 'lucide-react';
 export { StatusBadge } from '@/portals/shared/PortalLayoutPrimitives';
+import { motion, useReducedMotion } from 'framer-motion';
+import {
+  DASHBOARD_CARD_REST_SHADOW,
+  DASHBOARD_CARD_SPRING,
+  getDashboardCardHoverAnimation,
+  getDashboardCardTapAnimation,
+  type DashboardCardAccent,
+} from '@/components/dashboard/card-motion';
 import type { AccountTierCode } from '@/lib/api/types';
 import { ProblemDetailsError } from '@/lib/api/http-client';
+import { getFriendlyErrorCopy } from '@/lib/i18n/friendly-error';
 import { useLocale } from '@/lib/i18n/locale-context';
 
 export function ProblemAlert({
   error,
   fallbackMessage,
   onRetry,
+  loginHref,
 }: {
   error: unknown;
   fallbackMessage?: string;
   onRetry?: () => void;
+  loginHref?: string;
 }) {
-  const { messages } = useLocale();
+  const { locale, messages } = useLocale();
   if (!error) return null;
 
   const isProblem = error instanceof ProblemDetailsError;
-  const status = isProblem ? error.status : 0;
-  const isRateLimited = status === 429;
-  const title = isRateLimited
-    ? messages.errors.rateLimitedTitle
-    : isProblem
-      ? error.title
-      : messages.errors.genericTitle;
-  const detail = isRateLimited
-    ? messages.errors.rateLimitedDetail
-    : isProblem
-      ? error.detail
-      : fallbackMessage || (error instanceof Error ? error.message : messages.errors.genericDetail);
+  const friendly = getFriendlyErrorCopy({ error, locale, fallbackMessage });
+  const resolvedLoginHref = loginHref ?? `/${locale}/clients/login`;
 
   return (
     <div
@@ -50,22 +53,16 @@ export function ProblemAlert({
       className="rounded-card border border-copper-glow/50 bg-portal-accentSurface p-4 text-sm text-portal-ink"
     >
       <div className="flex items-start gap-3">
-        {isRateLimited ? (
+        {friendly.isRateLimited ? (
           <Clock className="mt-0.5 h-5 w-5 shrink-0 text-gold-cta" aria-hidden="true" />
+        ) : friendly.showLoginCta ? (
+          <Lock className="mt-0.5 h-5 w-5 shrink-0 text-gold-cta" aria-hidden="true" />
         ) : (
           <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-copper-amber" aria-hidden="true" />
         )}
         <div className="min-w-0 flex-1 space-y-1.5">
-          <p className="font-semibold text-portal-ink">{title}</p>
-          <p className="text-portal-secondary leading-relaxed">{detail}</p>
-
-          {isProblem && error.invalidParams.length > 0 && (
-            <ul className="mt-2 list-disc space-y-1 ps-5 text-xs text-copper-amber">
-              {error.invalidParams.map((param, idx) => (
-                <li key={`${param.name}-${idx}`}>{param.reason}</li>
-              ))}
-            </ul>
-          )}
+          <p className="font-semibold text-portal-ink">{friendly.title}</p>
+          <p className="text-portal-secondary leading-relaxed">{friendly.detail}</p>
 
           {isProblem && error.retryAfterSeconds ? (
             <p className="text-xs text-gold-cta">
@@ -76,36 +73,27 @@ export function ProblemAlert({
             </p>
           ) : null}
 
-          {isProblem && (error.code || error.requestId) ? (
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 pt-1 text-[11px] text-portal-muted">
-              {error.code ? (
-                <span>
-                  {messages.errors.codeLabel}:{' '}
-                  <span dir="ltr" className="ltr-code font-mono">
-                    {error.code}
-                  </span>
-                </span>
-              ) : null}
-              {error.requestId ? (
-                <span>
-                  {messages.errors.refLabel}:{' '}
-                  <span dir="ltr" className="ltr-code font-mono">
-                    {error.requestId.slice(0, 12)}
-                  </span>
-                </span>
-              ) : null}
-            </div>
-          ) : null}
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            {friendly.showLoginCta ? (
+              <Link
+                href={resolvedLoginHref}
+                className="inline-flex h-9 items-center justify-center gap-1.5 rounded-cta bg-gold-cta px-4 text-xs font-bold text-ink-onGold transition-colors hover:bg-gold-hover"
+              >
+                <LogIn className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{messages.nav.login}</span>
+              </Link>
+            ) : null}
 
-          {onRetry ? (
-            <button
-              type="button"
-              onClick={onRetry}
-              className="mt-2 inline-flex h-9 items-center justify-center rounded-cta border border-gold-cta/60 px-4 text-xs font-semibold text-copper-core transition-colors hover:bg-gold-cta hover:text-ink-onGold"
-            >
-              {messages.common.retry}
-            </button>
-          ) : null}
+            {onRetry ? (
+              <button
+                type="button"
+                onClick={onRetry}
+                className="inline-flex h-9 items-center justify-center rounded-cta border border-gold-cta/60 px-4 text-xs font-semibold text-copper-core transition-colors hover:bg-gold-cta hover:text-ink-onGold"
+              >
+                {messages.common.retry}
+              </button>
+            ) : null}
+          </div>
         </div>
       </div>
     </div>
@@ -312,12 +300,40 @@ export function ActionButton({
 export function PortalCard({
   children,
   className = '',
+  interactive = false,
+  accent = 'gold',
   ...rest
 }: {
   children: React.ReactNode;
   className?: string;
+  interactive?: boolean;
+  accent?: DashboardCardAccent;
   [key: string]: unknown;
 }) {
+  const shouldReduceMotion = useReducedMotion();
+
+  if (interactive) {
+    const hoverAnimation = getDashboardCardHoverAnimation(
+      'kpi',
+      accent,
+      Boolean(shouldReduceMotion),
+    );
+    const tapAnimation = getDashboardCardTapAnimation(Boolean(shouldReduceMotion));
+
+    return (
+      <motion.div
+        initial={{ boxShadow: DASHBOARD_CARD_REST_SHADOW }}
+        whileHover={hoverAnimation}
+        whileTap={tapAnimation}
+        transition={DASHBOARD_CARD_SPRING}
+        className={`will-change-transform rounded-card border border-portal-border bg-portal-card transition-colors duration-200 hover:border-gold-cta/60 ${className}`}
+        {...(rest as Record<string, unknown>)}
+      >
+        {children}
+      </motion.div>
+    );
+  }
+
   return (
     <div
       className={`rounded-card border border-portal-border bg-portal-card transition-colors ${className}`}
@@ -374,26 +390,29 @@ export function PortalModal({
   onClose,
   title,
   children,
+  maxWidthClass = 'max-w-lg',
 }: {
   isOpen: boolean;
   onClose: () => void;
   title: string;
   children: React.ReactNode;
+  maxWidthClass?: string;
 }) {
   if (!isOpen) return null;
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 sm:p-4 backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
     >
-      <div className="w-full max-w-lg rounded-card border border-portal-border bg-portal-card p-6 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
+      <div className={`w-full ${maxWidthClass} rounded-card border border-portal-border bg-portal-card p-4 sm:p-6 shadow-2xl space-y-4 max-h-[92vh] overflow-y-auto`}>
         <div className="flex items-center justify-between border-b border-portal-border pb-3">
           <h3 className="text-base font-bold text-portal-ink">{title}</h3>
           <button
             type="button"
             onClick={onClose}
+            aria-label="إغلاق"
             className="text-portal-muted hover:text-portal-ink transition-colors p-1"
           >
             <X className="h-4 w-4" />

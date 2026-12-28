@@ -11,7 +11,9 @@ import type {
   CreateModuleDto,
   ListCoursesQueryDto,
   UpdateCourseDto,
+  UpdateLessonDto,
   UpdateLessonProgressDto,
+  UpdateModuleDto,
 } from './dto/courses.dto';
 
 const SORT_ALLOWLIST: Record<string, keyof Prisma.CourseOrderByWithRelationInput> = {
@@ -84,6 +86,113 @@ export class CoursesService {
     ]);
 
     return { items, meta: buildPaginatedMeta(total, query.page, query.limit) };
+  }
+
+  async listAdminCourses(query: ListCoursesQueryDto, actor: AuthenticatedUser) {
+    const where: Prisma.CourseWhereInput = {};
+    if (query.levelCode) where.level = { code: query.levelCode };
+    if (query.requiredTier) where.requiredTier = query.requiredTier;
+    if (query.publishStatus) where.publishStatus = query.publishStatus;
+    if (query.platform) where.targetPlatforms = { has: query.platform };
+    if (query.search) {
+      where.OR = [
+        { titleAr: { contains: query.search, mode: 'insensitive' } },
+        { titleEn: { contains: query.search, mode: 'insensitive' } },
+        { slug: { contains: query.search, mode: 'insensitive' } },
+      ];
+    }
+
+    if (actor.roleCode === 'INSTRUCTOR') {
+      where.instructor = { userId: actor.userId };
+    }
+
+    const skip = (query.page - 1) * query.limit;
+    const [items, total] = await this.prisma.$transaction([
+      this.prisma.course.findMany({
+        where,
+        select: {
+          id: true,
+          slug: true,
+          titleAr: true,
+          titleEn: true,
+          summaryAr: true,
+          summaryEn: true,
+          descriptionAr: true,
+          descriptionEn: true,
+          levelId: true,
+          instructorId: true,
+          requiredTier: true,
+          isExclusive: true,
+          targetPlatforms: true,
+          publishStatus: true,
+          estimatedMinutes: true,
+          createdAt: true,
+          updatedAt: true,
+          publishedAt: true,
+          level: { select: { id: true, code: true, titleAr: true, titleEn: true, sortOrder: true } },
+          instructor: {
+            select: {
+              id: true,
+              user: { select: { fullName: true, shortName: true } },
+            },
+          },
+          _count: { select: { modules: true, enrollments: true } },
+        },
+        orderBy: { createdAt: 'desc' },
+        skip,
+        take: query.limit,
+      }),
+      this.prisma.course.count({ where }),
+    ]);
+
+    return { items, meta: buildPaginatedMeta(total, query.page, query.limit) };
+  }
+
+  async getAdminCourseDetail(courseId: string, actor: AuthenticatedUser) {
+    await this.assertCourseWriteOwnership(courseId, actor);
+    const course = await this.prisma.course.findUnique({
+      where: { id: courseId },
+      include: {
+        level: true,
+        instructor: {
+          select: {
+            id: true,
+            user: { select: { id: true, fullName: true, email: true } },
+          },
+        },
+        modules: {
+          orderBy: { sortOrder: 'asc' },
+          include: {
+            lessons: {
+              orderBy: { sortOrder: 'asc' },
+              include: {
+                videoAsset: {
+                  select: {
+                    id: true,
+                    providerVideoId: true,
+                    title: true,
+                    status: true,
+                    durationSeconds: true,
+                    errorMessage: true,
+                    createdAt: true,
+                  },
+                },
+              },
+            },
+          },
+        },
+        _count: { select: { enrollments: true } },
+      },
+    });
+    if (!course) {
+      throw new AppException({
+        code: 'COURSE_NOT_FOUND',
+        title: 'Course Not Found',
+        detail: 'The requested course was not found.',
+        status: HttpStatus.NOT_FOUND,
+      });
+    }
+    return course;
   }
 
   async getPublicCourseDetail(slug: string, viewer?: AuthenticatedUser) {
@@ -215,12 +324,21 @@ export class CoursesService {
     }
 
     if (!instructorId) {
-      throw new AppException({
-        code: 'INSTRUCTOR_REQUIRED',
-        title: 'Instructor Required',
-        detail: 'An instructorId must be specified.',
-        status: HttpStatus.BAD_REQUEST,
+      const defaultInstructor = await this.prisma.instructor.findFirst({
+        where: { isActive: true },
+        orderBy: { createdAt: 'asc' },
+        select: { id: true },
       });
+      if (defaultInstructor) {
+        instructorId = defaultInstructor.id;
+      } else {
+        throw new AppException({
+          code: 'INSTRUCTOR_REQUIRED',
+          title: 'المحاضر مطلوب',
+          detail: 'يرجى إضافة وتحديد محاضر نشط للكورس أولًا.',
+          status: HttpStatus.BAD_REQUEST,
+        });
+      }
     }
 
     return this.prisma.course.create({
@@ -271,6 +389,9 @@ export class CoursesService {
     if (dto.summaryEn !== undefined) data.summaryEn = dto.summaryEn;
     if (dto.descriptionAr !== undefined) data.descriptionAr = dto.descriptionAr;
     if (dto.descriptionEn !== undefined) data.descriptionEn = dto.descriptionEn;
+    if (dto.levelId !== undefined) data.level = { connect: { id: dto.levelId } };
+    if (dto.instructorId !== undefined) data.instructor = { connect: { id: dto.instructorId } };
+    if (dto.estimatedMinutes !== undefined) data.estimatedMinutes = dto.estimatedMinutes;
     if (dto.requiredTier !== undefined) data.requiredTier = dto.requiredTier;
     if (dto.isExclusive !== undefined) data.isExclusive = dto.isExclusive;
     if (dto.targetPlatforms !== undefined) data.targetPlatforms = dto.targetPlatforms;
@@ -293,6 +414,12 @@ export class CoursesService {
     });
   }
 
+  async deleteCourse(courseId: string, actor: AuthenticatedUser) {
+    await this.assertCourseWriteOwnership(courseId, actor);
+    await this.prisma.course.delete({ where: { id: courseId } });
+    return { deleted: true, id: courseId };
+  }
+
   async addModule(courseId: string, dto: CreateModuleDto, actor: AuthenticatedUser) {
     await this.assertCourseWriteOwnership(courseId, actor);
     return this.prisma.module.create({
@@ -305,6 +432,44 @@ export class CoursesService {
         descriptionEn: dto.descriptionEn ?? null,
       },
     });
+  }
+
+  async updateModule(moduleId: string, dto: UpdateModuleDto, actor: AuthenticatedUser) {
+    const mod = await this.prisma.module.findUnique({ where: { id: moduleId } });
+    if (!mod) {
+      throw new AppException({
+        code: 'MODULE_NOT_FOUND',
+        title: 'Module Not Found',
+        detail: 'The requested module does not exist.',
+        status: HttpStatus.NOT_FOUND,
+      });
+    }
+    await this.assertCourseWriteOwnership(mod.courseId, actor);
+    return this.prisma.module.update({
+      where: { id: moduleId },
+      data: {
+        ...(dto.sortOrder !== undefined ? { sortOrder: dto.sortOrder } : {}),
+        ...(dto.titleAr !== undefined ? { titleAr: dto.titleAr } : {}),
+        ...(dto.titleEn !== undefined ? { titleEn: dto.titleEn } : {}),
+        ...(dto.descriptionAr !== undefined ? { descriptionAr: dto.descriptionAr } : {}),
+        ...(dto.descriptionEn !== undefined ? { descriptionEn: dto.descriptionEn } : {}),
+      },
+    });
+  }
+
+  async deleteModule(moduleId: string, actor: AuthenticatedUser) {
+    const mod = await this.prisma.module.findUnique({ where: { id: moduleId } });
+    if (!mod) {
+      throw new AppException({
+        code: 'MODULE_NOT_FOUND',
+        title: 'Module Not Found',
+        detail: 'The requested module does not exist.',
+        status: HttpStatus.NOT_FOUND,
+      });
+    }
+    await this.assertCourseWriteOwnership(mod.courseId, actor);
+    await this.prisma.module.delete({ where: { id: moduleId } });
+    return { deleted: true, id: moduleId };
   }
 
   async addLesson(moduleId: string, dto: CreateLessonDto, actor: AuthenticatedUser) {
@@ -334,6 +499,55 @@ export class CoursesService {
         publishStatus: dto.publishStatus ?? PublishStatus.DRAFT,
       },
     });
+  }
+
+  async updateLesson(lessonId: string, dto: UpdateLessonDto, actor: AuthenticatedUser) {
+    const lesson = await this.prisma.lesson.findUnique({
+      where: { id: lessonId },
+      include: { module: { select: { courseId: true } } },
+    });
+    if (!lesson) {
+      throw new AppException({
+        code: 'LESSON_NOT_FOUND',
+        title: 'Lesson Not Found',
+        detail: 'The requested lesson does not exist.',
+        status: HttpStatus.NOT_FOUND,
+      });
+    }
+    await this.assertCourseWriteOwnership(lesson.module.courseId, actor);
+    return this.prisma.lesson.update({
+      where: { id: lessonId },
+      data: {
+        ...(dto.sortOrder !== undefined ? { sortOrder: dto.sortOrder } : {}),
+        ...(dto.titleAr !== undefined ? { titleAr: dto.titleAr } : {}),
+        ...(dto.titleEn !== undefined ? { titleEn: dto.titleEn } : {}),
+        ...(dto.lessonType !== undefined ? { lessonType: dto.lessonType } : {}),
+        ...(dto.durationSeconds !== undefined ? { durationSeconds: dto.durationSeconds } : {}),
+        ...(dto.videoAssetId !== undefined ? { videoAssetId: dto.videoAssetId } : {}),
+        ...(dto.isPreview !== undefined ? { isPreview: dto.isPreview } : {}),
+        ...(dto.contentAr !== undefined ? { contentAr: dto.contentAr } : {}),
+        ...(dto.contentEn !== undefined ? { contentEn: dto.contentEn } : {}),
+        ...(dto.publishStatus !== undefined ? { publishStatus: dto.publishStatus } : {}),
+      },
+    });
+  }
+
+  async deleteLesson(lessonId: string, actor: AuthenticatedUser) {
+    const lesson = await this.prisma.lesson.findUnique({
+      where: { id: lessonId },
+      include: { module: { select: { courseId: true } } },
+    });
+    if (!lesson) {
+      throw new AppException({
+        code: 'LESSON_NOT_FOUND',
+        title: 'Lesson Not Found',
+        detail: 'The requested lesson does not exist.',
+        status: HttpStatus.NOT_FOUND,
+      });
+    }
+    await this.assertCourseWriteOwnership(lesson.module.courseId, actor);
+    await this.prisma.lesson.delete({ where: { id: lessonId } });
+    return { deleted: true, id: lessonId };
   }
 
   async enroll(courseId: string, actor: AuthenticatedUser) {
