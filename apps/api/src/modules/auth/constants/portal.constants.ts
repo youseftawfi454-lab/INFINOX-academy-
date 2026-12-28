@@ -84,19 +84,36 @@ export const ROLE_DEFAULT_PORTAL: Record<string, PortalType> = {
   STUDENT: PortalType.CLIENTS,
 };
 
-export function parsePortalIdentifier(raw?: string | null): PortalType | null {
-  if (!raw || typeof raw !== 'string') return null;
-  const normalized = raw.trim().toLowerCase();
-  if (normalized === 'administration' || normalized === 'admin') {
-    return PortalType.ADMINISTRATION;
+export function parsePortalIdentifier(raw?: string | string[] | null): PortalType | null {
+  const value = Array.isArray(raw) ? raw[0] : raw;
+  if (!value || typeof value !== 'string') return null;
+  const parts = value
+    .split(',')
+    .map((part) => part.trim().toLowerCase())
+    .filter(Boolean);
+  if (parts.length === 0) return null;
+
+  let resolved: PortalType | null = null;
+  for (const normalized of parts) {
+    let current: PortalType | null = null;
+    if (normalized === 'administration' || normalized === 'admin') {
+      current = PortalType.ADMINISTRATION;
+    } else if (normalized === 'instructors' || normalized === 'instructor') {
+      current = PortalType.INSTRUCTORS;
+    } else if (
+      normalized === 'clients' ||
+      normalized === 'client' ||
+      normalized === 'students' ||
+      normalized === 'student'
+    ) {
+      current = PortalType.CLIENTS;
+    }
+    if (!current) return null;
+    if (resolved && resolved !== current) return null;
+    resolved = current;
   }
-  if (normalized === 'instructors' || normalized === 'instructor') {
-    return PortalType.INSTRUCTORS;
-  }
-  if (normalized === 'clients' || normalized === 'client' || normalized === 'students') {
-    return PortalType.CLIENTS;
-  }
-  return null;
+
+  return resolved;
 }
 
 export function getPortalConfig(portal: PortalType): PortalAuthConfig {

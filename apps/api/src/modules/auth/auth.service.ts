@@ -253,6 +253,8 @@ export class AuthService {
     },
     portalType?: PortalType,
   ) {
+    const permissions = user.role.rolePermissions?.map((rp) => rp.permission.code) ?? [];
+
     return {
       id: user.id,
       academyId: user.academyId,
@@ -268,11 +270,15 @@ export class AuthService {
       mfaEnabled: user.mfaEnabled,
       requireMfa: user.role.requireMfa,
       recommendMfa: user.role.recommendMfa && !user.mfaEnabled,
+      roleCode: user.role.code,
+      accountTierCode: user.accountTier.code,
+      tierRank: user.accountTier.rank,
+      permissions,
       role: {
         code: user.role.code,
         nameAr: user.role.nameAr,
         nameEn: user.role.nameEn,
-        permissions: user.role.rolePermissions?.map((rp) => rp.permission.code) ?? [],
+        permissions,
       },
       accountTier: {
         code: user.accountTier.code,

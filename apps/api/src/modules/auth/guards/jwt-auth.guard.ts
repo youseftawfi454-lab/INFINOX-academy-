@@ -65,11 +65,11 @@ export class JwtAuthGuard implements CanActivate {
       });
     }
 
-    const headerPortal =
-      typeof headerPortalRaw === 'string' && headerPortalRaw.trim().length > 0
-        ? parsePortalIdentifier(headerPortalRaw)
-        : null;
-    if (typeof headerPortalRaw === 'string' && headerPortalRaw.trim().length > 0 && !headerPortal) {
+    const hasHeaderPortal = Array.isArray(headerPortalRaw)
+      ? headerPortalRaw.some((item) => typeof item === 'string' && item.trim().length > 0)
+      : typeof headerPortalRaw === 'string' && headerPortalRaw.trim().length > 0;
+    const headerPortal = hasHeaderPortal ? parsePortalIdentifier(headerPortalRaw) : null;
+    if (hasHeaderPortal && !headerPortal) {
       throw new AppException({
         code: 'PORTAL_HEADER_INVALID',
         title: 'Invalid Portal Header',
@@ -102,11 +102,14 @@ export class JwtAuthGuard implements CanActivate {
         : [...PORTAL_ORDERED_LIST];
 
     const authHeader = request.headers.authorization;
-    if (typeof authHeader === 'string' && authHeader.startsWith('Bearer ')) {
-      return {
-        token: authHeader.slice(7).trim(),
-        candidatePortals,
-      };
+    if (typeof authHeader === 'string' && /^Bearer\s+/i.test(authHeader)) {
+      const bearerToken = authHeader.replace(/^Bearer\s+/i, '').trim();
+      if (bearerToken.length > 0 && bearerToken !== 'undefined' && bearerToken !== 'null') {
+        return {
+          token: bearerToken,
+          candidatePortals,
+        };
+      }
     }
 
     // Read ONLY the cookie matching the explicit or allowed portal(s).

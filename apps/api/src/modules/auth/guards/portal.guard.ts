@@ -44,8 +44,11 @@ export class PortalGuard implements CanActivate {
     }
 
     const headerPortalRaw = request.headers['x-portal-type'];
+    const hasHeaderPortal = Array.isArray(headerPortalRaw)
+      ? headerPortalRaw.some((item) => typeof item === 'string' && item.trim().length > 0)
+      : typeof headerPortalRaw === 'string' && headerPortalRaw.trim().length > 0;
     let requestedPortal: PortalType | null = null;
-    if (typeof headerPortalRaw === 'string' && headerPortalRaw.trim().length > 0) {
+    if (hasHeaderPortal) {
       requestedPortal = parsePortalIdentifier(headerPortalRaw);
       if (!requestedPortal) {
         throw new AppException({
