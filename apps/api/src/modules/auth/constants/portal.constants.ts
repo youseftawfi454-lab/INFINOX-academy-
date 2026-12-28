@@ -17,6 +17,13 @@ export const THEME_COOKIE_NAME = 'infx_theme';
 export const LEGACY_ACCESS_TOKEN_COOKIE_NAME = 'infinox_at';
 export const LEGACY_REFRESH_TOKEN_COOKIE_NAME = 'infinox_rt';
 
+/**
+ * Temporary toggle to pause mandatory 2FA / TOTP setup enforcement without
+ * removing MFA endpoints, guards, or optional per-user 2FA challenges.
+ * Set back to `true` to re-enable mandatory 2FA enforcement.
+ */
+export const MANDATORY_MFA_ENFORCEMENT_ENABLED: boolean = false;
+
 export const PORTAL_AUTH_CONFIG: Record<PortalType, PortalAuthConfig> = {
   [PortalType.ADMINISTRATION]: {
     portalType: PortalType.ADMINISTRATION,

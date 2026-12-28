@@ -17,7 +17,15 @@ import {
 } from 'lucide-react';
 import { InfinoxWordmark } from '@/components/layout/FloatingHeader';
 import { ProblemAlert, QrCodeCanvas, TierBadge } from '@/components/ui/StateBlocks';
-import type { AuthSessionResponse, AuthUserProfile, LoginResponse, MfaEnableResponse, MfaSetupResponse, UserRoleCode } from '@/lib/api/types';
+import {
+  ENFORCE_MANDATORY_MFA,
+  type AuthSessionResponse,
+  type AuthUserProfile,
+  type LoginResponse,
+  type MfaEnableResponse,
+  type MfaSetupResponse,
+  type UserRoleCode,
+} from '@/lib/api/types';
 import { useLocale, type SupportedLocale } from '@/lib/i18n/locale-context';
 import { normalizeThemeMode, useTheme, type AcademyThemeMode } from '@/lib/theme/theme-context';
 import {
@@ -99,8 +107,17 @@ export function usePortalAuthController(
   );
 
   const applySession = useCallback(
-    (session: AuthSessionResponse | null) => {
-      if (!session?.user) {
+    (session: AuthSessionResponse | PortalUserProfile | null) => {
+      const rawObj =
+        session && typeof session === 'object' ? (session as unknown as Record<string, unknown>) : null;
+      const typedUser =
+        rawObj && 'user' in rawObj && rawObj.user && typeof rawObj.user === 'object'
+          ? (rawObj.user as PortalUserProfile)
+          : rawObj && typeof rawObj.id === 'string' && typeof rawObj.email === 'string'
+            ? (rawObj as unknown as PortalUserProfile)
+            : null;
+
+      if (!typedUser) {
         hasAuthenticatedUserRef.current = false;
         setUser(null);
         setMfaSetupRequired(false);
@@ -109,12 +126,16 @@ export function usePortalAuthController(
         setSessionContinuityCookie(false);
         return null;
       }
-      const typedUser = session.user as PortalUserProfile;
+
+      const typedMeta = rawObj as Partial<AuthSessionResponse> & Partial<PortalUserProfile> & {
+        recommendMfa?: boolean;
+        requireMfa?: boolean;
+      };
       hasAuthenticatedUserRef.current = true;
       setUser(typedUser);
-      setMfaSetupRequired(Boolean(session.mfaSetupRequired));
-      setRecommendMfa(Boolean(session.recommendMfa));
-      setRequireMfa(Boolean(session.requireMfa));
+      setMfaSetupRequired(ENFORCE_MANDATORY_MFA && Boolean(typedMeta.mfaSetupRequired));
+      setRecommendMfa(Boolean(typedMeta.recommendMfa));
+      setRequireMfa(Boolean(typedMeta.requireMfa));
       setSessionExpiredNotice(false);
       setSessionContinuityCookie(true);
       if (typedUser.preferredTheme) {
@@ -370,6 +391,7 @@ export function PortalGuard({
   }
 
   const needsMandatoryMfa =
+    ENFORCE_MANDATORY_MFA &&
     portalType === 'ADMINISTRATION' &&
     (MANDATORY_ADMIN_MFA_ROLES.has(auth.user.roleCode) || auth.requireMfa) &&
     !auth.user.mfaEnabled;

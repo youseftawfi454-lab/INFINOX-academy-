@@ -5,6 +5,7 @@ import { randomBytes } from 'node:crypto';
 import { CryptoService } from '../src/common/crypto/crypto.service';
 import { AppException } from '../src/common/exceptions/app.exception';
 import { AuthService } from '../src/modules/auth/auth.service';
+import { MANDATORY_MFA_ENFORCEMENT_ENABLED } from '../src/modules/auth/constants/portal.constants';
 import { validateEnv } from '../src/config/env.schema';
 
 describe('Env Validation & Auth Security', () => {
@@ -158,7 +159,7 @@ describe('Env Validation & Auth Security', () => {
       },
     });
 
-    // 1. SUPER_ADMIN -> mfaSetupRequired = true
+    // 1. SUPER_ADMIN -> requireMfa remains metadata; mfaSetupRequired follows MANDATORY_MFA_ENFORCEMENT_ENABLED
     const adminService = new AuthService(
       buildPrismaForRole({ code: 'SUPER_ADMIN', requireMfa: true, recommendMfa: true }) as any,
       new JwtService({}),
@@ -173,7 +174,7 @@ describe('Env Validation & Auth Security', () => {
     expect(adminLogin.mfaRequired).toBe(false);
     if (!adminLogin.mfaRequired) {
       expect(adminLogin.session.requireMfa).toBe(true);
-      expect(adminLogin.session.mfaSetupRequired).toBe(true);
+      expect(adminLogin.session.mfaSetupRequired).toBe(MANDATORY_MFA_ENFORCEMENT_ENABLED);
     }
 
     // 2. INSTRUCTOR -> recommendMfa = true, mfaSetupRequired = false
@@ -195,28 +196,30 @@ describe('Env Validation & Auth Security', () => {
       expect(instructorLogin.session.mfaSetupRequired).toBe(false);
     }
 
-    // Guard check ensures SUPER_ADMIN with disabled 2FA cannot disable/bypass mandatory MFA.
-    await expect(
-      adminService.disableMfa(
-        {
-          userId: 'usr-role',
-          academyId: 'INF-AD-01',
-          sessionId: 'fam-1',
-          portalType: PortalType.ADMINISTRATION,
-          roleCode: 'SUPER_ADMIN',
-          permissions: [],
-          accountTierCode: AccountTierCode.VIP_CLIENT,
-          tierRank: 4,
-          status: UserStatus.ACTIVE,
-          preferredTheme: ThemeMode.DARK,
-          mfaEnabled: true,
-          mfaVerified: true,
-          requireMfa: true,
-          recommendMfa: true,
-        },
-        { currentPassword: 'Str0ng!Passw0rd', code: '123456' },
-        { clientMode: 'mobile' },
-      ),
-    ).rejects.toBeInstanceOf(AppException);
+    // When mandatory enforcement is active, SUPER_ADMIN cannot disable 2FA.
+    if (MANDATORY_MFA_ENFORCEMENT_ENABLED) {
+      await expect(
+        adminService.disableMfa(
+          {
+            userId: 'usr-role',
+            academyId: 'INF-AD-01',
+            sessionId: 'fam-1',
+            portalType: PortalType.ADMINISTRATION,
+            roleCode: 'SUPER_ADMIN',
+            permissions: [],
+            accountTierCode: AccountTierCode.VIP_CLIENT,
+            tierRank: 4,
+            status: UserStatus.ACTIVE,
+            preferredTheme: ThemeMode.DARK,
+            mfaEnabled: true,
+            mfaVerified: true,
+            requireMfa: true,
+            recommendMfa: true,
+          },
+          { currentPassword: 'Str0ng!Passw0rd', code: '123456' },
+          { clientMode: 'mobile' },
+        ),
+      ).rejects.toBeInstanceOf(AppException);
+    }
   });
 });

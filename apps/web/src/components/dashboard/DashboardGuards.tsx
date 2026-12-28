@@ -4,7 +4,7 @@ import { useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { Loader2, ShieldAlert } from 'lucide-react';
-import type { UserRoleCode } from '@/lib/api/types';
+import { ENFORCE_MANDATORY_MFA, type UserRoleCode } from '@/lib/api/types';
 import { useAuth } from '@/lib/auth/auth-context';
 import { useLocale, type SupportedLocale } from '@/lib/i18n/locale-context';
 import { MfaRecommendationBanner } from './DashboardKit';
@@ -58,6 +58,7 @@ export function DashboardRoleGuard({
       return;
     }
     if (
+      ENFORCE_MANDATORY_MFA &&
       (enforceAdminMfa || MANDATORY_MFA_ROLES.has(user.roleCode)) &&
       MANDATORY_MFA_ROLES.has(user.roleCode) &&
       !user.mfaEnabled
@@ -75,7 +76,7 @@ export function DashboardRoleGuard({
     );
   }
 
-  if (MANDATORY_MFA_ROLES.has(user.roleCode) && !user.mfaEnabled) {
+  if (ENFORCE_MANDATORY_MFA && MANDATORY_MFA_ROLES.has(user.roleCode) && !user.mfaEnabled) {
     return (
       <div className="flex min-h-[50vh] flex-col items-center justify-center gap-3 p-10 text-center">
         <ShieldAlert className="h-10 w-10 text-gold-cta" />

@@ -1,6 +1,7 @@
 import { ExecutionContext } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { AccountTierCode, PortalType, ThemeMode, UserStatus } from '@prisma/client';
+import { MANDATORY_MFA_ENFORCEMENT_ENABLED } from '../src/modules/auth/constants/portal.constants';
 import { AccountTierGuard } from '../src/modules/auth/guards/account-tier.guard';
 import { MfaEnforcedGuard } from '../src/modules/auth/guards/mfa-enforced.guard';
 import { PermissionsGuard } from '../src/modules/auth/guards/permissions.guard';
@@ -49,9 +50,13 @@ describe('RBAC, MFA, Account Tier & Anti-IDOR Guards', () => {
       mfaVerified: false,
     };
 
-    expect(() => guard.canActivate(createMockContext(adminUnverified))).toThrow(
-      expect.objectContaining({ code: 'AUTH_MFA_REQUIRED' }),
-    );
+    if (MANDATORY_MFA_ENFORCEMENT_ENABLED) {
+      expect(() => guard.canActivate(createMockContext(adminUnverified))).toThrow(
+        expect.objectContaining({ code: 'AUTH_MFA_REQUIRED' }),
+      );
+    } else {
+      expect(guard.canActivate(createMockContext(adminUnverified))).toBe(true);
+    }
     expect(
       guard.canActivate(createMockContext({ ...adminUnverified, mfaEnabled: true, mfaVerified: true })),
     ).toBe(true);

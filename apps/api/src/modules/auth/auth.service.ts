@@ -21,6 +21,7 @@ import {
   getDefaultPortalForRole,
   getPortalConfig,
   isRoleAllowedInPortal,
+  MANDATORY_MFA_ENFORCEMENT_ENABLED,
 } from './constants/portal.constants';
 import type {
   DisableMfaDto,
@@ -194,7 +195,8 @@ export class AuthService {
       audience: this.resolvePortalAudience(portalType),
     });
 
-    const mfaSetupRequired = user.role.requireMfa && !user.mfaEnabled;
+    const mfaSetupRequired =
+      MANDATORY_MFA_ENFORCEMENT_ENABLED && user.role.requireMfa && !user.mfaEnabled;
 
     return {
       portalType,
@@ -269,6 +271,8 @@ export class AuthService {
       emailVerified: Boolean(user.emailVerifiedAt),
       mfaEnabled: user.mfaEnabled,
       requireMfa: user.role.requireMfa,
+      mfaSetupRequired:
+        MANDATORY_MFA_ENFORCEMENT_ENABLED && user.role.requireMfa && !user.mfaEnabled,
       recommendMfa: user.role.recommendMfa && !user.mfaEnabled,
       roleCode: user.role.code,
       accountTierCode: user.accountTier.code,
@@ -936,7 +940,10 @@ export class AuthService {
       sessionId: existing.familyId,
       recommendMfa: existing.user.role.recommendMfa && !existing.user.mfaEnabled,
       requireMfa: existing.user.role.requireMfa,
-      mfaSetupRequired: existing.user.role.requireMfa && !existing.user.mfaEnabled,
+      mfaSetupRequired:
+        MANDATORY_MFA_ENFORCEMENT_ENABLED &&
+        existing.user.role.requireMfa &&
+        !existing.user.mfaEnabled,
       user: this.serializeSafeUser(existing.user, portalType),
     };
   }
@@ -1225,7 +1232,7 @@ export class AuthService {
   }
 
   async disableMfa(user: AuthenticatedUser, dto: DisableMfaDto, meta: RequestMeta) {
-    if (user.requireMfa) {
+    if (MANDATORY_MFA_ENFORCEMENT_ENABLED && user.requireMfa) {
       throw new AppException({
         code: 'AUTH_MFA_MANDATORY',
         title: 'Cannot Disable Mandatory 2FA',

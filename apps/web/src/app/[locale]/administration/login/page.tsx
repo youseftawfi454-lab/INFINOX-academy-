@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import { InfinoxWordmark } from '@/components/layout/FloatingHeader';
 import { ProblemAlert, QrCodeCanvas } from '@/components/ui/StateBlocks';
-import type { MfaSetupResponse } from '@/lib/api/types';
+import { ENFORCE_MANDATORY_MFA, type MfaSetupResponse } from '@/lib/api/types';
 import { useLocale, type SupportedLocale } from '@/lib/i18n/locale-context';
 import { useTheme } from '@/lib/theme/theme-context';
 import { ADMIN_STAFF_ROLES } from '@/portals/administration/AdminGuard';
@@ -58,7 +58,9 @@ function AdminLoginContent({ locale }: { locale: SupportedLocale }) {
   useEffect(() => {
     if (auth.loading || !auth.user) return;
     if (!ADMIN_STAFF_ROLES.includes(auth.user.roleCode)) return;
-    if (auth.mfaSetupRequired || (!auth.user.mfaEnabled && auth.requireMfa)) return;
+    if (ENFORCE_MANDATORY_MFA && (auth.mfaSetupRequired || (!auth.user.mfaEnabled && auth.requireMfa))) {
+      return;
+    }
     if (step === 'CREDENTIALS') {
       router.replace(nextPath);
     }
@@ -90,7 +92,7 @@ function AdminLoginContent({ locale }: { locale: SupportedLocale }) {
         return;
       }
 
-      if (res.mfaSetupRequired || (res.requireMfa && res.user && !res.user.mfaEnabled)) {
+      if (ENFORCE_MANDATORY_MFA && (res.mfaSetupRequired || (res.requireMfa && res.user && !res.user.mfaEnabled))) {
         await initiateMandatorySetup();
         return;
       }
@@ -114,7 +116,7 @@ function AdminLoginContent({ locale }: { locale: SupportedLocale }) {
         isRecoveryCode: useRecoveryCode,
       });
 
-      if (session.mfaSetupRequired || (session.requireMfa && !session.user.mfaEnabled)) {
+      if (ENFORCE_MANDATORY_MFA && (session.mfaSetupRequired || (session.requireMfa && !session.user.mfaEnabled))) {
         await initiateMandatorySetup();
         return;
       }
@@ -253,10 +255,12 @@ function AdminLoginContent({ locale }: { locale: SupportedLocale }) {
                 </div>
               </div>
 
-              <div className="rounded-lg border border-portal-border bg-portal-elevated p-3 text-[11px] text-portal-secondary flex items-start gap-2">
-                <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-gold-cta" />
-                <span>{messages.portals.adminMandatory2faNotice}</span>
-              </div>
+              {ENFORCE_MANDATORY_MFA ? (
+                <div className="rounded-lg border border-portal-border bg-portal-elevated p-3 text-[11px] text-portal-secondary flex items-start gap-2">
+                  <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-gold-cta" />
+                  <span>{messages.portals.adminMandatory2faNotice}</span>
+                </div>
+              ) : null}
 
               <button
                 type="submit"

@@ -8,6 +8,13 @@ export type UserRoleCode =
   | 'SUPPORT_AGENT'
   | 'STUDENT';
 
+/**
+ * Temporary toggle pausing mandatory 2FA setup screens and redirects across
+ * portals and legacy routes while preserving optional 2FA verification & setup.
+ * Flip back to `true` to re-enable mandatory 2FA enforcement.
+ */
+export const ENFORCE_MANDATORY_MFA: boolean = false;
+
 export interface AcademyStats {
   foundedYear: number;
   instrumentsCount: number;

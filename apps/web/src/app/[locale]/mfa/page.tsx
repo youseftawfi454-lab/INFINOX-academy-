@@ -14,7 +14,7 @@ import {
 import { AuthCardFrame } from '@/components/auth/AuthCardFrame';
 import { ProblemAlert, QrCodeCanvas } from '@/components/ui/StateBlocks';
 import { authApi } from '@/lib/api/services';
-import type { MfaSetupResponse } from '@/lib/api/types';
+import { ENFORCE_MANDATORY_MFA, type MfaSetupResponse } from '@/lib/api/types';
 import { useAuth } from '@/lib/auth/auth-context';
 import { useLocale, type SupportedLocale } from '@/lib/i18n/locale-context';
 import { getDeviceLabel } from '@/lib/security/device-fingerprint';
@@ -191,7 +191,7 @@ function MfaContent() {
       <div className="space-y-5">
         <div
           className={`flex items-start gap-3 rounded-lg border p-3.5 text-xs leading-relaxed ${
-            mfaSetupRequired || isMandatoryQuery
+            ENFORCE_MANDATORY_MFA && (mfaSetupRequired || isMandatoryQuery)
               ? 'border-copper-glow bg-copper-deep/30 text-gold-cta'
               : 'border-line-dark bg-[#141414] text-ink-secondary'
           }`}

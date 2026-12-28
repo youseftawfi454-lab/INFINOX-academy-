@@ -2,6 +2,7 @@ import { CanActivate, ExecutionContext, HttpStatus, Injectable } from '@nestjs/c
 import { Reflector } from '@nestjs/core';
 import type { Request } from 'express';
 import { AppException } from '../../../common/exceptions/app.exception';
+import { MANDATORY_MFA_ENFORCEMENT_ENABLED } from '../constants/portal.constants';
 import { IS_PUBLIC_KEY, SKIP_MFA_CHECK_KEY } from '../decorators/auth.decorators';
 import type { AuthenticatedUser } from '../interfaces/auth-user.interface';
 
@@ -21,6 +22,10 @@ export class MfaEnforcedGuard implements CanActivate {
       context.getClass(),
     ]);
     if (skipMfaCheck) return true;
+
+    if (!MANDATORY_MFA_ENFORCEMENT_ENABLED) {
+      return true;
+    }
 
     const request = context.switchToHttp().getRequest<Request & { user?: AuthenticatedUser }>();
     const user = request.user;

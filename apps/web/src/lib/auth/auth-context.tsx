@@ -11,7 +11,7 @@ import {
 import { usePathname, useRouter } from 'next/navigation';
 import { authApi } from '@/lib/api/services';
 import { isProblemDetailsError, setSessionExpiredListener } from '@/lib/api/http-client';
-import type { AccountTierCode, AuthUserProfile } from '@/lib/api/types';
+import { ENFORCE_MANDATORY_MFA, type AccountTierCode, type AuthUserProfile } from '@/lib/api/types';
 import { getTierRank } from '@/lib/security/safe-text';
 
 const MANDATORY_MFA_ROLES = new Set(['SUPER_ADMIN', 'ACADEMY_MANAGER']);
@@ -99,7 +99,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   const mfaSetupRequired = Boolean(
-    user && MANDATORY_MFA_ROLES.has(user.roleCode) && !user.mfaEnabled,
+    ENFORCE_MANDATORY_MFA && user && MANDATORY_MFA_ROLES.has(user.roleCode) && !user.mfaEnabled,
   );
 
   const value = useMemo<AuthContextValue>(
@@ -143,7 +143,7 @@ export function useRequireAuth(options: {
       router.replace(target);
       return;
     }
-    if (requireMfaForStaff && auth.mfaSetupRequired) {
+    if (ENFORCE_MANDATORY_MFA && requireMfaForStaff && auth.mfaSetupRequired) {
       router.replace(`/${locale}/mfa?setup=required`);
     }
   }, [auth.loading, auth.user, auth.mfaSetupRequired, locale, redirectTo, requireMfaForStaff, router]);

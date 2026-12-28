@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { InfinoxWordmark } from './FloatingHeader';
 import { FloatingSupportAndFooter } from './FloatingSupportAndFooter';
+import { ENFORCE_MANDATORY_MFA } from '@/lib/api/types';
 import { useAuth } from '@/lib/auth/auth-context';
 import { useLocale, type SupportedLocale } from '@/lib/i18n/locale-context';
 import { useTheme } from '@/lib/theme/theme-context';
@@ -259,7 +260,7 @@ export function AcademyShell({
           </div>
         </div>
 
-        {mfaSetupRequired && pathname && !pathname.includes('/mfa') ? (
+        {ENFORCE_MANDATORY_MFA && mfaSetupRequired && pathname && !pathname.includes('/mfa') ? (
           <div className="border-t border-copper-glow/50 bg-portal-accentSurface px-4 py-2 text-center text-xs text-portal-ink">
             {messages.auth.mfaMandatoryBanner}{' '}
             <Link
