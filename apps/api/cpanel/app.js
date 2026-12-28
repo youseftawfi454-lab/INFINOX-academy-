@@ -50,6 +50,10 @@ if (!process.env.NODE_ENV) {
 if (!process.env.PORT) {
   process.env.PORT = '4000';
 }
+// When running standalone (e.g., via PM2), bind strictly to loopback unless HOST is explicitly set.
+if (!process.env.HOST && !process.env.PASSENGER_APP_ENV) {
+  process.env.HOST = '127.0.0.1';
+}
 
 const appDir = path.join(__dirname, 'app');
 const bundledNodeModules = path.join(appDir, 'node_modules');

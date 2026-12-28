@@ -1,7 +1,8 @@
 import type { ProblemDetailsPayload } from './types';
 
 export const API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_BASE_URL?.replace(/\/+$/, '') || 'http://localhost:4000/api/v1';
+  process.env.NEXT_PUBLIC_API_BASE_URL?.trim().replace(/\/+$/, '') ||
+  (typeof window !== 'undefined' ? '/api/v1' : 'http://127.0.0.1:4000/api/v1');
 
 const RAW_VIDEO_PATTERN = /\.(mp4|mov|mkv|avi|wmv)(\?|$|#)/i;
 

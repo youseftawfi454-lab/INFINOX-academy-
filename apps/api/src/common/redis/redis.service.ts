@@ -9,7 +9,13 @@ interface MemoryWindowEntry {
   expiresAt: number;
 }
 
+interface MemoryStringEntry {
+  value: string;
+  expiresAt: number;
+}
+
 const MAX_MEMORY_RATE_LIMIT_KEYS = 10_000;
+const MAX_MEMORY_KV_KEYS = 5_000;
 const REDIS_WARN_THROTTLE_MS = 60_000;
 
 @Injectable()
@@ -18,6 +24,7 @@ export class RedisService implements OnModuleDestroy {
   private isReady = false;
   private lastWarnAt = 0;
   private readonly memoryCounters = new Map<string, MemoryWindowEntry>();
+  private readonly memoryStrings = new Map<string, MemoryStringEntry>();
 
   constructor(
     private readonly config: ConfigService<AppEnv, true>,
@@ -156,8 +163,94 @@ export class RedisService implements OnModuleDestroy {
     }
   }
 
+  private setInMemoryString(key: string, value: string, ttlSeconds: number): void {
+    const now = Date.now();
+    if (this.memoryStrings.size >= MAX_MEMORY_KV_KEYS) {
+      for (const [entryKey, entry] of this.memoryStrings) {
+        if (entry.expiresAt <= now) {
+          this.memoryStrings.delete(entryKey);
+        }
+      }
+      if (this.memoryStrings.size >= MAX_MEMORY_KV_KEYS) {
+        const oldestKey = this.memoryStrings.keys().next().value;
+        if (oldestKey !== undefined) {
+          this.memoryStrings.delete(oldestKey);
+        }
+      }
+    }
+    const expiresAt = ttlSeconds > 0 ? now + ttlSeconds * 1000 : now + 3_600_000;
+    this.memoryStrings.set(key, { value, expiresAt });
+  }
+
+  private getInMemoryString(key: string): string | null {
+    const entry = this.memoryStrings.get(key);
+    if (!entry) return null;
+    if (entry.expiresAt <= Date.now()) {
+      this.memoryStrings.delete(key);
+      return null;
+    }
+    return entry.value;
+  }
+
+  async setWithTtl(key: string, value: string, ttlSeconds: number): Promise<void> {
+    if (!this.isReady) {
+      this.warnThrottled(
+        'redis_kv_fallback',
+        'Redis is unavailable; falling back to bounded in-memory ephemeral store.',
+      );
+      this.setInMemoryString(key, value, ttlSeconds);
+      return;
+    }
+    try {
+      if (ttlSeconds > 0) {
+        await this.client.set(key, value, 'EX', ttlSeconds);
+      } else {
+        await this.client.set(key, value);
+      }
+    } catch (err) {
+      this.isReady = false;
+      this.warnThrottled(
+        'redis_kv_fallback',
+        err instanceof Error ? err.message : 'Redis error during setWithTtl',
+      );
+      this.setInMemoryString(key, value, ttlSeconds);
+    }
+  }
+
+  async getString(key: string): Promise<string | null> {
+    if (!this.isReady) {
+      return this.getInMemoryString(key);
+    }
+    try {
+      return await this.client.get(key);
+    } catch (err) {
+      this.isReady = false;
+      this.warnThrottled(
+        'redis_kv_fallback',
+        err instanceof Error ? err.message : 'Redis error during getString',
+      );
+      return this.getInMemoryString(key);
+    }
+  }
+
+  async delKey(key: string): Promise<void> {
+    this.memoryStrings.delete(key);
+    if (!this.isReady) {
+      return;
+    }
+    try {
+      await this.client.del(key);
+    } catch (err) {
+      this.isReady = false;
+      this.warnThrottled(
+        'redis_kv_fallback',
+        err instanceof Error ? err.message : 'Redis error during delKey',
+      );
+    }
+  }
+
   async getJson<T>(key: string): Promise<T | null> {
-    const raw = await this.client.get(key);
+    const raw = await this.getString(key);
     if (!raw) return null;
     try {
       return JSON.parse(raw) as T;
@@ -167,12 +260,7 @@ export class RedisService implements OnModuleDestroy {
   }
 
   async setJson(key: string, value: unknown, ttlSeconds: number): Promise<void> {
-    const serialized = JSON.stringify(value);
-    if (ttlSeconds > 0) {
-      await this.client.set(key, serialized, 'EX', ttlSeconds);
-      return;
-    }
-    await this.client.set(key, serialized);
+    await this.setWithTtl(key, JSON.stringify(value), ttlSeconds);
   }
 
   async onModuleDestroy(): Promise<void> {

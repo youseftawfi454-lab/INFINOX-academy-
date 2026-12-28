@@ -183,7 +183,7 @@ function main() {
   console.log(`  Segments: ${segmentsDir}/segment_000.ts ...`);
   console.log('');
   console.log('Next steps:');
-  console.log(`  1. Upload "${args.videoId}/" into VIDEO_STORAGE_DIR on cPanel (default: ~/video-storage/${args.videoId}/, OUTSIDE public_html).`);
+  console.log(`  1. Upload "${args.videoId}/" into VIDEO_STORAGE_DIR on cPanel (default: ~/infinox-api/video-storage/${args.videoId}/, OUTSIDE public_html and app/).`);
   console.log(`  2. Register a VideoAsset with provider="INTERNAL_SANDBOX", encryptionMode="HLS_AES_128", status="ENCRYPTED", providerVideoId="${args.videoId}".`);
 }
 

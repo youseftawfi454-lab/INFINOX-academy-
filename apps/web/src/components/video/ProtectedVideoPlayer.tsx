@@ -26,12 +26,15 @@ import { ProblemAlert } from '@/components/ui/StateBlocks';
 function resolvePlaybackManifestUrl(manifestUrl: string): string {
   const trimmed = manifestUrl.trim();
   if (trimmed.startsWith('/')) {
-    try {
-      const apiOrigin = new URL(API_BASE_URL).origin;
-      return `${apiOrigin}${trimmed}`;
-    } catch {
-      return trimmed;
+    if (API_BASE_URL.startsWith('http://') || API_BASE_URL.startsWith('https://')) {
+      try {
+        const apiOrigin = new URL(API_BASE_URL).origin;
+        return `${apiOrigin}${trimmed}`;
+      } catch {
+        return trimmed;
+      }
     }
+    return trimmed;
   }
   return trimmed;
 }

@@ -399,7 +399,7 @@ export class FxboIntegrationService implements OnModuleInit {
     const locale = dto.locale ?? 'ar';
     const returnTo = dto.returnTo ?? '/dashboard';
 
-    await this.redis.getClient().set(
+    await this.redis.setWithTtl(
       `fxbo:sso:${stateHash}`,
       JSON.stringify({
         nonceHash,
@@ -407,7 +407,6 @@ export class FxboIntegrationService implements OnModuleInit {
         ipHash: this.crypto.hashContext(meta.ip),
         createdAtIso: new Date().toISOString(),
       }),
-      'EX',
       SSO_STATE_TTL_SECONDS,
     );
 
@@ -422,7 +421,7 @@ export class FxboIntegrationService implements OnModuleInit {
         }),
       );
     } catch (err) {
-      await this.redis.getClient().del(`fxbo:sso:${stateHash}`);
+      await this.redis.delKey(`fxbo:sso:${stateHash}`);
       this.handleDegradedError(err);
     }
 
@@ -439,7 +438,7 @@ export class FxboIntegrationService implements OnModuleInit {
     const stateHash = this.crypto.hashToken(`fxbo-state:${dto.state}`);
     const redisKey = `fxbo:sso:${stateHash}`;
 
-    const storedRaw = await this.redis.getClient().get(redisKey);
+    const storedRaw = await this.redis.getString(redisKey);
     if (!storedRaw) {
       throw new AppException({
         code: 'FXBO_SSO_STATE_INVALID',
@@ -448,7 +447,7 @@ export class FxboIntegrationService implements OnModuleInit {
         status: HttpStatus.UNAUTHORIZED,
       });
     }
-    await this.redis.getClient().del(redisKey);
+    await this.redis.delKey(redisKey);
 
     const stored = JSON.parse(storedRaw) as {
       nonceHash: string;

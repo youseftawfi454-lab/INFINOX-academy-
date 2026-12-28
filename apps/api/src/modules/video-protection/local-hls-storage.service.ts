@@ -1,9 +1,10 @@
-import { HttpStatus, Injectable } from '@nestjs/common';
+import { HttpStatus, Injectable, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createReadStream, type ReadStream } from 'node:fs';
 import { readFile, realpath, stat } from 'node:fs/promises';
 import * as path from 'node:path';
 import { AppException } from '../../common/exceptions/app.exception';
+import { PinoLoggerService } from '../../common/logger/pino-logger.service';
 import type { AppEnv } from '../../config/env.schema';
 
 const SAFE_VIDEO_ID_REGEX = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/;
@@ -20,11 +21,30 @@ export interface ResolvedSegmentStream {
 export class LocalHlsStorageService {
   private readonly storageRoot: string;
 
-  constructor(config: ConfigService<AppEnv, true>) {
+  constructor(
+    config: ConfigService<AppEnv, true>,
+    @Optional() logger?: PinoLoggerService,
+  ) {
     const configured = config.get('VIDEO_STORAGE_DIR', { infer: true })?.trim();
-    this.storageRoot = configured
-      ? path.resolve(configured)
-      : path.resolve(process.cwd(), '../video-storage');
+    if (configured) {
+      this.storageRoot = path.resolve(configured);
+    } else {
+      // On cPanel, app.js chdirs into ~/infinox-api/app -> default resolves to ~/infinox-api/video-storage
+      // (outside both public_html/ and app/ so rsync --delete with --exclude='video-storage/' never wipes videos).
+      this.storageRoot =
+        path.basename(process.cwd()) === 'app'
+          ? path.resolve(process.cwd(), '../video-storage')
+          : path.resolve(process.cwd(), 'video-storage');
+    }
+
+    logger?.log(
+      {
+        event: 'video_storage_initialized',
+        storageDir: this.storageRoot,
+        configuredViaEnv: Boolean(configured),
+      },
+      'LocalHlsStorageService',
+    );
   }
 
   getStorageRoot(): string {

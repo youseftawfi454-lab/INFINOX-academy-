@@ -5,10 +5,13 @@ import {
   clampBoundedIndex,
   clampSlideIndex,
   computeCardDepthStyle,
+  filterCatalogCoursesByTrackAndPlatform,
   isCleanTap,
   resolveCourseShowcaseMeta,
+  resolveLevelTrackMetaByCode,
   resolveSwipeDeltaDirection,
   resolveVelocitySnapStep,
+  TRADING_PLATFORM_OPTIONS,
 } from './carousel-helpers';
 import type { FeaturedCourseItem } from '../../lib/api/types';
 
@@ -118,4 +121,44 @@ test('isCleanTap allows small taps and blocks drag releases', () => {
   assert.equal(isCleanTap(6), true);
   assert.equal(isCleanTap(9), false);
   assert.equal(isCleanTap(-18), false);
+});
+
+test('resolveLevelTrackMetaByCode falls back safely to level 01 for unknown codes', () => {
+  const unknown = resolveLevelTrackMetaByCode('99');
+  assert.equal(unknown.levelCode, '01');
+  assert.equal(unknown.trackLabelEn, 'Market Basics');
+  assert.deepEqual([...TRADING_PLATFORM_OPTIONS], ['MT4', 'MT5', 'IX App', 'IX Social']);
+});
+
+test('filterCatalogCoursesByTrackAndPlatform filters by level track, platform, and combined criteria', () => {
+  const sampleCourses = [
+    { id: 'c1', level: { code: '01' } },
+    { id: 'c2', level: { code: '02' } },
+    { id: 'c3', level: { code: '03' } },
+    { id: 'c4', level: { code: '04' } },
+  ];
+
+  assert.deepEqual(
+    filterCatalogCoursesByTrackAndPlatform(sampleCourses, {}).map((c) => c.id),
+    ['c1', 'c2', 'c3', 'c4'],
+  );
+  assert.deepEqual(
+    filterCatalogCoursesByTrackAndPlatform(sampleCourses, { levelCode: '02' }).map((c) => c.id),
+    ['c2'],
+  );
+  assert.deepEqual(
+    filterCatalogCoursesByTrackAndPlatform(sampleCourses, { platform: 'IX App' }).map((c) => c.id),
+    ['c1', 'c3', 'c4'],
+  );
+  assert.deepEqual(
+    filterCatalogCoursesByTrackAndPlatform(sampleCourses, { platform: 'MT4' }).map((c) => c.id),
+    ['c1', 'c2', 'c4'],
+  );
+  assert.deepEqual(
+    filterCatalogCoursesByTrackAndPlatform(sampleCourses, {
+      levelCode: '02',
+      platform: 'IX App',
+    }).map((c) => c.id),
+    [],
+  );
 });

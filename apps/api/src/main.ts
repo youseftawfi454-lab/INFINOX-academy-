@@ -16,7 +16,16 @@ async function bootstrap(): Promise<void> {
   const config = app.get(ConfigService<AppEnv, true>);
   const nodeEnv = config.get('NODE_ENV', { infer: true });
   const port = config.get('PORT', { infer: true });
-  const allowedOrigins = config.get('CORS_ALLOWED_ORIGINS', { infer: true });
+  const allowedOrigins = Array.from(
+    new Set(
+      [
+        ...config.get('CORS_ALLOWED_ORIGINS', { infer: true }),
+        ...(process.env.WEB_PUBLIC_BASE_URL ? [process.env.WEB_PUBLIC_BASE_URL] : []),
+      ]
+        .map((item) => item.trim().replace(/\/+$/, ''))
+        .filter((item) => item.length > 0 && item !== '*'),
+    ),
+  );
   const enableSwagger = config.get('ENABLE_SWAGGER', { infer: true });
   const trustProxy = config.get('TRUST_PROXY', { infer: true });
 
@@ -47,7 +56,7 @@ async function bootstrap(): Promise<void> {
         callback(null, true);
         return;
       }
-      if (allowedOrigins.includes(origin)) {
+      if (allowedOrigins.includes(origin.trim().replace(/\/+$/, ''))) {
         callback(null, true);
         return;
       }
@@ -105,8 +114,22 @@ async function bootstrap(): Promise<void> {
   }
 
   app.enableShutdownHooks();
-  await app.listen(port);
-  logger.log({ event: 'server_started', port, nodeEnv, swaggerEnabled: shouldExposeSwagger }, 'Bootstrap');
+  const bindHost = process.env.HOST?.trim();
+  if (bindHost && !process.env.PASSENGER_APP_ENV) {
+    await app.listen(port, bindHost);
+  } else {
+    await app.listen(port);
+  }
+  logger.log(
+    {
+      event: 'server_started',
+      port,
+      host: bindHost && !process.env.PASSENGER_APP_ENV ? bindHost : 'default',
+      nodeEnv,
+      swaggerEnabled: shouldExposeSwagger,
+    },
+    'Bootstrap',
+  );
 }
 
 void bootstrap();

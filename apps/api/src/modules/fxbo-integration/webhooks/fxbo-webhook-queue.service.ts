@@ -57,11 +57,13 @@ export class FxboWebhookQueueService {
       enqueuedAtIso: new Date().toISOString(),
     };
 
-    try {
-      await this.redis.getClient().lpush('fxbo:webhook:pending', JSON.stringify(jobPayload));
-    } catch {
-      // Redis tracking outage must not block durable DB-backed retry processing.
-      this.logger.warn({ event: 'fxbo_queue_redis_tracking_failed', webhookEventId }, 'FxboWebhookQueue');
+    if (this.redis.isConnected()) {
+      try {
+        await this.redis.getClient().lpush('fxbo:webhook:pending', JSON.stringify(jobPayload));
+      } catch {
+        // Redis tracking outage must not block durable DB-backed retry processing.
+        this.logger.warn({ event: 'fxbo_queue_redis_tracking_failed', webhookEventId }, 'FxboWebhookQueue');
+      }
     }
 
     // Dispatch asynchronously so webhook endpoint responds immediately with 202 Accepted.
@@ -119,18 +121,20 @@ export class FxboWebhookQueueService {
             lastError: sanitizedError,
           },
         });
-        try {
-          await this.redis.getClient().lpush(
-            'fxbo:webhook:dlq',
-            JSON.stringify({
-              webhookEventId: job.webhookEventId,
-              failedAtIso: new Date().toISOString(),
-              attempts: job.attempt,
-              errorCode: sanitizedError,
-            }),
-          );
-        } catch {
-          // Database DEAD_LETTER status remains authoritative.
+        if (this.redis.isConnected()) {
+          try {
+            await this.redis.getClient().lpush(
+              'fxbo:webhook:dlq',
+              JSON.stringify({
+                webhookEventId: job.webhookEventId,
+                failedAtIso: new Date().toISOString(),
+                attempts: job.attempt,
+                errorCode: sanitizedError,
+              }),
+            );
+          } catch {
+            // Database DEAD_LETTER status remains authoritative.
+          }
         }
         this.logger.error(
           {

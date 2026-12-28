@@ -2,6 +2,13 @@ import type { FeaturedCourseItem } from '@/lib/api/types';
 
 export type TradingPlatformBadge = 'MT4' | 'MT5' | 'IX App' | 'IX Social';
 
+export const TRADING_PLATFORM_OPTIONS: readonly TradingPlatformBadge[] = [
+  'MT4',
+  'MT5',
+  'IX App',
+  'IX Social',
+];
+
 export interface CourseShowcaseMeta {
   levelCode: '01' | '02' | '03' | '04';
   levelLabelAr: string;
@@ -51,10 +58,10 @@ const LEVEL_MAP: Record<
   },
 };
 
-export function resolveCourseShowcaseMeta(course: FeaturedCourseItem): CourseShowcaseMeta {
-  const safeCode = (['01', '02', '03', '04'].includes(course.levelCode)
-    ? course.levelCode
-    : '01') as '01' | '02' | '03' | '04';
+export function resolveLevelTrackMetaByCode(levelCode?: string | null): CourseShowcaseMeta {
+  const safeCode = (
+    levelCode && ['01', '02', '03', '04'].includes(levelCode) ? levelCode : '01'
+  ) as '01' | '02' | '03' | '04';
 
   const base = LEVEL_MAP[safeCode];
   return {
@@ -65,6 +72,37 @@ export function resolveCourseShowcaseMeta(course: FeaturedCourseItem): CourseSho
     trackLabelEn: base.trackLabelEn,
     platforms: base.platforms,
   };
+}
+
+export function resolveCourseShowcaseMeta(course: FeaturedCourseItem): CourseShowcaseMeta {
+  return resolveLevelTrackMetaByCode(course.levelCode);
+}
+
+export function filterCatalogCoursesByTrackAndPlatform<
+  T extends { level?: { code?: string | null } | null },
+>(
+  courses: readonly T[],
+  filters: {
+    levelCode?: string;
+    platform?: '' | TradingPlatformBadge;
+  },
+): T[] {
+  const activeLevel = (filters.levelCode ?? '').trim();
+  const activePlatform = filters.platform ?? '';
+
+  return courses.filter((course) => {
+    const code = course.level?.code ?? '01';
+    if (activeLevel && code !== activeLevel) {
+      return false;
+    }
+    if (activePlatform) {
+      const meta = resolveLevelTrackMetaByCode(code);
+      if (!meta.platforms.includes(activePlatform)) {
+        return false;
+      }
+    }
+    return true;
+  });
 }
 
 export function clampSlideIndex(index: number, totalSlides: number): number {

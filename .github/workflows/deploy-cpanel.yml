@@ -6,7 +6,7 @@ on:
       target:
         description: Deployment target (web, api, or all)
         required: true
-        default: web
+        default: all
         type: choice
         options:
           - web
@@ -22,9 +22,11 @@ on:
       - main
     paths:
       - apps/web/**
+      - apps/api/**
       - packages/**
       - infra/scripts/package-cpanel.sh
       - .github/workflows/deploy-cpanel.yml
+      - package-lock.json
 
 concurrency:
   group: deploy-cpanel-${{ github.ref }}
@@ -35,17 +37,80 @@ permissions:
 
 jobs:
   build-package-and-deploy:
-    name: Build, Package & Deploy (cPanel / Passenger)
+    name: Build, Package & Deploy (cPanel / Passenger + PM2)
     runs-on: ubuntu-latest
     timeout-minutes: 25
 
     env:
-      DEPLOY_TARGET: ${{ github.event_name == 'workflow_dispatch' && inputs.target || 'web' }}
       RUN_MIGRATIONS: ${{ github.event_name == 'workflow_dispatch' && inputs.run_migrations || false }}
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: Determine deployment target
+        id: target
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TARGET: ${{ inputs.target }}
+          BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          if [ "${EVENT_NAME}" = "workflow_dispatch" ]; then
+            RESOLVED="${INPUT_TARGET:-all}"
+            echo "deploy_target=${RESOLVED}" >> "${GITHUB_OUTPUT}"
+            echo "[INFO] Manual dispatch target: ${RESOLVED}"
+            exit 0
+          fi
+
+          # For push events, diff changed files accurately to build web, api, or all.
+          CHANGED_FILES=""
+          if [ -n "${BEFORE_SHA}" ] && [ "${BEFORE_SHA}" != "0000000000000000000000000000000000000000" ] && git cat-file -e "${BEFORE_SHA}^{commit}" 2>/dev/null; then
+            CHANGED_FILES="$(git diff --name-only "${BEFORE_SHA}" HEAD || true)"
+          elif git rev-parse --verify HEAD~1 >/dev/null 2>&1; then
+            CHANGED_FILES="$(git diff --name-only HEAD~1 HEAD || true)"
+          fi
+
+          if [ -z "${CHANGED_FILES}" ]; then
+            echo "deploy_target=all" >> "${GITHUB_OUTPUT}"
+            echo "[INFO] Could not narrow diff; defaulting push deploy target to all."
+            exit 0
+          fi
+
+          WEB_CHANGED=false
+          API_CHANGED=false
+
+          while IFS= read -r file; do
+            case "${file}" in
+              apps/web/*)
+                WEB_CHANGED=true
+                ;;
+              apps/api/*)
+                API_CHANGED=true
+                ;;
+              packages/*|infra/scripts/package-cpanel.sh|.github/workflows/deploy-cpanel.yml|package-lock.json)
+                WEB_CHANGED=true
+                API_CHANGED=true
+                ;;
+            esac
+          done <<< "${CHANGED_FILES}"
+
+          if [ "${WEB_CHANGED}" = "true" ] && [ "${API_CHANGED}" = "true" ]; then
+            RESOLVED="all"
+          elif [ "${API_CHANGED}" = "true" ]; then
+            RESOLVED="api"
+          elif [ "${WEB_CHANGED}" = "true" ]; then
+            RESOLVED="web"
+          else
+            RESOLVED="all"
+          fi
+
+          echo "deploy_target=${RESOLVED}" >> "${GITHUB_OUTPUT}"
+          echo "[INFO] Push diff resolved deploy target: ${RESOLVED}"
+          echo "[INFO] Changed files:"
+          printf '%s\n' "${CHANGED_FILES}"
 
       - name: Setup Node.js 20
         uses: actions/setup-node@v4
@@ -53,7 +118,7 @@ jobs:
           node-version: '20'
 
       - name: Install, typecheck, and build apps/web
-        if: env.DEPLOY_TARGET == 'all' || env.DEPLOY_TARGET == 'web'
+        if: steps.target.outputs.deploy_target == 'all' || steps.target.outputs.deploy_target == 'web'
         env:
           NEXT_PUBLIC_SITE_URL: ${{ vars.NEXT_PUBLIC_SITE_URL || 'https://academy.infinox.com' }}
           NEXT_PUBLIC_API_BASE_URL: ${{ vars.NEXT_PUBLIC_API_BASE_URL || '' }}
@@ -65,7 +130,7 @@ jobs:
           NODE_ENV=production npm --prefix apps/web run build
 
       - name: Install, generate Prisma, typecheck, and build apps/api
-        if: env.DEPLOY_TARGET == 'all' || env.DEPLOY_TARGET == 'api'
+        if: steps.target.outputs.deploy_target == 'all' || steps.target.outputs.deploy_target == 'api'
         run: |
           npm --prefix apps/api ci --ignore-scripts --no-audit --no-fund
           npm --prefix apps/api run prisma:generate
@@ -73,6 +138,8 @@ jobs:
           npm --prefix apps/api run build
 
       - name: Package cPanel artifacts and ZIP archives
+        env:
+          DEPLOY_TARGET: ${{ steps.target.outputs.deploy_target }}
         run: |
           chmod +x infra/scripts/package-cpanel.sh
           if [ -f apps/api/scripts/cpanel-db-setup.sh ]; then
@@ -106,6 +173,7 @@ jobs:
       - name: Deploy over SSH + rsync to cPanel
         if: steps.ssh_check.outputs.enabled == 'true'
         env:
+          DEPLOY_TARGET: ${{ steps.target.outputs.deploy_target }}
           CPANEL_HOST: ${{ secrets.CPANEL_HOST }}
           CPANEL_USER: ${{ secrets.CPANEL_USER }}
           CPANEL_SSH_PORT: ${{ secrets.CPANEL_SSH_PORT }}
@@ -127,6 +195,49 @@ jobs:
           SSH_OPTS_ARR=(-i "${SSH_KEY_FILE}" -p "${CPANEL_SSH_PORT}" -o StrictHostKeyChecking=accept-new -o BatchMode=yes)
           SSH_CMD="ssh -i ${SSH_KEY_FILE} -p ${CPANEL_SSH_PORT} -o StrictHostKeyChecking=accept-new -o BatchMode=yes"
 
+          if [ "${DEPLOY_TARGET}" = "all" ] || [ "${DEPLOY_TARGET}" = "api" ]; then
+            API_DIR="${CPANEL_API_DIR%/}"
+            if [ -z "${API_DIR}" ] || [ "${API_DIR}" = "/" ]; then
+              echo "[ERROR] CPANEL_API_DIR secret is required and must be a valid app directory." >&2
+              exit 1
+            fi
+            rsync -az --delete \
+              -e "${SSH_CMD}" \
+              --exclude='.env' \
+              --exclude='.env.*' \
+              --exclude='.htaccess' \
+              --exclude='tmp/' \
+              --exclude='stderr.log' \
+              --exclude='uploads/' \
+              --exclude='backups/' \
+              --exclude='video-storage/' \
+              --exclude='/node_modules' \
+              dist-cpanel/api/ "${CPANEL_USER}@${CPANEL_HOST}:${API_DIR}/"
+
+            if [ "${RUN_MIGRATIONS}" = "true" ]; then
+              ssh "${SSH_OPTS_ARR[@]}" "${CPANEL_USER}@${CPANEL_HOST}" \
+                "cd '${API_DIR}' && bash scripts/cpanel-db-setup.sh"
+            fi
+
+            ssh "${SSH_OPTS_ARR[@]}" "${CPANEL_USER}@${CPANEL_HOST}" "
+              set -e
+              cd '${API_DIR}'
+              mkdir -p tmp
+              touch tmp/restart.txt
+              if command -v pm2 >/dev/null 2>&1 && pm2 describe infinox-api >/dev/null 2>&1; then
+                echo '[INFO] Reloading PM2 process infinox-api...'
+                pm2 reload infinox-api --update-env || pm2 restart infinox-api --update-env
+              else
+                echo '[INFO] PM2 process infinox-api is not initialized yet; Passenger tmp/restart.txt touched.'
+              fi
+              echo '[INFO] Running non-fatal local API health smoke check...'
+              if command -v curl >/dev/null 2>&1; then
+                curl -fsS --max-time 5 http://127.0.0.1:4000/api/v1/health/live || echo '[WARN] API loopback health check not reachable yet on 127.0.0.1:4000.'
+                echo ''
+              fi
+            "
+          fi
+
           if [ "${DEPLOY_TARGET}" = "all" ] || [ "${DEPLOY_TARGET}" = "web" ]; then
             WEB_DIR="${CPANEL_WEB_DIR%/}"
             if [ -z "${WEB_DIR}" ] || [ "${WEB_DIR}" = "/" ]; then
@@ -144,36 +255,10 @@ jobs:
               --exclude='stderr.log' \
               --exclude='uploads/' \
               --exclude='backups/' \
+              --exclude='video-storage/' \
               dist-cpanel/web/ "${CPANEL_USER}@${CPANEL_HOST}:${WEB_DIR}/"
             ssh "${SSH_OPTS_ARR[@]}" "${CPANEL_USER}@${CPANEL_HOST}" \
               "cd '${WEB_DIR}' && mkdir -p tmp && touch tmp/restart.txt"
-          fi
-
-          if [ "${DEPLOY_TARGET}" = "all" ] || [ "${DEPLOY_TARGET}" = "api" ]; then
-            API_DIR="${CPANEL_API_DIR%/}"
-            if [ -z "${API_DIR}" ] || [ "${API_DIR}" = "/" ]; then
-              echo "[ERROR] CPANEL_API_DIR secret is required and must be a valid app directory." >&2
-              exit 1
-            fi
-            rsync -az --delete \
-              -e "${SSH_CMD}" \
-              --exclude='.env' \
-              --exclude='.env.*' \
-              --exclude='.htaccess' \
-              --exclude='tmp/' \
-              --exclude='stderr.log' \
-              --exclude='uploads/' \
-              --exclude='backups/' \
-              --exclude='/node_modules' \
-              dist-cpanel/api/ "${CPANEL_USER}@${CPANEL_HOST}:${API_DIR}/"
-
-            if [ "${RUN_MIGRATIONS}" = "true" ]; then
-              ssh "${SSH_OPTS_ARR[@]}" "${CPANEL_USER}@${CPANEL_HOST}" \
-                "cd '${API_DIR}' && bash scripts/cpanel-db-setup.sh"
-            fi
-
-            ssh "${SSH_OPTS_ARR[@]}" "${CPANEL_USER}@${CPANEL_HOST}" \
-              "cd '${API_DIR}' && mkdir -p tmp && touch tmp/restart.txt"
           fi
 
       - name: Cleanup temporary workspace artifacts

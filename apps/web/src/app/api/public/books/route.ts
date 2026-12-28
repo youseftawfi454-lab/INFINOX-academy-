@@ -4,9 +4,10 @@ import type { BookListItem, PaginatedResponse } from '@/lib/api/types';
 
 const API_BASE_URL = (
   process.env.API_URL ||
+  process.env.API_INTERNAL_URL ||
   process.env.NEXT_PUBLIC_API_BASE_URL ||
   process.env.NEXT_PUBLIC_API_URL ||
-  'http://localhost:4000/api/v1'
+  'http://127.0.0.1:4000/api/v1'
 ).replace(/\/+$/, '');
 
 export async function GET(request: NextRequest) {
