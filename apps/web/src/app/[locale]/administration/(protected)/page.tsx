@@ -139,6 +139,8 @@ export default function AdministrationExecutiveOverviewPage({
               icon={Users}
               accent="copper"
               ltrValue
+              entranceIndex={0}
+              countUp
             />
             <KpiCard
               label={messages.admin.kpiIssuedCerts}
@@ -147,6 +149,8 @@ export default function AdministrationExecutiveOverviewPage({
               icon={Award}
               accent="gold"
               ltrValue
+              entranceIndex={1}
+              countUp
             />
             <KpiCard
               label={messages.admin.kpiActiveStreams}
@@ -155,6 +159,8 @@ export default function AdministrationExecutiveOverviewPage({
               icon={ShieldCheck}
               accent="emerald"
               ltrValue
+              entranceIndex={2}
+              countUp
             />
             <KpiCard
               label={messages.admin.kpiOpenIncidents}
@@ -163,6 +169,8 @@ export default function AdministrationExecutiveOverviewPage({
               icon={ShieldAlert}
               accent={analytics.videoSecurity.openSecurityIncidents > 0 ? 'copper' : 'neutral'}
               ltrValue
+              entranceIndex={3}
+              countUp
             />
           </div>
 
@@ -173,6 +181,8 @@ export default function AdministrationExecutiveOverviewPage({
               icon={FileCheck2}
               accent="gold"
               ltrValue
+              entranceIndex={4}
+              countUp
             />
             <KpiCard
               label={messages.admin.navSupport}
@@ -180,6 +190,8 @@ export default function AdministrationExecutiveOverviewPage({
               icon={LifeBuoy}
               accent={analytics.support?.openTickets ? 'copper' : 'neutral'}
               ltrValue
+              entranceIndex={5}
+              countUp
             />
             <KpiCard
               label={messages.portalFeatures.reviewsTitle}
@@ -193,6 +205,8 @@ export default function AdministrationExecutiveOverviewPage({
               icon={Star}
               accent="gold"
               ltrValue
+              entranceIndex={6}
+              countUp
             />
             <KpiCard
               label={messages.admin.navBackups}
@@ -211,6 +225,8 @@ export default function AdministrationExecutiveOverviewPage({
                     : 'neutral'
               }
               ltrValue
+              entranceIndex={7}
+              countUp
             />
           </div>
 

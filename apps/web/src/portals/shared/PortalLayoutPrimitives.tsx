@@ -17,7 +17,15 @@ import {
   DASHBOARD_CARD_SPRING,
   getDashboardCardHoverAnimation,
   getDashboardCardTapAnimation,
+  getKpiCardEntranceMotionProps,
+  getKpiIconMotionVariants,
 } from '@/components/dashboard/card-motion';
+import { AnimatedKpiValue } from '@/components/dashboard/AnimatedKpiValue';
+import {
+  getTableContainerMotionProps,
+  getTableMobileCardMotionProps,
+  getTableRowMotionProps,
+} from '@/components/dashboard/table-motion';
 
 export function KpiCard({
   label,
@@ -26,6 +34,8 @@ export function KpiCard({
   icon: Icon,
   accent = 'copper',
   ltrValue = false,
+  entranceIndex,
+  countUp = false,
 }: {
   label: string;
   value: string | number;
@@ -33,10 +43,26 @@ export function KpiCard({
   icon: React.ComponentType<{ className?: string }>;
   accent?: 'copper' | 'gold' | 'emerald' | 'neutral';
   ltrValue?: boolean;
+  entranceIndex?: number;
+  countUp?: boolean;
 }) {
-  const shouldReduceMotion = useReducedMotion();
-  const hoverAnimation = getDashboardCardHoverAnimation('kpi', accent, Boolean(shouldReduceMotion));
-  const tapAnimation = getDashboardCardTapAnimation(Boolean(shouldReduceMotion));
+  const shouldReduceMotion = Boolean(useReducedMotion());
+  const hoverAnimation = getDashboardCardHoverAnimation('kpi', accent, shouldReduceMotion);
+  const tapAnimation = getDashboardCardTapAnimation(shouldReduceMotion);
+  const iconVariants = getKpiIconMotionVariants(shouldReduceMotion);
+  const entranceMotion =
+    entranceIndex !== undefined
+      ? getKpiCardEntranceMotionProps(entranceIndex, shouldReduceMotion)
+      : null;
+
+  const cardVariants =
+    !shouldReduceMotion && hoverAnimation && tapAnimation
+      ? {
+          rest: { scale: 1, y: 0, boxShadow: DASHBOARD_CARD_REST_SHADOW },
+          hover: hoverAnimation,
+          tap: tapAnimation,
+        }
+      : undefined;
 
   const accentRing =
     accent === 'gold'
@@ -56,11 +82,13 @@ export function KpiCard({
           ? 'hover:border-portal-ink/30'
           : 'hover:border-copper-core/70';
 
-  return (
+  const cardSurface = (
     <motion.div
-      initial={{ boxShadow: DASHBOARD_CARD_REST_SHADOW }}
-      whileHover={hoverAnimation}
-      whileTap={tapAnimation}
+      initial={cardVariants ? 'rest' : { boxShadow: DASHBOARD_CARD_REST_SHADOW }}
+      animate={cardVariants ? 'rest' : undefined}
+      whileHover={cardVariants ? 'hover' : undefined}
+      whileTap={cardVariants ? 'tap' : undefined}
+      variants={cardVariants}
       transition={DASHBOARD_CARD_SPRING}
       className={`group will-change-transform rounded-card border border-portal-border bg-portal-card p-5 transition-colors duration-200 ${hoverBorder}`}
     >
@@ -71,16 +99,42 @@ export function KpiCard({
             dir={ltrValue ? 'ltr' : undefined}
             className="text-2xl font-bold tracking-tight text-portal-ink tabular-nums sm:text-3xl"
           >
-            {value}
+            {countUp ? (
+              <AnimatedKpiValue
+                value={value}
+                enabled={countUp}
+                entranceIndex={entranceIndex}
+              />
+            ) : (
+              value
+            )}
           </p>
         </div>
-        <span
-          className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border transition-transform duration-200 group-hover:scale-105 ${accentRing}`}
+        <motion.span
+          variants={iconVariants ? { ...iconVariants } : undefined}
+          transition={DASHBOARD_CARD_SPRING}
+          className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border ${accentRing}`}
         >
           <Icon className="h-5 w-5" aria-hidden="true" />
-        </span>
+        </motion.span>
       </div>
       {hint ? <p className="mt-3 text-[11px] text-portal-muted">{hint}</p> : null}
+    </motion.div>
+  );
+
+  if (!entranceMotion) return cardSurface;
+
+  return (
+    <motion.div
+      initial={entranceMotion.initial}
+      animate={shouldReduceMotion ? entranceMotion.animate : undefined}
+      whileInView={shouldReduceMotion ? undefined : entranceMotion.animate}
+      viewport={shouldReduceMotion ? undefined : entranceMotion.viewport}
+      transition={entranceMotion.transition}
+      className="will-change-transform"
+      data-kpi-card-entrance={entranceIndex}
+    >
+      {cardSurface}
     </motion.div>
   );
 }
@@ -203,13 +257,21 @@ export function ResponsiveDataTable<T extends { id?: string }>({
   emptyDescription: string;
   keyExtractor?: (row: T, idx: number) => string;
 }) {
+  const shouldReduceMotion = Boolean(useReducedMotion());
+  const containerMotion = getTableContainerMotionProps(shouldReduceMotion);
+
   if (rows.length === 0) {
     return (
-      <div className="rounded-card border border-portal-border bg-portal-card px-6 py-12 text-center">
+      <motion.div
+        initial={containerMotion.initial}
+        animate={containerMotion.animate}
+        transition={containerMotion.transition}
+        className="rounded-card border border-portal-border bg-portal-card px-6 py-12 text-center"
+      >
         <Inbox className="mx-auto mb-2.5 h-6 w-6 text-portal-muted" aria-hidden="true" />
         <p className="text-sm font-semibold text-portal-ink">{emptyTitle}</p>
         <p className="mt-1 text-xs text-portal-secondary">{emptyDescription}</p>
-      </div>
+      </motion.div>
     );
   }
 
@@ -217,7 +279,12 @@ export function ResponsiveDataTable<T extends { id?: string }>({
 
   return (
     <>
-      <div className="hidden overflow-x-auto rounded-card border border-portal-border bg-portal-card md:block">
+      <motion.div
+        initial={containerMotion.initial}
+        animate={containerMotion.animate}
+        transition={containerMotion.transition}
+        className="hidden overflow-x-auto rounded-card border border-portal-border bg-portal-card md:block"
+      >
         <table className="w-full text-start text-xs">
           <thead className="border-b border-portal-border bg-portal-elevated text-portal-secondary">
             <tr>
@@ -229,37 +296,52 @@ export function ResponsiveDataTable<T extends { id?: string }>({
             </tr>
           </thead>
           <tbody className="divide-y divide-portal-border">
-            {rows.map((row, idx) => (
-              <tr key={getKey(row, idx)} className="transition-colors hover:bg-portal-hover">
-                {columns.map((col) => (
-                  <td key={col.key} className="px-4 py-3.5 align-middle text-portal-ink">
-                    {col.render(row)}
-                  </td>
-                ))}
-              </tr>
-            ))}
+            {rows.map((row, idx) => {
+              const rowMotion = getTableRowMotionProps(idx, shouldReduceMotion);
+              return (
+                <motion.tr
+                  key={getKey(row, idx)}
+                  initial={rowMotion.initial}
+                  animate={rowMotion.animate}
+                  transition={rowMotion.transition}
+                  className="transition-colors hover:bg-portal-hover"
+                >
+                  {columns.map((col) => (
+                    <td key={col.key} className="px-4 py-3.5 align-middle text-portal-ink">
+                      {col.render(row)}
+                    </td>
+                  ))}
+                </motion.tr>
+              );
+            })}
           </tbody>
         </table>
-      </div>
+      </motion.div>
 
       <div className="grid gap-3 md:hidden">
-        {rows.map((row, idx) => (
-          <div
-            key={getKey(row, idx)}
-            className="rounded-card border border-portal-border bg-portal-card p-4 space-y-2.5"
-          >
-            {columns.map((col) => (
-              <div key={col.key} className="flex items-start justify-between gap-3 text-xs">
-                {!col.hideOnMobileLabel ? (
-                  <span className="shrink-0 font-medium text-portal-muted">{col.header}</span>
-                ) : null}
-                <div className={col.hideOnMobileLabel ? 'w-full' : 'text-end text-portal-ink'}>
-                  {col.render(row)}
+        {rows.map((row, idx) => {
+          const cardMotion = getTableMobileCardMotionProps(idx, shouldReduceMotion);
+          return (
+            <motion.div
+              key={getKey(row, idx)}
+              initial={cardMotion.initial}
+              animate={cardMotion.animate}
+              transition={cardMotion.transition}
+              className="rounded-card border border-portal-border bg-portal-card p-4 space-y-2.5"
+            >
+              {columns.map((col) => (
+                <div key={col.key} className="flex items-start justify-between gap-3 text-xs">
+                  {!col.hideOnMobileLabel ? (
+                    <span className="shrink-0 font-medium text-portal-muted">{col.header}</span>
+                  ) : null}
+                  <div className={col.hideOnMobileLabel ? 'w-full' : 'text-end text-portal-ink'}>
+                    {col.render(row)}
+                  </div>
                 </div>
-              </div>
-            ))}
-          </div>
-        ))}
+              ))}
+            </motion.div>
+          );
+        })}
       </div>
     </>
   );

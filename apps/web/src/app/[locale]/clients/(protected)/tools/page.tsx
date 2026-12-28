@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
+import { motion, useReducedMotion } from 'framer-motion';
 import {
   AlertTriangle,
   BookmarkPlus,
@@ -11,6 +12,10 @@ import {
   Trash2,
 } from 'lucide-react';
 import { ProblemAlert } from '@/components/ui/StateBlocks';
+import {
+  getTableContainerMotionProps,
+  getTableRowMotionProps,
+} from '@/components/dashboard/table-motion';
 import { PortalCardSkeleton } from '@/portals/shared/PortalLayoutPrimitives';
 import { clientsApi } from '@/portals/clients/api';
 import type {
@@ -27,6 +32,8 @@ export default function ClientTradingToolsPage() {
   const params = useParams<{ locale: string }>();
   const locale: SupportedLocale = params?.locale === 'en' ? 'en' : 'ar';
   const isAr = locale === 'ar';
+  const shouldReduceMotion = Boolean(useReducedMotion());
+  const tableContainerMotion = getTableContainerMotionProps(shouldReduceMotion);
 
   const [activeTab, setActiveTab] = useState<TradingToolTypeCode>('PIP_VALUE');
   const [symbol, setSymbol] = useState('EURUSD');
@@ -499,7 +506,12 @@ export default function ClientTradingToolsPage() {
               : 'No saved calculations yet. Use Save Calculation to keep entries for future review.'}
           </p>
         ) : (
-          <div className="overflow-x-auto">
+          <motion.div
+            initial={tableContainerMotion.initial}
+            animate={tableContainerMotion.animate}
+            transition={tableContainerMotion.transition}
+            className="overflow-x-auto"
+          >
             <table className="w-full text-xs">
               <thead>
                 <tr className="border-b border-portal-border text-portal-muted">
@@ -512,15 +524,22 @@ export default function ClientTradingToolsPage() {
                 </tr>
               </thead>
               <tbody>
-                {savedLogs.map((log) => {
+                {savedLogs.map((log, idx) => {
                   const keyVal =
                     log.outputsJson.pipValueAccountCurrency ??
                     log.outputsJson.requiredMargin ??
                     log.outputsJson.totalExecutionCost ??
                     '—';
                   const cur = String(log.outputsJson.accountCurrency ?? '');
+                  const rowMotion = getTableRowMotionProps(idx, shouldReduceMotion);
                   return (
-                    <tr key={log.id} className="border-b border-portal-border/60 last:border-0">
+                    <motion.tr
+                      key={log.id}
+                      initial={rowMotion.initial}
+                      animate={rowMotion.animate}
+                      transition={rowMotion.transition}
+                      className="border-b border-portal-border/60 last:border-0 transition-colors hover:bg-portal-hover"
+                    >
                       <td className="py-2.5 px-3 font-semibold text-portal-ink">
                         {toolLabel(log.toolType)}
                       </td>
@@ -548,12 +567,12 @@ export default function ClientTradingToolsPage() {
                           <Trash2 className="h-3.5 w-3.5" />
                         </button>
                       </td>
-                    </tr>
+                    </motion.tr>
                   );
                 })}
               </tbody>
             </table>
-          </div>
+          </motion.div>
         )}
       </div>
     </div>

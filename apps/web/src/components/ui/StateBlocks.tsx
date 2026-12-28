@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { Children, Fragment, isValidElement, useEffect, useState } from 'react';
 import Link from 'next/link';
 import QRCode from 'qrcode';
 import {
@@ -16,7 +16,7 @@ import {
   X,
 } from 'lucide-react';
 export { StatusBadge } from '@/portals/shared/PortalLayoutPrimitives';
-import { motion, useReducedMotion } from 'framer-motion';
+import { motion, useReducedMotion, type HTMLMotionProps } from 'framer-motion';
 import {
   DASHBOARD_CARD_REST_SHADOW,
   DASHBOARD_CARD_SPRING,
@@ -24,6 +24,10 @@ import {
   getDashboardCardTapAnimation,
   type DashboardCardAccent,
 } from '@/components/dashboard/card-motion';
+import {
+  getTableContainerMotionProps,
+  getTableRowMotionProps,
+} from '@/components/dashboard/table-motion';
 import type { AccountTierCode } from '@/lib/api/types';
 import { ProblemDetailsError } from '@/lib/api/http-client';
 import { getFriendlyErrorCopy } from '@/lib/i18n/friendly-error';
@@ -361,8 +365,48 @@ export function PortalTable({
   children: React.ReactNode;
   className?: string;
 }) {
+  const shouldReduceMotion = Boolean(useReducedMotion());
+  const containerMotion = getTableContainerMotionProps(shouldReduceMotion);
+
+  const flattenedChildren: React.ReactNode[] = [];
+  const collectChildren = (node: React.ReactNode) => {
+    Children.toArray(node).forEach((child) => {
+      if (isValidElement(child) && child.type === Fragment) {
+        const fragProps = child.props as { children?: React.ReactNode };
+        collectChildren(fragProps.children);
+      } else {
+        flattenedChildren.push(child);
+      }
+    });
+  };
+  collectChildren(children);
+
+  let rowIndex = 0;
+  const animatedRows = flattenedChildren.map((child, idx) => {
+    if (isValidElement(child) && child.type === 'tr') {
+      const trProps = child.props as Record<string, unknown>;
+      const rowMotion = getTableRowMotionProps(rowIndex, shouldReduceMotion);
+      rowIndex += 1;
+      return (
+        <motion.tr
+          key={child.key ?? idx}
+          initial={rowMotion.initial}
+          animate={rowMotion.animate}
+          transition={rowMotion.transition}
+          {...(trProps as Omit<HTMLMotionProps<'tr'>, 'initial' | 'animate' | 'transition'>)}
+        />
+      );
+    }
+    return child;
+  });
+
   return (
-    <div className={`overflow-x-auto rounded-lg border border-portal-border bg-portal-card ${className}`}>
+    <motion.div
+      initial={containerMotion.initial}
+      animate={containerMotion.animate}
+      transition={containerMotion.transition}
+      className={`overflow-x-auto rounded-lg border border-portal-border bg-portal-card ${className}`}
+    >
       <table className="w-full text-start text-xs">
         <thead className="border-b border-portal-border bg-portal-elevated text-portal-secondary">
           <tr>
@@ -374,10 +418,10 @@ export function PortalTable({
           </tr>
         </thead>
         <tbody className="divide-y divide-portal-border">
-          {children}
+          {animatedRows}
         </tbody>
       </table>
-    </div>
+    </motion.div>
   );
 }
 

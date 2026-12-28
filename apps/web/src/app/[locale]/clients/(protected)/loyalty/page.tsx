@@ -2,9 +2,13 @@
 
 import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
-import { motion } from 'framer-motion';
+import { motion, useReducedMotion } from 'framer-motion';
 import { Award, Ban, Sparkles, Trophy } from 'lucide-react';
 import { ProblemAlert } from '@/components/ui/StateBlocks';
+import {
+  getTableContainerMotionProps,
+  getTableRowMotionProps,
+} from '@/components/dashboard/table-motion';
 import { KpiCard, PortalCardSkeleton } from '@/portals/shared/PortalLayoutPrimitives';
 import { clientsApi } from '@/portals/clients/api';
 import type { ClientLoyaltyOverview } from '@/portals/clients/types';
@@ -14,6 +18,8 @@ export default function ClientLoyaltyPage() {
   const params = useParams<{ locale: string }>();
   const locale: SupportedLocale = params?.locale === 'en' ? 'en' : 'ar';
   const isAr = locale === 'ar';
+  const shouldReduceMotion = Boolean(useReducedMotion());
+  const tableContainerMotion = getTableContainerMotionProps(shouldReduceMotion);
 
   const [data, setData] = useState<ClientLoyaltyOverview | null>(null);
   const [loading, setLoading] = useState(true);
@@ -211,7 +217,12 @@ export default function ClientLoyaltyPage() {
                 {isAr ? 'السجل فارغ حاليًا.' : 'No ledger transactions yet.'}
               </p>
             ) : (
-              <div className="overflow-x-auto">
+              <motion.div
+                initial={tableContainerMotion.initial}
+                animate={tableContainerMotion.animate}
+                transition={tableContainerMotion.transition}
+                className="overflow-x-auto"
+              >
                 <table className="w-full text-xs">
                   <thead>
                     <tr className="border-b border-portal-border text-portal-muted">
@@ -223,31 +234,40 @@ export default function ClientLoyaltyPage() {
                     </tr>
                   </thead>
                   <tbody>
-                    {data.ledger.items.map((row) => (
-                      <tr key={row.id} className="border-b border-portal-border/60 last:border-0">
-                        <td dir="ltr" className="py-2.5 px-3 font-mono text-portal-ink">
-                          {row.eventType}
-                        </td>
-                        <td
-                          dir="ltr"
-                          className={`py-2.5 px-3 font-mono font-bold ${
-                            row.pointsDelta >= 0 ? 'text-emerald-400' : 'text-red-400'
-                          }`}
+                    {data.ledger.items.map((row, idx) => {
+                      const rowMotion = getTableRowMotionProps(idx, shouldReduceMotion);
+                      return (
+                        <motion.tr
+                          key={row.id}
+                          initial={rowMotion.initial}
+                          animate={rowMotion.animate}
+                          transition={rowMotion.transition}
+                          className="border-b border-portal-border/60 last:border-0 transition-colors hover:bg-portal-hover"
                         >
-                          {row.pointsDelta >= 0 ? `+${row.pointsDelta}` : row.pointsDelta}
-                        </td>
-                        <td dir="ltr" className="py-2.5 px-3 font-mono text-gold-cta">
-                          {row.balanceAfter}
-                        </td>
-                        <td className="py-2.5 px-3 text-portal-secondary">{row.note ?? '—'}</td>
-                        <td dir="ltr" className="py-2.5 px-3 font-mono text-portal-muted">
-                          {new Date(row.createdAt).toLocaleDateString('en-GB')}
-                        </td>
-                      </tr>
-                    ))}
+                          <td dir="ltr" className="py-2.5 px-3 font-mono text-portal-ink">
+                            {row.eventType}
+                          </td>
+                          <td
+                            dir="ltr"
+                            className={`py-2.5 px-3 font-mono font-bold ${
+                              row.pointsDelta >= 0 ? 'text-emerald-400' : 'text-red-400'
+                            }`}
+                          >
+                            {row.pointsDelta >= 0 ? `+${row.pointsDelta}` : row.pointsDelta}
+                          </td>
+                          <td dir="ltr" className="py-2.5 px-3 font-mono text-gold-cta">
+                            {row.balanceAfter}
+                          </td>
+                          <td className="py-2.5 px-3 text-portal-secondary">{row.note ?? '—'}</td>
+                          <td dir="ltr" className="py-2.5 px-3 font-mono text-portal-muted">
+                            {new Date(row.createdAt).toLocaleDateString('en-GB')}
+                          </td>
+                        </motion.tr>
+                      );
+                    })}
                   </tbody>
                 </table>
-              </div>
+              </motion.div>
             )}
           </div>
         </>

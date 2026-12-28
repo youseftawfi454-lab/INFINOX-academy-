@@ -84,6 +84,8 @@ export default function AdminOverviewPage({
               icon={Users}
               accent="copper"
               ltrValue
+              entranceIndex={0}
+              countUp
             />
             <KpiCard
               label={messages.admin.kpiIssuedCerts}
@@ -92,6 +94,8 @@ export default function AdminOverviewPage({
               icon={Award}
               accent="gold"
               ltrValue
+              entranceIndex={1}
+              countUp
             />
             <KpiCard
               label={messages.admin.kpiActiveStreams}
@@ -100,6 +104,8 @@ export default function AdminOverviewPage({
               icon={ShieldCheck}
               accent="emerald"
               ltrValue
+              entranceIndex={2}
+              countUp
             />
             <KpiCard
               label={messages.admin.kpiOpenIncidents}
@@ -108,6 +114,8 @@ export default function AdminOverviewPage({
               icon={ShieldAlert}
               accent={analytics.videoSecurity.openSecurityIncidents > 0 ? 'copper' : 'neutral'}
               ltrValue
+              entranceIndex={3}
+              countUp
             />
           </div>
 
