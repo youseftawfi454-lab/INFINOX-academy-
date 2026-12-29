@@ -2,6 +2,11 @@
 
 import { use, useCallback, useEffect, useState } from 'react';
 import { Eye, X } from 'lucide-react';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import {
+  getModalBackdropMotionProps,
+  getModalPanelMotionProps,
+} from '@/components/dashboard/modal-motion';
 import { ProblemAlert } from '@/components/ui/StateBlocks';
 import { useLocale, type SupportedLocale } from '@/lib/i18n/locale-context';
 import { AdminGuard } from '@/portals/administration/AdminGuard';
@@ -25,6 +30,9 @@ export default function AdministrationAuditLogsPage({
   const { locale: raw } = use(params);
   const locale: SupportedLocale = raw === 'en' ? 'en' : 'ar';
   const { messages } = useLocale();
+  const shouldReduceMotion = Boolean(useReducedMotion());
+  const backdropMotion = getModalBackdropMotionProps(shouldReduceMotion);
+  const panelMotion = getModalPanelMotionProps(shouldReduceMotion);
 
   const [logs, setLogs] = useState<AuditLogRecord[]>([]);
   const [actionFilter, setActionFilter] = useState('');
@@ -247,13 +255,27 @@ export default function AdministrationAuditLogsPage({
           </>
         )}
 
-        {inspectLog ? (
-          <div
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
-            role="dialog"
-            aria-modal="true"
-          >
-            <div className="w-full max-w-xl rounded-card border border-portal-border bg-portal-card p-6 shadow-2xl space-y-4">
+        <AnimatePresence>
+          {inspectLog ? (
+            <motion.div
+              key={inspectLog.id}
+              initial={backdropMotion.initial}
+              animate={backdropMotion.animate}
+              exit={backdropMotion.exit}
+              transition={backdropMotion.transition}
+              data-modal-backdrop
+              className="fixed inset-0 !m-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+              role="dialog"
+              aria-modal="true"
+            >
+              <motion.div
+                initial={panelMotion.initial}
+                animate={panelMotion.animate}
+                exit={panelMotion.exit}
+                transition={panelMotion.transition}
+                data-modal-panel
+                className="w-full max-w-xl will-change-transform rounded-card border border-portal-border bg-portal-card p-6 shadow-2xl space-y-4"
+              >
               <div className="flex items-center justify-between border-b border-portal-border pb-3">
                 <p dir="ltr" className="ltr-code font-mono text-xs font-bold text-gold-cta">
                   {inspectLog.action}
@@ -286,9 +308,10 @@ export default function AdministrationAuditLogsPage({
                   2,
                 )}
               </pre>
-            </div>
-          </div>
-        ) : null}
+              </motion.div>
+            </motion.div>
+          ) : null}
+        </AnimatePresence>
       </div>
     </AdminGuard>
   );

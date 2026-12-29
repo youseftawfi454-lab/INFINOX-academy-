@@ -16,7 +16,7 @@ import {
   X,
 } from 'lucide-react';
 export { StatusBadge } from '@/portals/shared/PortalLayoutPrimitives';
-import { motion, useReducedMotion, type HTMLMotionProps } from 'framer-motion';
+import { AnimatePresence, motion, useReducedMotion, type HTMLMotionProps } from 'framer-motion';
 import {
   DASHBOARD_CARD_REST_SHADOW,
   DASHBOARD_CARD_SPRING,
@@ -24,6 +24,10 @@ import {
   getDashboardCardTapAnimation,
   type DashboardCardAccent,
 } from '@/components/dashboard/card-motion';
+import {
+  getModalBackdropMotionProps,
+  getModalPanelMotionProps,
+} from '@/components/dashboard/modal-motion';
 import {
   getTableContainerMotionProps,
   getTableRowMotionProps,
@@ -450,30 +454,49 @@ export function PortalModal({
   children: React.ReactNode;
   maxWidthClass?: string;
 }) {
-  if (!isOpen) return null;
+  const shouldReduceMotion = Boolean(useReducedMotion());
+  const backdropMotion = getModalBackdropMotionProps(shouldReduceMotion);
+  const panelMotion = getModalPanelMotionProps(shouldReduceMotion);
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 sm:p-4 backdrop-blur-sm"
-      role="dialog"
-      aria-modal="true"
-    >
-      <div className={`w-full ${maxWidthClass} rounded-card border border-portal-border bg-portal-card p-4 sm:p-6 shadow-2xl space-y-4 max-h-[92vh] overflow-y-auto`}>
-        <div className="flex items-center justify-between border-b border-portal-border pb-3">
-          <h3 className="text-base font-bold text-portal-ink">{title}</h3>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="إغلاق"
-            className="text-portal-muted hover:text-portal-ink transition-colors p-1"
+    <AnimatePresence>
+      {isOpen ? (
+        <motion.div
+          key="portal-modal-backdrop"
+          initial={backdropMotion.initial}
+          animate={backdropMotion.animate}
+          exit={backdropMotion.exit}
+          transition={backdropMotion.transition}
+          data-modal-backdrop
+          className="fixed inset-0 !m-0 z-50 flex items-center justify-center bg-black/75 p-3 sm:p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+        >
+          <motion.div
+            initial={panelMotion.initial}
+            animate={panelMotion.animate}
+            exit={panelMotion.exit}
+            transition={panelMotion.transition}
+            data-modal-panel
+            className={`w-full ${maxWidthClass} will-change-transform rounded-card border border-portal-border bg-portal-card p-4 sm:p-6 shadow-2xl space-y-4 max-h-[92vh] overflow-y-auto`}
           >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-        <div className="pt-1">
-          {children}
-        </div>
-      </div>
-    </div>
+            <div className="flex items-center justify-between border-b border-portal-border pb-3">
+              <h3 className="text-base font-bold text-portal-ink">{title}</h3>
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="إغلاق"
+                className="text-portal-muted hover:text-portal-ink transition-colors p-1"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="pt-1">
+              {children}
+            </div>
+          </motion.div>
+        </motion.div>
+      ) : null}
+    </AnimatePresence>
   );
 }

@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  COURSE_CARD_ENTRANCE_DURATION,
+  COURSE_CARD_ENTRANCE_MAX_INDEX,
+  COURSE_CARD_ENTRANCE_STAGGER_STEP,
+  COURSE_CARD_VIEWPORT_OPTIONS,
   DASHBOARD_CARD_HOVER_SHADOW,
   DASHBOARD_CARD_REST_SHADOW,
   DASHBOARD_CARD_SPRING,
@@ -12,6 +16,9 @@ import {
   KPI_ENTRANCE_STAGGER_STEP,
   KPI_VIEWPORT_OPTIONS,
   formatKpiCountUpFrame,
+  getCourseCardEntranceDelay,
+  getCourseCardEntranceMotionProps,
+  getCourseCardHoverAnimation,
   getDashboardCardHoverAnimation,
   getDashboardCardTapAnimation,
   getKpiCardEntranceDelay,
@@ -192,3 +199,48 @@ test('getKpiIconMotionVariants provides subtle spring scale on hover and disable
   assert.equal(getKpiIconMotionVariants(true), undefined);
 });
 
+test('getCourseCardEntranceDelay staggers monotonically and caps maximum delay', () => {
+  assert.equal(getCourseCardEntranceDelay(-2), 0);
+  assert.equal(getCourseCardEntranceDelay(0), 0);
+  assert.equal(getCourseCardEntranceDelay(2), 2 * COURSE_CARD_ENTRANCE_STAGGER_STEP);
+  assert.equal(
+    getCourseCardEntranceDelay(50),
+    COURSE_CARD_ENTRANCE_MAX_INDEX * COURSE_CARD_ENTRANCE_STAGGER_STEP,
+  );
+});
+
+test('course card entrance uses subtle compositor-only fade/scale and once-only viewport trigger', () => {
+  const first = getCourseCardEntranceMotionProps(0, false);
+  const third = getCourseCardEntranceMotionProps(2, false);
+
+  assert.notEqual(first.initial, false);
+  if (first.initial !== false) {
+    assert.equal(first.initial.opacity, 0);
+    assert.ok(first.initial.scale >= 0.94 && first.initial.scale < 1);
+    assert.ok(first.initial.y > 0 && first.initial.y <= 16);
+  }
+  assert.deepEqual(first.whileInView, { opacity: 1, scale: 1, y: 0 });
+  assert.deepEqual(first.viewport, COURSE_CARD_VIEWPORT_OPTIONS);
+  assert.equal(first.viewport.once, true);
+  assert.equal(first.transition.duration, COURSE_CARD_ENTRANCE_DURATION);
+  assert.ok(third.transition.delay > first.transition.delay);
+
+  const reduced = getCourseCardEntranceMotionProps(3, true);
+  assert.equal(reduced.initial, false);
+  assert.deepEqual(reduced.whileInView, { opacity: 1, scale: 1, y: 0 });
+  assert.equal(reduced.transition.duration, 0);
+  assert.equal(reduced.transition.delay, 0);
+});
+
+test('course card hover uses copper glow for unlocked, gold for locked, and disables for reduced motion', () => {
+  const unlocked = getCourseCardHoverAnimation(false, false);
+  const locked = getCourseCardHoverAnimation(true, false);
+
+  assert.ok(unlocked && locked);
+  assert.ok(unlocked.scale > 1 && unlocked.scale <= 1.03);
+  assert.ok(unlocked.y < 0);
+  assert.equal(unlocked.boxShadow, DASHBOARD_CARD_HOVER_SHADOW.copper);
+  assert.equal(locked.boxShadow, DASHBOARD_CARD_HOVER_SHADOW.gold);
+  assert.equal(getCourseCardHoverAnimation(false, true), undefined);
+  assert.equal(getCourseCardHoverAnimation(true, true), undefined);
+});

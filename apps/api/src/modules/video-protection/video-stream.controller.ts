@@ -1,9 +1,11 @@
 import {
+  All,
   Controller,
   Get,
+  HttpCode,
   HttpStatus,
   Param,
-  Query,
+  Post,
   Req,
   Res,
 } from '@nestjs/common';
@@ -24,9 +26,33 @@ import {
   type HlsPlaybackTokenPayload,
 } from './adapters/stream-provider.adapter';
 import { LocalHlsStorageService } from './local-hls-storage.service';
+import {
+  createStreamEnvelopeTransform,
+  decodeMaskKeyBase64,
+  decodeSegmentHandle,
+  STREAM_ENVELOPE_MAGIC_LENGTH,
+  verifyStreamProof,
+  wrapStreamBuffer,
+} from './stream-envelope';
+import {
+  STREAM_MASK_REDIS_PREFIX,
+  type StoredStreamMaskRecord,
+} from './video-protection.service';
 
 const BLOCKED_DOWNLOADER_UA_REGEX =
-  /\b(1dm|adm|idm|internet download manager|wget|curl|aria2|yt-dlp|youtube-dl|ffmpeg|httpie|python-requests|go-http-client|libwww-perl)\b/i;
+  /(?:^|[^a-z0-9])(1dm|adm|idm|internet\s+download\s+manager|wget|curl|aria2|yt-dlp|youtube-dl|ffmpeg|lavf|httpie|python-requests|go-http-client|libwww-perl|jdownloader|fdm)(?:$|[^a-z0-9])/i;
+
+const BLOCKED_SEC_FETCH_DEST = new Set([
+  'document',
+  'iframe',
+  'frame',
+  'video',
+  'audio',
+  'object',
+  'embed',
+]);
+
+const FORBIDDEN_MEDIA_EXTENSION_REGEX = /\.(m3u8|mpd|ts|m4s|mp4|mov|mkv|avi|key)(\b|$|&|#)/i;
 
 export function extractOriginFromUrl(rawUrl: string | undefined): string | null {
   if (!rawUrl || typeof rawUrl !== 'string') return null;
@@ -52,7 +78,6 @@ export function isAllowedStreamOrigin(params: {
   const candidateOrigin =
     extractOriginFromUrl(params.originHeader) || extractOriginFromUrl(params.refererHeader);
 
-  // Native iOS/Android players or same-site HLS requests may omit Origin/Referer.
   if (!candidateOrigin) {
     return true;
   }
@@ -105,15 +130,46 @@ export class VideoStreamController {
     this.trustedOrigins = Array.from(new Set([...parsedVideoOrigins, ...corsOrigins]));
   }
 
-  private enforceClientPolicy(req: Request): void {
-    const userAgent = typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'] : '';
-    if (isBlockedDownloaderUserAgent(userAgent)) {
-      throw new AppException({
-        code: 'STREAM_ACCESS_DENIED',
-        title: 'Playback Restricted',
-        detail: 'This content can only be played inside the authorized academy player.',
-        status: HttpStatus.FORBIDDEN,
-      });
+  private rejectBlockedAccess(detail: string): never {
+    throw new AppException({
+      code: 'STREAM_ACCESS_DENIED',
+      title: 'Playback Restricted',
+      detail,
+      status: HttpStatus.FORBIDDEN,
+    });
+  }
+
+  private enforceClientPolicy(req: Request): { streamSession: string; streamProof: string } {
+    const rawUrl = typeof req.originalUrl === 'string' ? req.originalUrl : req.url || '';
+    if (FORBIDDEN_MEDIA_EXTENSION_REGEX.test(rawUrl)) {
+      this.rejectBlockedAccess('Media file extensions are prohibited in protected stream URLs.');
+    }
+
+    const userAgent = typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'].trim() : '';
+    if (!userAgent || isBlockedDownloaderUserAgent(userAgent)) {
+      this.rejectBlockedAccess('This content can only be played inside the authorized academy player.');
+    }
+
+    const secFetchMode =
+      typeof req.headers['sec-fetch-mode'] === 'string'
+        ? req.headers['sec-fetch-mode'].trim().toLowerCase()
+        : '';
+    const secFetchDest =
+      typeof req.headers['sec-fetch-dest'] === 'string'
+        ? req.headers['sec-fetch-dest'].trim().toLowerCase()
+        : '';
+
+    if (secFetchMode === 'navigate' || BLOCKED_SEC_FETCH_DEST.has(secFetchDest)) {
+      this.rejectBlockedAccess('Direct browser navigation or media tag streaming is prohibited.');
+    }
+
+    const streamSessionRaw = req.headers['x-stream-session'];
+    const streamProofRaw = req.headers['x-stream-proof'];
+    const streamSession = typeof streamSessionRaw === 'string' ? streamSessionRaw.trim() : '';
+    const streamProof = typeof streamProofRaw === 'string' ? streamProofRaw.trim() : '';
+
+    if (!streamSession || !streamProof) {
+      this.rejectBlockedAccess('Required stream authorization headers are missing.');
     }
 
     const requestHost =
@@ -129,16 +185,14 @@ export class VideoStreamController {
     });
 
     if (!originOk) {
-      throw new AppException({
-        code: 'STREAM_ACCESS_DENIED',
-        title: 'Playback Restricted',
-        detail: 'Playback is only permitted from authorized academy domains.',
-        status: HttpStatus.FORBIDDEN,
-      });
+      this.rejectBlockedAccess('Playback is only permitted from authorized academy domains.');
     }
+
+    return { streamSession, streamProof };
   }
 
   private applyDefensiveHeaders(req: Request, res: Response): void {
+    res.setHeader('Content-Type', 'application/octet-stream');
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
     res.setHeader('Pragma', 'no-cache');
     res.setHeader('Expires', '0');
@@ -153,43 +207,24 @@ export class VideoStreamController {
     res.setHeader('Cross-Origin-Resource-Policy', allowCrossOrigin ? 'cross-origin' : 'same-site');
   }
 
-  private extractAndVerifyToken(
-    videoId: string,
-    queryToken: string | undefined,
-    req: Request,
-  ): { token: string; payload: HlsPlaybackTokenPayload } {
-    const headerLicenseRaw = req.headers['x-playback-license'];
-    const headerToken =
-      typeof headerLicenseRaw === 'string' && headerLicenseRaw.trim().length > 0
-        ? headerLicenseRaw.trim()
-        : undefined;
-
-    // Prefer refreshed X-Playback-License header (sent by hls.js after heartbeat renewal),
-    // falling back to query token for Safari/iOS native HLS.
-    const candidates = [headerToken, queryToken].filter(
-      (value): value is string => typeof value === 'string' && value.trim().length > 0,
-    );
-
-    for (const candidate of candidates) {
-      const payload = verifyHlsPlaybackToken(candidate, this.signingSecret, { videoId });
-      if (payload) {
-        return { token: candidate, payload };
-      }
+  private verifyTokenHeader(videoId: string, streamSessionHeader: string): HlsPlaybackTokenPayload {
+    const payload = verifyHlsPlaybackToken(streamSessionHeader, this.signingSecret, { videoId });
+    if (!payload) {
+      throw new AppException({
+        code: 'VIDEO_TOKEN_INVALID',
+        title: 'Invalid or Expired Playback Token',
+        detail: 'A valid, non-expired playback token is required to stream this video.',
+        status: HttpStatus.UNAUTHORIZED,
+      });
     }
-
-    throw new AppException({
-      code: 'VIDEO_TOKEN_INVALID',
-      title: 'Invalid or Expired Playback Token',
-      detail: 'A valid, non-expired playback token is required to stream this video.',
-      status: HttpStatus.UNAUTHORIZED,
-    });
+    return payload;
   }
 
   private async verifyActiveSession(
     payload: HlsPlaybackTokenPayload,
     videoId: string,
     verifyAccessEntitlements: boolean,
-  ): Promise<void> {
+  ): Promise<{ userId: string; videoAssetId: string }> {
     const now = new Date();
     const session = await this.prisma.videoAccessSession.findUnique({
       where: { id: payload.sid },
@@ -261,7 +296,7 @@ export class VideoStreamController {
     }
 
     if (!verifyAccessEntitlements || !payload.lid) {
-      return;
+      return { userId: session.userId, videoAssetId: session.videoAsset.id };
     }
 
     const roleCode = session.user.role.code;
@@ -270,7 +305,7 @@ export class VideoStreamController {
       roleCode === 'ACADEMY_MANAGER' ||
       roleCode === 'CONTENT_EDITOR';
     if (isAdminBypass) {
-      return;
+      return { userId: session.userId, videoAssetId: session.videoAsset.id };
     }
 
     const lesson = await this.prisma.lesson.findUnique({
@@ -287,14 +322,14 @@ export class VideoStreamController {
     });
 
     if (!lesson || lesson.isPreview) {
-      return;
+      return { userId: session.userId, videoAssetId: session.videoAsset.id };
     }
 
     if (
       roleCode === 'INSTRUCTOR' &&
       lesson.module.course.instructor.userId === session.userId
     ) {
-      return;
+      return { userId: session.userId, videoAssetId: session.videoAsset.id };
     }
 
     const enrollment = await this.prisma.enrollment.findUnique({
@@ -315,6 +350,62 @@ export class VideoStreamController {
         status: HttpStatus.FORBIDDEN,
       });
     }
+
+    return { userId: session.userId, videoAssetId: session.videoAsset.id };
+  }
+
+  private async resolveAndVerifySessionMask(params: {
+    payload: HlsPlaybackTokenPayload;
+    sessionMeta: { userId: string; videoAssetId: string };
+    videoId: string;
+    resource: string;
+    streamProof: string;
+  }): Promise<Buffer> {
+    let maskKeyBase64: string | null = null;
+
+    const stored = await this.redis.getJson<StoredStreamMaskRecord>(
+      `${STREAM_MASK_REDIS_PREFIX}${params.payload.sid}`,
+    );
+
+    if (stored) {
+      if (
+        stored.userId !== params.sessionMeta.userId ||
+        stored.videoAssetId !== params.sessionMeta.videoAssetId
+      ) {
+        this.rejectBlockedAccess('Playback mask key does not match this session.');
+      }
+      maskKeyBase64 = stored.maskKeyBase64;
+    } else if (params.payload.mk) {
+      try {
+        maskKeyBase64 = this.crypto.decryptSecret(params.payload.mk);
+      } catch {
+        maskKeyBase64 = null;
+      }
+    }
+
+    const maskKey = maskKeyBase64 ? decodeMaskKeyBase64(maskKeyBase64) : null;
+    if (!maskKey) {
+      throw new AppException({
+        code: 'VIDEO_SESSION_EXPIRED',
+        title: 'Playback Session Expired',
+        detail: 'Stream mask key expired or unavailable. Refresh the lesson to continue.',
+        status: HttpStatus.UNAUTHORIZED,
+      });
+    }
+
+    const proofValid = verifyStreamProof({
+      receivedProof: params.streamProof,
+      maskKey,
+      sessionId: params.payload.sid,
+      videoId: params.videoId,
+      resource: params.resource,
+    });
+
+    if (!proofValid) {
+      this.rejectBlockedAccess('Invalid stream authorization proof.');
+    }
+
+    return maskKey;
   }
 
   private async enforceStreamRateLimit(
@@ -337,87 +428,164 @@ export class VideoStreamController {
     }
   }
 
-  @Get(':videoId/playlist.m3u8')
+  // Strictly block legacy plain .m3u8 / .key / .ts bypass routes and direct GET access.
+  @All(':videoId/playlist.m3u8')
+  @ApiOperation({ summary: 'Blocked legacy playlist route' })
+  blockLegacyPlaylist(): never {
+    this.rejectBlockedAccess('Legacy unmasked playlist endpoints are permanently disabled.');
+  }
+
+  @All(':videoId/key')
+  @ApiOperation({ summary: 'Blocked legacy key route' })
+  blockLegacyKey(): never {
+    this.rejectBlockedAccess('Legacy unmasked key endpoints are permanently disabled.');
+  }
+
+  @All(':videoId/segments/:segment')
+  @ApiOperation({ summary: 'Blocked legacy segment route' })
+  blockLegacySegment(): never {
+    this.rejectBlockedAccess('Legacy unmasked segment endpoints are permanently disabled.');
+  }
+
+  @Get(':videoId/m')
+  @ApiOperation({ summary: 'Block direct GET requests to protected manifest endpoint' })
+  blockGetManifest(): never {
+    this.rejectBlockedAccess('Direct GET requests to stream resources are prohibited.');
+  }
+
+  @Get(':videoId/k')
+  @ApiOperation({ summary: 'Block direct GET requests to protected key endpoint' })
+  blockGetKey(): never {
+    this.rejectBlockedAccess('Direct GET requests to stream resources are prohibited.');
+  }
+
+  @Get(':videoId/c/:chunkId')
+  @ApiOperation({ summary: 'Block direct GET requests to protected segment endpoint' })
+  blockGetChunk(): never {
+    this.rejectBlockedAccess('Direct GET requests to stream resources are prohibited.');
+  }
+
+  @Post(':videoId/m')
+  @HttpCode(HttpStatus.OK)
   @RateLimit({ limit: 60, windowSeconds: 60, scope: 'ip' })
-  @ApiOperation({ summary: 'Deliver signed HLS AES-128 playlist with dynamically rewritten URIs' })
-  async getPlaylist(
+  @ApiOperation({ summary: 'Deliver binary-masked HLS AES-128 manifest via hardened POST endpoint' })
+  async getMaskedManifest(
     @Param('videoId') videoId: string,
-    @Query('tok') queryToken: string | undefined,
     @Req() req: Request,
     @Res() res: Response,
   ): Promise<void> {
-    this.enforceClientPolicy(req);
+    const { streamSession, streamProof } = this.enforceClientPolicy(req);
     const safeVideoId = this.storage.assertValidVideoId(videoId);
-    const { token, payload } = this.extractAndVerifyToken(safeVideoId, queryToken, req);
+    const payload = this.verifyTokenHeader(safeVideoId, streamSession);
     await this.enforceStreamRateLimit('manifest', payload.sid, req, 30, 60);
-    await this.verifyActiveSession(payload, safeVideoId, true);
+    const sessionMeta = await this.verifyActiveSession(payload, safeVideoId, true);
+    const maskKey = await this.resolveAndVerifySessionMask({
+      payload,
+      sessionMeta,
+      videoId: safeVideoId,
+      resource: 'm',
+      streamProof,
+    });
 
-    const rewritten = await this.storage.readRewrittenManifest(safeVideoId, token);
+    const rewritten = await this.storage.readRewrittenManifest(safeVideoId);
+    const enveloped = wrapStreamBuffer(Buffer.from(rewritten, 'utf8'), maskKey);
+
     this.applyDefensiveHeaders(req, res);
     res
       .status(HttpStatus.OK)
-      .setHeader('Content-Type', 'application/vnd.apple.mpegurl; charset=utf-8')
-      .send(rewritten);
+      .setHeader('Content-Length', String(enveloped.length))
+      .send(enveloped);
   }
 
-  @Get(':videoId/key')
+  @Post(':videoId/k')
+  @HttpCode(HttpStatus.OK)
   @RateLimit({ limit: 40, windowSeconds: 60, scope: 'ip' })
-  @ApiOperation({ summary: 'Deliver AES-128 decryption key for an active signed playback session' })
-  async getDecryptionKey(
+  @ApiOperation({ summary: 'Deliver binary-masked AES-128 decryption key via hardened POST endpoint' })
+  async getMaskedDecryptionKey(
     @Param('videoId') videoId: string,
-    @Query('tok') queryToken: string | undefined,
     @Req() req: Request,
     @Res() res: Response,
   ): Promise<void> {
-    this.enforceClientPolicy(req);
+    const { streamSession, streamProof } = this.enforceClientPolicy(req);
     const safeVideoId = this.storage.assertValidVideoId(videoId);
-    const { payload } = this.extractAndVerifyToken(safeVideoId, queryToken, req);
+    const payload = this.verifyTokenHeader(safeVideoId, streamSession);
     await this.enforceStreamRateLimit('key', payload.sid, req, 20, 60);
-    await this.verifyActiveSession(payload, safeVideoId, false);
+    const sessionMeta = await this.verifyActiveSession(payload, safeVideoId, false);
+    const maskKey = await this.resolveAndVerifySessionMask({
+      payload,
+      sessionMeta,
+      videoId: safeVideoId,
+      resource: 'k',
+      streamProof,
+    });
 
     const keyBuffer = await this.storage.readAes128Key(safeVideoId);
+    const enveloped = wrapStreamBuffer(keyBuffer, maskKey);
+
     this.applyDefensiveHeaders(req, res);
     res
       .status(HttpStatus.OK)
-      .setHeader('Content-Type', 'application/octet-stream')
-      .setHeader('Content-Length', String(keyBuffer.length))
-      .send(keyBuffer);
+      .setHeader('Content-Length', String(enveloped.length))
+      .send(enveloped);
   }
 
-  @Get(':videoId/segments/:segment')
+  @Post(':videoId/c/:chunkId')
+  @HttpCode(HttpStatus.OK)
   @RateLimit({ limit: 360, windowSeconds: 60, scope: 'ip' })
-  @ApiOperation({ summary: 'Stream an AES-128 encrypted HLS segment for an active signed session' })
-  async getSegment(
+  @ApiOperation({ summary: 'Stream binary-masked AES-128 encrypted HLS segment via hardened POST endpoint' })
+  async getMaskedSegment(
     @Param('videoId') videoId: string,
-    @Param('segment') segment: string,
-    @Query('tok') queryToken: string | undefined,
+    @Param('chunkId') chunkId: string,
     @Req() req: Request,
     @Res() res: Response,
   ): Promise<void> {
-    this.enforceClientPolicy(req);
+    const { streamSession, streamProof } = this.enforceClientPolicy(req);
     const safeVideoId = this.storage.assertValidVideoId(videoId);
-    const safeSegment = this.storage.assertValidSegmentName(segment);
-    const { payload } = this.extractAndVerifyToken(safeVideoId, queryToken, req);
+    const decodedSegment = decodeSegmentHandle(chunkId);
+    if (!decodedSegment) {
+      throw new AppException({
+        code: 'INVALID_SEGMENT_NAME',
+        title: 'Invalid Segment Name',
+        detail: 'The requested media segment identifier is invalid.',
+        status: HttpStatus.BAD_REQUEST,
+      });
+    }
+    const safeSegment = this.storage.assertValidSegmentName(decodedSegment);
+    const payload = this.verifyTokenHeader(safeVideoId, streamSession);
     await this.enforceStreamRateLimit('segment', payload.sid, req, 300, 60);
-    await this.verifyActiveSession(payload, safeVideoId, false);
+    const sessionMeta = await this.verifyActiveSession(payload, safeVideoId, false);
+    const maskKey = await this.resolveAndVerifySessionMask({
+      payload,
+      sessionMeta,
+      videoId: safeVideoId,
+      resource: `c/${chunkId.trim()}`,
+      streamProof,
+    });
 
-    const { stream, sizeBytes, contentType } = await this.storage.openSegmentStream(
+    const { stream, sizeBytes } = await this.storage.openSegmentStream(
       safeVideoId,
       safeSegment,
     );
+    const envelopeTransform = createStreamEnvelopeTransform(maskKey);
 
     this.applyDefensiveHeaders(req, res);
     res
       .status(HttpStatus.OK)
-      .setHeader('Content-Type', contentType)
-      .setHeader('Content-Length', String(sizeBytes));
+      .setHeader('Content-Length', String(STREAM_ENVELOPE_MAGIC_LENGTH + sizeBytes));
 
-    res.on('close', () => {
+    const cleanupStreams = () => {
       if (!stream.destroyed) {
         stream.destroy();
       }
-    });
-    stream.on('error', () => {
+      if (!envelopeTransform.destroyed) {
+        envelopeTransform.destroy();
+      }
+    };
+
+    res.on('close', cleanupStreams);
+
+    const onStreamError = () => {
+      cleanupStreams();
       if (!res.headersSent) {
         res.status(HttpStatus.NOT_FOUND).json({
           status: HttpStatus.NOT_FOUND,
@@ -425,11 +593,14 @@ export class VideoStreamController {
           title: 'Segment Not Available',
           detail: 'The requested encrypted video segment could not be read.',
         });
-      } else {
+      } else if (!res.writableEnded) {
         res.end();
       }
-    });
+    };
 
-    stream.pipe(res);
+    stream.on('error', onStreamError);
+    envelopeTransform.on('error', onStreamError);
+
+    stream.pipe(envelopeTransform).pipe(res);
   }
 }

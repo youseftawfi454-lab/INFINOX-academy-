@@ -10,6 +10,7 @@ export interface SignedPlaybackManifest {
   manifestUrl: string;
   manifestType: 'HLS' | 'DASH';
   licenseToken: string;
+  maskKey?: string;
   expiresAt: Date;
   allowedQualities: string[];
 }
@@ -22,6 +23,7 @@ export interface HlsPlaybackTokenPayload {
   lid?: string;
   sid: string;
   ctx: string;
+  mk?: string;
   iat: number;
   exp: number;
 }
@@ -37,6 +39,7 @@ export interface StreamProviderAdapter {
     qualities: string[];
     userId?: string;
     lessonId?: string;
+    encryptedMaskKey?: string;
   }): Promise<SignedPlaybackManifest>;
   revokePlayback(providerVideoId: string, sessionId: string): Promise<void>;
 }
@@ -75,6 +78,7 @@ export function signHlsPlaybackToken(
     ...(payload.lid ? { lid: payload.lid } : {}),
     sid: payload.sid,
     ctx: payload.ctx.slice(0, 24),
+    ...(payload.mk ? { mk: payload.mk } : {}),
     iat: nowEpoch,
     exp: expEpoch,
   };
@@ -172,6 +176,7 @@ export class LocalHlsAes128ProviderAdapter implements StreamProviderAdapter {
     qualities: string[];
     userId?: string;
     lessonId?: string;
+    encryptedMaskKey?: string;
   }): Promise<SignedPlaybackManifest> {
     const { token, expiresAt } = signHlsPlaybackToken(
       {
@@ -180,14 +185,15 @@ export class LocalHlsAes128ProviderAdapter implements StreamProviderAdapter {
         lid: input.lessonId,
         sid: input.sessionId,
         ctx: input.contextHash,
+        mk: input.encryptedMaskKey,
       },
       this.signingSecret,
       input.ttlSeconds,
     );
 
-    const manifestUrl =
-      `/api/v1/video-stream/${encodeURIComponent(input.providerVideoId)}/playlist.m3u8` +
-      `?tok=${encodeURIComponent(token)}`;
+    // Extensionless manifest endpoint; requires POST + X-Stream-Session + X-Stream-Proof headers
+    // and never embeds tokens or media extensions in the URL or query string.
+    const manifestUrl = `/api/v1/video-stream/${encodeURIComponent(input.providerVideoId)}/m`;
 
     assertNoRawVideoUrl(manifestUrl);
 

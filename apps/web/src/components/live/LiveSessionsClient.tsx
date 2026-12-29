@@ -13,6 +13,11 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import {
+  getModalBackdropMotionProps,
+  getModalPanelMotionProps,
+} from '@/components/dashboard/modal-motion';
 import { liveSessionsApi } from '@/lib/api/services';
 import { isProblemDetailsError } from '@/lib/api/http-client';
 import type { LiveSessionItem } from '@/lib/api/types';
@@ -419,17 +424,61 @@ export function LiveSessionsClient({
       )}
 
       {/* Protected Replay Modal for Ended Live Sessions — ZERO raw MP4 URLs */}
+      <LiveSessionReplayModal
+        replaySession={replaySession}
+        locale={locale}
+        closeLabel={messages.common.close}
+        onClose={() => setReplaySession(null)}
+      />
+    </div>
+  );
+}
+
+function LiveSessionReplayModal({
+  replaySession,
+  locale,
+  closeLabel,
+  onClose,
+}: {
+  replaySession: LiveSessionItem | null;
+  locale: SupportedLocale;
+  closeLabel: string;
+  onClose: () => void;
+}) {
+  const shouldReduceMotion = Boolean(useReducedMotion());
+  const backdropMotion = getModalBackdropMotionProps(shouldReduceMotion);
+  const panelMotion = getModalPanelMotionProps(shouldReduceMotion);
+
+  return (
+    <AnimatePresence>
       {replaySession && replaySession.recordingLessonId ? (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/90 p-4" role="dialog" aria-modal="true">
-          <div className="w-full max-w-4xl space-y-3 rounded-card border border-portal-border bg-portal-card p-4 sm:p-6">
+        <motion.div
+          key={replaySession.id}
+          initial={backdropMotion.initial}
+          animate={backdropMotion.animate}
+          exit={backdropMotion.exit}
+          transition={backdropMotion.transition}
+          data-modal-backdrop
+          className="fixed inset-0 !m-0 z-50 flex items-center justify-center bg-black/90 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+        >
+          <motion.div
+            initial={panelMotion.initial}
+            animate={panelMotion.animate}
+            exit={panelMotion.exit}
+            transition={panelMotion.transition}
+            data-modal-panel
+            className="w-full max-w-4xl will-change-transform space-y-3 rounded-card border border-portal-border bg-portal-card p-4 sm:p-6 shadow-2xl"
+          >
             <div className="flex items-center justify-between gap-3">
               <h2 className="truncate text-base font-bold text-portal-ink">
                 {locale === 'ar' ? replaySession.titleAr : replaySession.titleEn}
               </h2>
               <button
                 type="button"
-                onClick={() => setReplaySession(null)}
-                aria-label={messages.common.close}
+                onClick={onClose}
+                aria-label={closeLabel}
                 className="inline-flex h-9 w-9 items-center justify-center rounded-cta border border-portal-border text-portal-ink hover:border-gold-cta"
               >
                 <X className="h-4 w-4" />
@@ -439,9 +488,10 @@ export function LiveSessionsClient({
               lessonId={replaySession.recordingLessonId}
               title={locale === 'ar' ? replaySession.titleAr : replaySession.titleEn}
             />
-          </div>
-        </div>
+          </motion.div>
+        </motion.div>
       ) : null}
-    </div>
+    </AnimatePresence>
   );
 }
+

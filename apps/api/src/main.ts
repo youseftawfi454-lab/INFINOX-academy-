@@ -73,6 +73,8 @@ async function bootstrap(): Promise<void> {
       'X-Portal-Type',
       'X-Requested-With',
       'X-Playback-License',
+      'X-Stream-Session',
+      'X-Stream-Proof',
       'X-Video-Title',
       'X-Lesson-Id',
       'X-Video-Filename',

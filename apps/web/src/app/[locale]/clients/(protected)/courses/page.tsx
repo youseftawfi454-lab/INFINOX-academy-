@@ -23,6 +23,14 @@ import type {
   ClientCourseListItem,
   ClientTradingPlatform,
 } from '@/portals/clients/types';
+import { motion, useReducedMotion } from 'framer-motion';
+import {
+  DASHBOARD_CARD_REST_SHADOW,
+  DASHBOARD_CARD_SPRING,
+  getCourseCardEntranceMotionProps,
+  getCourseCardHoverAnimation,
+  getDashboardCardTapAnimation,
+} from '@/components/dashboard/card-motion';
 import { useLocale, type SupportedLocale } from '@/lib/i18n/locale-context';
 import { getTierRank, isSafeHttpUrl } from '@/lib/security/safe-text';
 
@@ -88,6 +96,8 @@ export default function ClientCoursesPage() {
 
   const ArrowIcon = dir === 'rtl' ? ArrowLeft : ArrowRight;
   const userRank = getTierRank(user?.accountTierCode ?? 'ACADEMY_FREE');
+  const shouldReduceMotion = Boolean(useReducedMotion());
+  const cardTap = getDashboardCardTapAnimation(shouldReduceMotion);
 
   useEffect(() => {
     let active = true;
@@ -242,22 +252,39 @@ export default function ClientCoursesPage() {
         />
       ) : (
         <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
-          {courses.map((course) => {
+          {courses.map((course, idx) => {
             const locked = getTierRank(course.requiredTier) > userRank;
             const platforms = course.targetPlatforms ?? [];
             const trackMeta = LEARNING_TRACKS.find((t) => t.code === course.level.code);
+            const entranceMotion = getCourseCardEntranceMotionProps(idx, shouldReduceMotion);
+            const hoverAnimation = getCourseCardHoverAnimation(locked, shouldReduceMotion);
 
             return (
-              <article
+              <motion.div
                 key={course.id}
-                className="flex flex-col justify-between rounded-card border border-portal-border bg-portal-card p-5 transition-colors hover:border-copper-core/70"
+                initial={entranceMotion.initial}
+                whileInView={entranceMotion.whileInView}
+                viewport={entranceMotion.viewport}
+                transition={entranceMotion.transition}
+                className="h-full will-change-transform"
+                data-course-card-entrance={idx}
               >
-                <div className="space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span
-                      dir="ltr"
-                      className="rounded border border-copper-core/40 bg-portal-accentSurface px-2 py-0.5 font-mono text-[11px] font-bold text-gold-cta"
-                    >
+                <motion.article
+                  initial={{ boxShadow: DASHBOARD_CARD_REST_SHADOW }}
+                  whileHover={hoverAnimation}
+                  whileTap={cardTap}
+                  transition={DASHBOARD_CARD_SPRING}
+                  data-course-card={course.slug}
+                  className={`flex h-full flex-col justify-between will-change-transform rounded-card border border-portal-border bg-portal-card p-5 transition-colors duration-200 ${
+                    locked ? 'hover:border-gold-cta/60' : 'hover:border-copper-core/70'
+                  }`}
+                >
+                  <div className="space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span
+                        dir="ltr"
+                        className="rounded border border-copper-core/40 bg-portal-accentSurface px-2 py-0.5 font-mono text-[11px] font-bold text-gold-cta"
+                      >
                       {course.level.code} •{' '}
                       {trackMeta ? (isAr ? trackMeta.titleAr : trackMeta.titleEn) : ''}
                     </span>
@@ -335,7 +362,8 @@ export default function ClientCoursesPage() {
                     </Link>
                   )}
                 </div>
-              </article>
+                </motion.article>
+              </motion.div>
             );
           })}
         </div>

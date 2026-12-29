@@ -22,6 +22,8 @@ import { createPortalHttpClient } from '@/portals/shared/portal-http-client';
 import type { ActiveVideoSessionItem, PlaybackSessionResponse } from '@/lib/api/types';
 import { useLocale } from '@/lib/i18n/locale-context';
 import { getOrCreateDeviceFingerprint } from '@/lib/security/device-fingerprint';
+import { createProtectedHlsLoader } from '@/lib/video/protected-hls-loader';
+import { decodeMaskKeyBase64 } from '@/lib/video/stream-envelope';
 import { ProblemAlert } from '@/components/ui/StateBlocks';
 
 const adminVideoClient = createPortalHttpClient('ADMINISTRATION');
@@ -83,6 +85,7 @@ export function ProtectedVideoPlayer({
   } | null>(null);
   const activeSessionRef = useRef<{ sessionId: string; sessionToken: string } | null>(null);
   const licenseTokenRef = useRef<string>('');
+  const maskKeyBytesRef = useRef<Uint8Array | null>(null);
   const serverClockOffsetRef = useRef<number>(0);
 
   const [session, setSession] = useState<PlaybackSessionResponse | null>(null);
@@ -163,6 +166,8 @@ export function ProtectedVideoPlayer({
     setSessionTerminatedReason(null);
     setTamperWarning(false);
     setLoading(true);
+    maskKeyBytesRef.current = null;
+    licenseTokenRef.current = '';
     teardownMedia();
     await revokeCurrentSession(false);
 
@@ -182,6 +187,13 @@ export function ProtectedVideoPlayer({
       // Defense-in-depth verification: block any non-encrypted raw video format before attaching.
       assertNoRawVideoUrl(created.playback.manifestUrl);
 
+      const decodedMaskKey = created.playback.maskKey
+        ? decodeMaskKeyBase64(created.playback.maskKey)
+        : null;
+      if (!decodedMaskKey) {
+        throw new Error(messages.videoPlayer.hlsUnsupported);
+      }
+
       const serverTs = Date.parse(created.watermark.serverTimestamp);
       if (Number.isFinite(serverTs)) {
         serverClockOffsetRef.current = serverTs - Date.now();
@@ -193,11 +205,13 @@ export function ProtectedVideoPlayer({
         sessionToken: created.sessionToken,
       };
       licenseTokenRef.current = created.playback.licenseToken ?? '';
+      maskKeyBytesRef.current = decodedMaskKey;
       setDuration(created.playback.durationSeconds || 0);
       setSession(created);
       setWatermarkNonce((n) => n + 1);
       onSessionReady?.(created.sessionId);
     } catch (err) {
+      maskKeyBytesRef.current = null;
       setSession(null);
       setError(err);
       if (isProblemDetailsError(err) && err.code === 'VIDEO_DEVICE_LIMIT_EXCEEDED') {
@@ -206,7 +220,7 @@ export function ProtectedVideoPlayer({
     } finally {
       setLoading(false);
     }
-  }, [lessonId, messages.videoPlayer.deviceLimitTitle, onSessionReady, portalType, revokeCurrentSession, teardownMedia]);
+  }, [lessonId, messages.videoPlayer.deviceLimitTitle, messages.videoPlayer.hlsUnsupported, onSessionReady, portalType, revokeCurrentSession, teardownMedia]);
 
   useEffect(() => {
     void initializeSession();
@@ -216,12 +230,20 @@ export function ProtectedVideoPlayer({
     };
   }, [initializeSession, revokeCurrentSession, teardownMedia]);
 
-  // Attach encrypted HLS stream via hls.js / MSE (strictly no static progressive video URLs).
+  // Attach encrypted HLS stream strictly via hls.js + MSE/ManagedMediaSource using our
+  // custom POST binary-envelope loader (zero plain .m3u8 fallback).
   useEffect(() => {
     if (!session || !videoRef.current) return;
     const video = videoRef.current;
     const manifestUrl = resolvePlaybackManifestUrl(session.playback.manifestUrl);
     licenseTokenRef.current = session.playback.licenseToken ?? '';
+    if (session.playback.maskKey) {
+      try {
+        maskKeyBytesRef.current = decodeMaskKeyBase64(session.playback.maskKey);
+      } catch {
+        maskKeyBytesRef.current = null;
+      }
+    }
     let cancelled = false;
 
     const mountHls = async () => {
@@ -231,17 +253,24 @@ export function ProtectedVideoPlayer({
         const Hls = hlsModule.default;
         if (cancelled) return;
 
+        if (!maskKeyBytesRef.current) {
+          setError(new Error(messages.videoPlayer.hlsUnsupported));
+          return;
+        }
+
         if (Hls.isSupported()) {
+          const ProtectedHlsLoader = createProtectedHlsLoader({
+            getSessionId: () => activeSessionRef.current?.sessionId ?? session.sessionId,
+            getLicenseToken: () => licenseTokenRef.current,
+            getMaskKeyBytes: () => maskKeyBytesRef.current,
+          });
+
           const instance = new Hls({
             enableWorker: true,
             lowLatencyMode: false,
-            xhrSetup: (xhr: XMLHttpRequest) => {
-              xhr.withCredentials = true;
-              const activeLicense = licenseTokenRef.current;
-              if (activeLicense) {
-                xhr.setRequestHeader('X-Playback-License', activeLicense);
-              }
-            },
+            progressive: false,
+            preferManagedMediaSource: true,
+            loader: ProtectedHlsLoader,
           });
 
           instance.on(Hls.Events.MANIFEST_PARSED, (_event: unknown, data: { levels?: Array<{ height: number }> }) => {
@@ -269,9 +298,14 @@ export function ProtectedVideoPlayer({
           instance.loadSource(manifestUrl);
           instance.attachMedia(video);
           hlsRef.current = instance;
-        } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
-          // Safari native encrypted HLS fallback (never raw progressive downloads).
-          video.src = manifestUrl;
+        } else {
+          // Security limitation: Browsers without MSE/ManagedMediaSource (e.g. older iOS Safari < 17.1)
+          // rely on native OS `<video src>` HLS playback, which bypasses JS network hooks and cannot
+          // send custom POST `X-Stream-*` headers or unmask the binary XOR envelope in RAM.
+          // We intentionally refuse to fall back to an unprotected `.m3u8` URL because doing so would
+          // expose the encrypted stream directly to download managers (1DM / ADM / IDM).
+          teardownMedia();
+          setError(new Error(messages.videoPlayer.hlsUnsupported));
         }
       } catch {
         if (!cancelled) {
@@ -297,7 +331,7 @@ export function ProtectedVideoPlayer({
       try {
         const renewed =
           portalType === 'ADMINISTRATION'
-            ? await adminVideoClient.request<{ licenseToken?: string }>(
+            ? await adminVideoClient.request<{ licenseToken?: string; maskKey?: string | null }>(
                 `/video-sessions/${encodeURIComponent(active.sessionId)}/heartbeat`,
                 {
                   method: 'POST',
@@ -313,6 +347,13 @@ export function ProtectedVideoPlayer({
               });
         if (renewed.licenseToken) {
           licenseTokenRef.current = renewed.licenseToken;
+        }
+        if (renewed.maskKey) {
+          try {
+            maskKeyBytesRef.current = decodeMaskKeyBase64(renewed.maskKey);
+          } catch {
+            // Keep active mask key if renewed mask payload is invalid.
+          }
         }
       } catch (err) {
         teardownMedia();
@@ -706,8 +747,8 @@ export function ProtectedVideoPlayer({
           </div>
         ) : null}
 
-        {/* Error Overlay (when session creation failed) */}
-        {!loading && !session && error ? (
+        {/* Error Overlay (session creation failed or unsupported browser without MSE) */}
+        {!loading && !sessionTerminatedReason && Boolean(error) ? (
           <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/95 p-6">
             <div className="w-full max-w-md space-y-3">
               <ProblemAlert error={error} onRetry={() => void initializeSession()} />
@@ -724,7 +765,7 @@ export function ProtectedVideoPlayer({
         ) : null}
 
         {/* Fully Custom Controls Bar (no download button, no PiP) */}
-        {session && !loading ? (
+        {session && !loading && !error && !sessionTerminatedReason ? (
           <div className="absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-black/95 via-black/75 to-transparent px-4 pb-3 pt-8">
             <div className="flex items-center gap-3">
               <input

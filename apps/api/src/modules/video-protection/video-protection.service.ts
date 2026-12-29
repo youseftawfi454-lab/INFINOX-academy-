@@ -8,7 +8,7 @@ import {
   VideoProvider,
   WatermarkScope,
 } from '@prisma/client';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
 import { open } from 'node:fs/promises';
 import type { Request } from 'express';
@@ -17,6 +17,7 @@ import { CryptoService } from '../../common/crypto/crypto.service';
 import { AppException } from '../../common/exceptions/app.exception';
 import { PinoLoggerService } from '../../common/logger/pino-logger.service';
 import { PrismaService } from '../../common/prisma/prisma.service';
+import { RedisService } from '../../common/redis/redis.service';
 import type { AuthenticatedUser } from '../auth/interfaces/auth-user.interface';
 import {
   STREAM_PROVIDER_ADAPTER,
@@ -31,6 +32,15 @@ import type {
 } from './dto/video-protection.dto';
 import { FfmpegHlsService } from './ffmpeg-hls.service';
 import { LocalHlsStorageService } from './local-hls-storage.service';
+import { STREAM_MASK_KEY_BYTES } from './stream-envelope';
+
+export const STREAM_MASK_REDIS_PREFIX = 'stream:mask:';
+
+export interface StoredStreamMaskRecord {
+  maskKeyBase64: string;
+  userId: string;
+  videoAssetId: string;
+}
 
 export interface RequestContextMeta {
   ip?: string;
@@ -58,6 +68,7 @@ export class VideoProtectionService {
     private readonly ffmpeg: FfmpegHlsService,
     @Inject(STREAM_PROVIDER_ADAPTER) private readonly streamProvider: StreamProviderAdapter,
     @Optional() private readonly logger?: PinoLoggerService,
+    @Optional() private readonly redis?: RedisService,
   ) {
     const rawTtl = Number(process.env.VIDEO_SESSION_TTL_SECONDS ?? 180);
     this.sessionTtlSeconds = Number.isFinite(rawTtl) && rawTtl >= 60 && rawTtl <= 900 ? rawTtl : 180;
@@ -300,6 +311,18 @@ export class VideoProtectionService {
       });
     });
 
+    const maskKeyBase64 = randomBytes(STREAM_MASK_KEY_BYTES).toString('base64');
+    const encryptedMaskKey = this.crypto.encryptSecret(maskKeyBase64);
+    await this.redis?.setJson(
+      `${STREAM_MASK_REDIS_PREFIX}${session.id}`,
+      {
+        maskKeyBase64,
+        userId: actor.userId,
+        videoAssetId: lesson.videoAsset.id,
+      } satisfies StoredStreamMaskRecord,
+      this.sessionTtlSeconds + 120,
+    );
+
     const manifest = await this.streamProvider.createSignedPlayback({
       providerVideoId: lesson.videoAsset.providerVideoId,
       encryptionMode: lesson.videoAsset.encryptionMode,
@@ -309,6 +332,7 @@ export class VideoProtectionService {
       qualities: lesson.videoAsset.availableQualities,
       userId: actor.userId,
       lessonId: lesson.id,
+      encryptedMaskKey,
     });
 
     const watermarkProfile = await this.resolveWatermarkProfile(
@@ -350,6 +374,7 @@ export class VideoProtectionService {
         manifestType: manifest.manifestType,
         manifestUrl: manifest.manifestUrl,
         licenseToken: manifest.licenseToken,
+        maskKey: maskKeyBase64,
         allowedQualities: manifest.allowedQualities,
         durationSeconds: lesson.videoAsset.durationSeconds,
       },
@@ -460,7 +485,29 @@ export class VideoProtectionService {
       data: { lastHeartbeatAt: now, expiresAt: renewedExpiresAt },
     });
 
+    const redisKey = `${STREAM_MASK_REDIS_PREFIX}${session.id}`;
+    const existingMask = await this.redis?.getJson<StoredStreamMaskRecord>(redisKey);
+    const maskKeyBase64 =
+      existingMask &&
+      existingMask.userId === actor.userId &&
+      existingMask.videoAssetId === session.videoAssetId &&
+      typeof existingMask.maskKeyBase64 === 'string' &&
+      existingMask.maskKeyBase64.length > 0
+        ? existingMask.maskKeyBase64
+        : randomBytes(STREAM_MASK_KEY_BYTES).toString('base64');
+
+    await this.redis?.setJson(
+      redisKey,
+      {
+        maskKeyBase64,
+        userId: actor.userId,
+        videoAssetId: session.videoAssetId,
+      } satisfies StoredStreamMaskRecord,
+      this.sessionTtlSeconds + 120,
+    );
+
     const contextHash = this.crypto.hashToken(`${ipHash}:${userAgentHash}:${deviceFingerprintHash}`);
+    const encryptedMaskKey = this.crypto.encryptSecret(maskKeyBase64);
     const renewedManifest = await this.streamProvider.createSignedPlayback({
       providerVideoId: session.videoAsset.providerVideoId,
       encryptionMode: session.videoAsset.encryptionMode,
@@ -469,6 +516,7 @@ export class VideoProtectionService {
       ttlSeconds: this.sessionTtlSeconds,
       qualities: session.videoAsset.availableQualities,
       userId: actor.userId,
+      encryptedMaskKey,
     });
 
     return {
@@ -477,6 +525,7 @@ export class VideoProtectionService {
       expiresAt: renewedManifest.expiresAt.toISOString(),
       serverTimestamp: now.toISOString(),
       licenseToken: renewedManifest.licenseToken,
+      maskKey: maskKeyBase64,
     };
   }
 
@@ -508,6 +557,7 @@ export class VideoProtectionService {
       where: { id: session.id },
       data: { revokedAt: new Date(), revokeReason: isAdmin ? 'ADMIN_REVOKED' : 'USER_REMOVED_DEVICE' },
     });
+    await this.redis?.delKey(`${STREAM_MASK_REDIS_PREFIX}${session.id}`);
     await this.streamProvider.revokePlayback(session.videoAsset.providerVideoId, session.id);
 
     return { revoked: true, sessionId: session.id };

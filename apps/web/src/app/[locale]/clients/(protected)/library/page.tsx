@@ -12,6 +12,11 @@ import {
   ShieldCheck,
   X,
 } from 'lucide-react';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import {
+  getModalBackdropMotionProps,
+  getModalPanelMotionProps,
+} from '@/components/dashboard/modal-motion';
 import {
   FilterBar,
   PortalCardSkeleton,
@@ -43,6 +48,9 @@ export default function ClientLibraryPage() {
   const [accessError, setAccessError] = useState<unknown>(null);
 
   const userRank = getTierRank(user?.accountTierCode ?? 'ACADEMY_FREE');
+  const shouldReduceMotion = Boolean(useReducedMotion());
+  const backdropMotion = getModalBackdropMotionProps(shouldReduceMotion);
+  const panelMotion = getModalPanelMotionProps(shouldReduceMotion);
 
   useEffect(() => {
     let active = true;
@@ -229,13 +237,27 @@ export default function ClientLibraryPage() {
       )}
 
       {/* In-App Protected Watermarked PDF Viewer Modal */}
-      {viewerBook ? (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
-          role="dialog"
-          aria-modal="true"
-        >
-          <div className="flex h-[88vh] w-full max-w-5xl flex-col overflow-hidden rounded-card border border-portal-border bg-portal-card shadow-2xl">
+      <AnimatePresence>
+        {viewerBook ? (
+          <motion.div
+            key={viewerBook.id}
+            initial={backdropMotion.initial}
+            animate={backdropMotion.animate}
+            exit={backdropMotion.exit}
+            transition={backdropMotion.transition}
+            data-modal-backdrop
+            className="fixed inset-0 !m-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+            role="dialog"
+            aria-modal="true"
+          >
+            <motion.div
+              initial={panelMotion.initial}
+              animate={panelMotion.animate}
+              exit={panelMotion.exit}
+              transition={panelMotion.transition}
+              data-modal-panel
+              className="flex h-[88vh] w-full max-w-5xl will-change-transform flex-col overflow-hidden rounded-card border border-portal-border bg-portal-card shadow-2xl"
+            >
             <div className="flex items-center justify-between gap-3 border-b border-portal-border bg-portal-elevated px-5 py-3.5">
               <div className="min-w-0">
                 <h3 className="truncate text-sm font-bold text-portal-ink">
@@ -322,9 +344,10 @@ export default function ClientLibraryPage() {
                 </div>
               ) : null}
             </div>
-          </div>
-        </div>
-      ) : null}
+          </motion.div>
+        </motion.div>
+        ) : null}
+      </AnimatePresence>
     </div>
   );
 }

@@ -258,6 +258,7 @@ export interface PlaybackSessionResponse {
     manifestType: 'HLS' | 'DASH';
     manifestUrl: string;
     licenseToken?: string | null;
+    maskKey?: string | null;
     allowedQualities: string[];
     durationSeconds: number;
   };

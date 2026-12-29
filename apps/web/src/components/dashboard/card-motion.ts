@@ -285,4 +285,66 @@ export function getKpiCountUpTransition(
   };
 }
 
+export const COURSE_CARD_ENTRANCE_EASE: readonly [number, number, number, number] = [0.16, 1, 0.3, 1];
+export const COURSE_CARD_ENTRANCE_DURATION = 0.3;
+export const COURSE_CARD_ENTRANCE_STAGGER_STEP = 0.05;
+export const COURSE_CARD_ENTRANCE_MAX_INDEX = 8;
 
+export const COURSE_CARD_VIEWPORT_OPTIONS = {
+  once: true,
+  amount: 0.1,
+} as const;
+
+export interface CourseCardEntranceMotionPreset {
+  initial: { opacity: number; scale: number; y: number } | false;
+  whileInView: { opacity: number; scale: number; y: number };
+  viewport: { once: boolean; amount: number };
+  transition: {
+    duration: number;
+    delay: number;
+    ease?: readonly [number, number, number, number];
+  };
+}
+
+export function getCourseCardEntranceDelay(index: number): number {
+  if (!Number.isFinite(index) || index <= 0) return 0;
+  return Math.min(Math.floor(index), COURSE_CARD_ENTRANCE_MAX_INDEX) * COURSE_CARD_ENTRANCE_STAGGER_STEP;
+}
+
+export function getCourseCardEntranceMotionProps(
+  index: number,
+  reducedMotion = false,
+): CourseCardEntranceMotionPreset {
+  if (reducedMotion) {
+    return {
+      initial: false,
+      whileInView: { opacity: 1, scale: 1, y: 0 },
+      viewport: { ...COURSE_CARD_VIEWPORT_OPTIONS },
+      transition: { duration: 0, delay: 0 },
+    };
+  }
+
+  return {
+    initial: { opacity: 0, scale: 0.96, y: 12 },
+    whileInView: { opacity: 1, scale: 1, y: 0 },
+    viewport: { ...COURSE_CARD_VIEWPORT_OPTIONS },
+    transition: {
+      duration: COURSE_CARD_ENTRANCE_DURATION,
+      delay: getCourseCardEntranceDelay(index),
+      ease: COURSE_CARD_ENTRANCE_EASE,
+    },
+  };
+}
+
+export function getCourseCardHoverAnimation(
+  locked: boolean,
+  reducedMotion = false,
+): CardHoverPreset | undefined {
+  if (reducedMotion) return undefined;
+  const accent: DashboardCardAccent = locked ? 'gold' : 'copper';
+  return {
+    scale: 1.018,
+    y: -3,
+    boxShadow: DASHBOARD_CARD_HOVER_SHADOW[accent],
+  };
+}

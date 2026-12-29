@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { motion, useReducedMotion } from 'framer-motion';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import {
   AlertTriangle,
   Loader2,
@@ -19,6 +19,10 @@ import {
   getKpiCardEntranceMotionProps,
   getKpiIconMotionVariants,
 } from '@/components/dashboard/card-motion';
+import {
+  getModalBackdropMotionProps,
+  getModalPanelMotionProps,
+} from '@/components/dashboard/modal-motion';
 import { AnimatedKpiValue } from '@/components/dashboard/AnimatedKpiValue';
 import {
   getTableContainerMotionProps,
@@ -343,17 +347,33 @@ export function ConfirmActionModal({
   const { messages } = useLocale();
   const [reason, setReason] = useState('');
 
-  if (!open) return null;
-
+  const shouldReduceMotion = Boolean(useReducedMotion());
+  const backdropMotion = getModalBackdropMotionProps(shouldReduceMotion);
+  const panelMotion = getModalPanelMotionProps(shouldReduceMotion);
   const canConfirm = !requireReason || reason.trim().length >= 5;
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4"
-      role="dialog"
-      aria-modal="true"
-    >
-      <div className="w-full max-w-md rounded-card border border-line-dark bg-[#121212] p-6 shadow-2xl space-y-4">
+    <AnimatePresence>
+      {open ? (
+        <motion.div
+          key="dashboard-confirm-modal-backdrop"
+          initial={backdropMotion.initial}
+          animate={backdropMotion.animate}
+          exit={backdropMotion.exit}
+          transition={backdropMotion.transition}
+          data-modal-backdrop
+          className="fixed inset-0 !m-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+        >
+          <motion.div
+            initial={panelMotion.initial}
+            animate={panelMotion.animate}
+            exit={panelMotion.exit}
+            transition={panelMotion.transition}
+            data-modal-panel
+            className="w-full max-w-md will-change-transform rounded-card border border-line-dark bg-[#121212] p-6 shadow-2xl space-y-4"
+          >
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <AlertTriangle
@@ -415,8 +435,10 @@ export function ConfirmActionModal({
             <span>{confirmLabel}</span>
           </button>
         </div>
-      </div>
-    </div>
+          </motion.div>
+        </motion.div>
+      ) : null}
+    </AnimatePresence>
   );
 }
 

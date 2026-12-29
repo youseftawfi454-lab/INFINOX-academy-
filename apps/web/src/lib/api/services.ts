@@ -214,6 +214,7 @@ export const videoApi = {
       expiresAt: string;
       serverTimestamp?: string;
       licenseToken?: string | null;
+      maskKey?: string | null;
     }>(`/video-sessions/${encodeURIComponent(sessionId)}/heartbeat`, {
       method: 'POST',
       body: payload,

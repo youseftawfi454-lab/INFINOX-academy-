@@ -2,6 +2,11 @@
 
 import { use, useCallback, useEffect, useState } from 'react';
 import { RefreshCw, SlidersHorizontal, X } from 'lucide-react';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import {
+  getModalBackdropMotionProps,
+  getModalPanelMotionProps,
+} from '@/components/dashboard/modal-motion';
 import { ProblemAlert, TierBadge } from '@/components/ui/StateBlocks';
 import { useLocale, type SupportedLocale } from '@/lib/i18n/locale-context';
 import { AdminGuard } from '@/portals/administration/AdminGuard';
@@ -29,6 +34,9 @@ export default function AdministrationClientsPage({
   const locale: SupportedLocale = raw === 'en' ? 'en' : 'ar';
   const { messages } = useLocale();
   const { user } = useAdminAuth();
+  const shouldReduceMotion = Boolean(useReducedMotion());
+  const backdropMotion = getModalBackdropMotionProps(shouldReduceMotion);
+  const panelMotion = getModalPanelMotionProps(shouldReduceMotion);
 
   const canManageTier = user?.roleCode === 'SUPER_ADMIN' || user?.roleCode === 'ACADEMY_MANAGER';
 
@@ -343,16 +351,28 @@ export default function AdministrationClientsPage({
           </>
         )}
 
-        {overrideTarget ? (
-          <div
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
-            role="dialog"
-            aria-modal="true"
-          >
-            <form
-              onSubmit={(e) => void handleOverrideSubmit(e)}
-              className="w-full max-w-md rounded-card border border-portal-border bg-portal-card p-6 shadow-2xl space-y-4"
+        <AnimatePresence>
+          {overrideTarget ? (
+            <motion.div
+              key={`${overrideTarget.client.id}-${overrideTarget.tierCode}`}
+              initial={backdropMotion.initial}
+              animate={backdropMotion.animate}
+              exit={backdropMotion.exit}
+              transition={backdropMotion.transition}
+              data-modal-backdrop
+              className="fixed inset-0 !m-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+              role="dialog"
+              aria-modal="true"
             >
+              <motion.form
+                initial={panelMotion.initial}
+                animate={panelMotion.animate}
+                exit={panelMotion.exit}
+                transition={panelMotion.transition}
+                data-modal-panel
+                onSubmit={(e) => void handleOverrideSubmit(e)}
+                className="w-full max-w-md will-change-transform rounded-card border border-portal-border bg-portal-card p-6 shadow-2xl space-y-4"
+              >
               <div className="flex items-center justify-between">
                 <h3 className="text-base font-bold text-portal-ink">{messages.admin.tierOverrideTitle}</h3>
                 <button
@@ -413,9 +433,10 @@ export default function AdministrationClientsPage({
                   {messages.dashboard.confirmAction}
                 </button>
               </div>
-            </form>
-          </div>
-        ) : null}
+              </motion.form>
+            </motion.div>
+          ) : null}
+        </AnimatePresence>
       </div>
     </AdminGuard>
   );

@@ -413,7 +413,7 @@
     "volumeLabel": "Volume",
     "qualityLabel": "Stream quality",
     "fullscreenLabel": "Toggle fullscreen",
-    "hlsUnsupported": "Please update your browser or use a modern browser to play this lesson."
+    "hlsUnsupported": "Your current browser does not support protected video playback. Please update your browser or use a supported browser such as Google Chrome to watch this lesson."
   },
   "library": {
     "kicker": "Digital Library",

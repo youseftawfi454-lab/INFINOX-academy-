@@ -1,7 +1,12 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { motion, useReducedMotion } from 'framer-motion';
 import { Loader2, RefreshCw, ShieldCheck, X } from 'lucide-react';
+import {
+  getModalBackdropMotionProps,
+  getModalPanelMotionProps,
+} from '@/components/dashboard/modal-motion';
 import { booksApi } from '@/lib/api/services';
 import type { BookListItem, BookSignedAccessResponse } from '@/lib/api/types';
 import { useLocale } from '@/lib/i18n/locale-context';
@@ -60,15 +65,29 @@ export function ProtectedPdfViewerModal({
       (access.watermark.status === 'PENDING' || access.watermark.status === 'PROCESSING'),
   );
 
+  const shouldReduceMotion = Boolean(useReducedMotion());
+  const backdropMotion = getModalBackdropMotionProps(shouldReduceMotion);
+  const panelMotion = getModalPanelMotionProps(shouldReduceMotion);
+
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/90 p-3 sm:p-6"
+    <motion.div
+      initial={backdropMotion.initial}
+      animate={backdropMotion.animate}
+      transition={backdropMotion.transition}
+      data-modal-backdrop
+      className="fixed inset-0 !m-0 z-50 flex items-center justify-center bg-black/90 p-3 sm:p-6 backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
       aria-label={title}
       onContextMenu={(e) => e.preventDefault()}
     >
-      <div className="flex h-[90vh] w-full max-w-5xl flex-col overflow-hidden rounded-card border border-line-dark bg-[#0c0c0c] shadow-2xl">
+      <motion.div
+        initial={panelMotion.initial}
+        animate={panelMotion.animate}
+        transition={panelMotion.transition}
+        data-modal-panel
+        className="flex h-[90vh] w-full max-w-5xl will-change-transform flex-col overflow-hidden rounded-card border border-line-dark bg-[#0c0c0c] shadow-2xl"
+      >
         {/* Header */}
         <div className="flex items-center justify-between gap-3 border-b border-line-dark px-5 py-3.5">
           <div className="min-w-0">
@@ -170,7 +189,7 @@ export function ProtectedPdfViewerModal({
             </span>
           ) : null}
         </div>
-      </div>
-    </div>
+      </motion.div>
+    </motion.div>
   );
 }

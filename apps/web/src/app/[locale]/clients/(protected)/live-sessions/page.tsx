@@ -10,6 +10,11 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import {
+  getModalBackdropMotionProps,
+  getModalPanelMotionProps,
+} from '@/components/dashboard/modal-motion';
 import { ProtectedVideoPlayer } from '@/components/video/ProtectedVideoPlayer';
 import { PortalCardSkeleton, StatusBadge } from '@/portals/shared/PortalLayoutPrimitives';
 import { EmptyState, ProblemAlert, TierBadge } from '@/components/ui/StateBlocks';
@@ -36,6 +41,9 @@ export default function ClientLiveSessionsPage() {
   const locale: SupportedLocale = params?.locale === 'en' ? 'en' : 'ar';
   const isAr = locale === 'ar';
   const { user } = useClientAuth();
+  const shouldReduceMotion = Boolean(useReducedMotion());
+  const backdropMotion = getModalBackdropMotionProps(shouldReduceMotion);
+  const panelMotion = getModalPanelMotionProps(shouldReduceMotion);
 
   const [sessions, setSessions] = useState<LiveSessionItem[]>([]);
   const [filter, setFilter] = useState<'ALL' | 'LIVE' | 'SCHEDULED' | 'ENDED'>('ALL');
@@ -351,32 +359,47 @@ export default function ClientLiveSessionsPage() {
       )}
 
       {/* Protected Replay Modal */}
-      {replaySession && replaySession.recordingLessonId ? (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
-          role="dialog"
-          aria-modal="true"
-        >
-          <div className="w-full max-w-4xl rounded-card border border-portal-border bg-portal-card p-5 space-y-4">
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="text-sm font-bold text-portal-ink">
-                {isAr ? replaySession.titleAr : replaySession.titleEn}
-              </h3>
-              <button
-                type="button"
-                onClick={() => setReplaySession(null)}
-                className="inline-flex h-8 w-8 items-center justify-center rounded border border-portal-border text-portal-ink"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <ProtectedVideoPlayer
-              lessonId={replaySession.recordingLessonId}
-              title={isAr ? replaySession.titleAr : replaySession.titleEn}
-            />
-          </div>
-        </div>
-      ) : null}
+      <AnimatePresence>
+        {replaySession && replaySession.recordingLessonId ? (
+          <motion.div
+            key={replaySession.id}
+            initial={backdropMotion.initial}
+            animate={backdropMotion.animate}
+            exit={backdropMotion.exit}
+            transition={backdropMotion.transition}
+            data-modal-backdrop
+            className="fixed inset-0 !m-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+            role="dialog"
+            aria-modal="true"
+          >
+            <motion.div
+              initial={panelMotion.initial}
+              animate={panelMotion.animate}
+              exit={panelMotion.exit}
+              transition={panelMotion.transition}
+              data-modal-panel
+              className="w-full max-w-4xl will-change-transform rounded-card border border-portal-border bg-portal-card p-5 space-y-4 shadow-2xl"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-sm font-bold text-portal-ink">
+                  {isAr ? replaySession.titleAr : replaySession.titleEn}
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setReplaySession(null)}
+                  className="inline-flex h-8 w-8 items-center justify-center rounded border border-portal-border text-portal-ink"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+              <ProtectedVideoPlayer
+                lessonId={replaySession.recordingLessonId}
+                title={isAr ? replaySession.titleAr : replaySession.titleEn}
+              />
+            </motion.div>
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
     </div>
   );
 }

@@ -7,6 +7,7 @@ import * as path from 'node:path';
 import { AppException } from '../../common/exceptions/app.exception';
 import { PinoLoggerService } from '../../common/logger/pino-logger.service';
 import type { AppEnv } from '../../config/env.schema';
+import { encodeSegmentHandle } from './stream-envelope';
 
 const SAFE_VIDEO_ID_REGEX = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/;
 const SAFE_SEGMENT_REGEX = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}\.(ts|m4s)$/;
@@ -179,17 +180,16 @@ export class LocalHlsStorageService {
     return realTarget;
   }
 
-  async readRewrittenManifest(videoId: string, signedToken: string): Promise<string> {
+  async readRewrittenManifest(videoId: string): Promise<string> {
     const safeVideoId = this.assertValidVideoId(videoId);
     const manifestPath = await this.resolveExistingRealFile(safeVideoId, 'playlist.m3u8');
     const rawManifest = await readFile(manifestPath, 'utf8');
-    return this.rewriteManifest(rawManifest, safeVideoId, signedToken);
+    return this.rewriteManifest(rawManifest, safeVideoId);
   }
 
-  rewriteManifest(rawManifest: string, safeVideoId: string, signedToken: string): string {
+  rewriteManifest(rawManifest: string, safeVideoId: string): string {
     const encodedVideoId = encodeURIComponent(safeVideoId);
-    const encodedToken = encodeURIComponent(signedToken);
-    const keyUri = `/api/v1/video-stream/${encodedVideoId}/key?tok=${encodedToken}`;
+    const keyUri = `/api/v1/video-stream/${encodedVideoId}/k`;
 
     const lines = rawManifest.replace(/\r\n/g, '\n').split('\n');
     const output: string[] = [];
@@ -215,7 +215,8 @@ export class LocalHlsStorageService {
         if (uriMatch?.[1]) {
           const baseName = path.basename(uriMatch[1].split('?')[0]);
           const safeSegment = this.assertValidSegmentName(baseName);
-          const segmentUri = `/api/v1/video-stream/${encodedVideoId}/segments/${encodeURIComponent(safeSegment)}?tok=${encodedToken}`;
+          const chunkHandle = encodeSegmentHandle(safeSegment);
+          const segmentUri = `/api/v1/video-stream/${encodedVideoId}/c/${chunkHandle}`;
           output.push(line.replace(/URI="[^"]*"/i, `URI="${segmentUri}"`));
           continue;
         }
@@ -237,9 +238,8 @@ export class LocalHlsStorageService {
 
       const segmentBaseName = path.basename(line.split('?')[0]);
       const safeSegment = this.assertValidSegmentName(segmentBaseName);
-      output.push(
-        `/api/v1/video-stream/${encodedVideoId}/segments/${encodeURIComponent(safeSegment)}?tok=${encodedToken}`,
-      );
+      const chunkHandle = encodeSegmentHandle(safeSegment);
+      output.push(`/api/v1/video-stream/${encodedVideoId}/c/${chunkHandle}`);
     }
 
     return output.join('\n');
@@ -277,14 +277,10 @@ export class LocalHlsStorageService {
       });
     }
 
-    const contentType = safeSegment.toLowerCase().endsWith('.m4s')
-      ? 'video/iso.segment'
-      : 'video/mp2t';
-
     return {
       stream: createReadStream(segmentPath),
       sizeBytes: fileStats.size,
-      contentType,
+      contentType: 'application/octet-stream',
     };
   }
 }
