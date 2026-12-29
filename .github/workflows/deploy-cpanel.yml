@@ -206,13 +206,15 @@ jobs:
           CPANEL_USER: ${{ secrets.CPANEL_USER }}
           CPANEL_SSH_PORT: ${{ secrets.CPANEL_SSH_PORT }}
           CPANEL_SSH_KEY: ${{ secrets.CPANEL_SSH_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
           CPANEL_WEB_DIR: ${{ secrets.CPANEL_WEB_DIR }}
           CPANEL_API_DIR: ${{ secrets.CPANEL_API_DIR }}
         run: |
           set -euo pipefail
           SSH_KEY_FILE="$(mktemp)"
+          KNOWN_HOSTS_FILE="$(mktemp)"
           cleanup() {
-            rm -f "${SSH_KEY_FILE}"
+            rm -f "${SSH_KEY_FILE}" "${KNOWN_HOSTS_FILE}"
           }
           trap cleanup EXIT
 
@@ -220,8 +222,16 @@ jobs:
           printf '%s\n' "${CPANEL_SSH_KEY}" | tr -d '\r' > "${SSH_KEY_FILE}"
           chmod 600 "${SSH_KEY_FILE}"
 
-          SSH_OPTS_ARR=(-i "${SSH_KEY_FILE}" -p "${CPANEL_SSH_PORT}" -o StrictHostKeyChecking=accept-new -o BatchMode=yes)
-          SSH_CMD="ssh -i ${SSH_KEY_FILE} -p ${CPANEL_SSH_PORT} -o StrictHostKeyChecking=accept-new -o BatchMode=yes"
+          if [ -n "${SSH_KNOWN_HOSTS:-}" ]; then
+            printf '%s\n' "${SSH_KNOWN_HOSTS}" | tr -d '\r' > "${KNOWN_HOSTS_FILE}"
+            chmod 600 "${KNOWN_HOSTS_FILE}"
+            SSH_OPTS_ARR=(-i "${SSH_KEY_FILE}" -p "${CPANEL_SSH_PORT}" -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=${KNOWN_HOSTS_FILE}" -o BatchMode=yes)
+            SSH_CMD="ssh -i ${SSH_KEY_FILE} -p ${CPANEL_SSH_PORT} -o StrictHostKeyChecking=yes -o UserKnownHostsFile=${KNOWN_HOSTS_FILE} -o BatchMode=yes"
+          else
+            echo "[WARN] SSH_KNOWN_HOSTS secret is not set; falling back to StrictHostKeyChecking=accept-new. Add SSH_KNOWN_HOSTS (from ssh-keyscan -p <PORT> <HOST>) to pin the host key."
+            SSH_OPTS_ARR=(-i "${SSH_KEY_FILE}" -p "${CPANEL_SSH_PORT}" -o StrictHostKeyChecking=accept-new -o BatchMode=yes)
+            SSH_CMD="ssh -i ${SSH_KEY_FILE} -p ${CPANEL_SSH_PORT} -o StrictHostKeyChecking=accept-new -o BatchMode=yes"
+          fi
 
           if [ "${DEPLOY_TARGET}" = "all" ] || [ "${DEPLOY_TARGET}" = "api" ]; then
             API_DIR="${CPANEL_API_DIR%/}"

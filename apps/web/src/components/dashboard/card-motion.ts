@@ -348,3 +348,289 @@ export function getCourseCardHoverAnimation(
     boxShadow: DASHBOARD_CARD_HOVER_SHADOW[accent],
   };
 }
+
+export const CATALOG_CARD_REST_SHADOW_DARK = DASHBOARD_CARD_REST_SHADOW;
+export const CATALOG_CARD_REST_SHADOW_LIGHT =
+  '0 1px 3px 0 rgba(15, 23, 42, 0.08), 0 0 0 1px rgba(15, 23, 42, 0)';
+
+export const CATALOG_CARD_HOVER_SHADOW_DARK: Record<'copper' | 'gold', string> = {
+  copper:
+    '0 20px 42px -16px rgba(0, 0, 0, 0.62), 0 0 26px -8px rgba(255, 106, 0, 0.42)',
+  gold:
+    '0 20px 42px -16px rgba(0, 0, 0, 0.62), 0 0 26px -8px rgba(245, 196, 0, 0.36)',
+};
+
+export const CATALOG_CARD_HOVER_SHADOW_LIGHT: Record<'copper' | 'gold', string> = {
+  copper:
+    '0 18px 36px -14px rgba(15, 23, 42, 0.16), 0 8px 22px -10px rgba(255, 106, 0, 0.28)',
+  gold:
+    '0 18px 36px -14px rgba(15, 23, 42, 0.16), 0 8px 22px -10px rgba(245, 196, 0, 0.3)',
+};
+
+export function getCatalogCardRestShadow(isDark = true): string {
+  return isDark ? CATALOG_CARD_REST_SHADOW_DARK : CATALOG_CARD_REST_SHADOW_LIGHT;
+}
+
+export interface CatalogCardHoverOptions {
+  locked: boolean;
+  isDark?: boolean;
+  reducedMotion?: boolean;
+  liftY?: number;
+  scale?: number;
+}
+
+export function getCatalogCardHoverAnimation({
+  locked,
+  isDark = true,
+  reducedMotion = false,
+  liftY = -5,
+  scale = 1.012,
+}: CatalogCardHoverOptions): CardHoverPreset | undefined {
+  if (reducedMotion) return undefined;
+  const accent: 'copper' | 'gold' = locked ? 'gold' : 'copper';
+  const palette = isDark
+    ? CATALOG_CARD_HOVER_SHADOW_DARK
+    : CATALOG_CARD_HOVER_SHADOW_LIGHT;
+  return {
+    scale,
+    y: liftY,
+    boxShadow: palette[accent],
+  };
+}
+
+export const CATALOG_CARD_ENTRANCE_EASE: readonly [number, number, number, number] = [
+  0.22, 1, 0.36, 1,
+];
+export const CATALOG_CARD_ENTRANCE_DURATION = 0.42;
+export const CATALOG_STAGGER_STEP = 0.075;
+export const CATALOG_STAGGER_DELAY_CHILDREN = 0.05;
+export const CATALOG_STAGGER_MAX_INDEX = 9;
+
+export function getCatalogCardEntranceDelay(index: number): number {
+  if (!Number.isFinite(index) || index <= 0) return 0;
+  return Math.min(Math.floor(index), CATALOG_STAGGER_MAX_INDEX) * CATALOG_STAGGER_STEP;
+}
+
+export interface CatalogGridVariants {
+  [key: string]: {
+    transition?: {
+      staggerChildren: number;
+      delayChildren: number;
+    };
+  };
+  hidden: Record<string, never>;
+  visible: {
+    transition: {
+      staggerChildren: number;
+      delayChildren: number;
+    };
+  };
+}
+
+export function getCatalogGridVariants(reducedMotion = false): CatalogGridVariants {
+  if (reducedMotion) {
+    return {
+      hidden: {},
+      visible: {
+        transition: {
+          staggerChildren: 0,
+          delayChildren: 0,
+        },
+      },
+    };
+  }
+  return {
+    hidden: {},
+    visible: {
+      transition: {
+        staggerChildren: CATALOG_STAGGER_STEP,
+        delayChildren: CATALOG_STAGGER_DELAY_CHILDREN,
+      },
+    },
+  };
+}
+
+export interface CatalogCardEntrancePreset {
+  initial: { opacity: number; y: number; scale: number } | false;
+  animate: { opacity: number; y: number; scale: number };
+  exit: {
+    opacity: number;
+    y?: number;
+    scale?: number;
+    transition: { duration: number; ease?: readonly [number, number, number, number] };
+  };
+  transition: {
+    duration: number;
+    delay: number;
+    ease?: readonly [number, number, number, number];
+  };
+}
+
+export function getCatalogCardEntranceProps(
+  index: number,
+  reducedMotion = false,
+): CatalogCardEntrancePreset {
+  if (reducedMotion) {
+    return {
+      initial: false,
+      animate: { opacity: 1, y: 0, scale: 1 },
+      exit: {
+        opacity: 0,
+        transition: { duration: 0.14 },
+      },
+      transition: {
+        duration: 0,
+        delay: 0,
+      },
+    };
+  }
+
+  return {
+    initial: { opacity: 0, y: 22, scale: 0.95 },
+    animate: { opacity: 1, y: 0, scale: 1 },
+    exit: {
+      opacity: 0,
+      y: -8,
+      scale: 0.96,
+      transition: { duration: 0.2, ease: [0.4, 0, 1, 1] },
+    },
+    transition: {
+      duration: CATALOG_CARD_ENTRANCE_DURATION,
+      delay: CATALOG_STAGGER_DELAY_CHILDREN + getCatalogCardEntranceDelay(index),
+      ease: CATALOG_CARD_ENTRANCE_EASE,
+    },
+  };
+}
+
+export const CATALOG_HOVER_EASE: readonly [number, number, number, number] = [
+  0.22, 1, 0.36, 1,
+];
+export const CATALOG_HOVER_SPRING = {
+  type: 'spring' as const,
+  stiffness: 260,
+  damping: 28,
+  mass: 0.85,
+};
+export const CATALOG_HOVER_SHADOW_DURATION = 0.38;
+
+export function getCatalogCardHoverTransition(reducedMotion = false) {
+  if (reducedMotion) return { duration: 0 };
+  return {
+    ...CATALOG_HOVER_SPRING,
+    boxShadow: { duration: CATALOG_HOVER_SHADOW_DURATION, ease: CATALOG_HOVER_EASE },
+  };
+}
+
+export function getCatalogCardSheenVariants(reducedMotion = false) {
+  if (reducedMotion) {
+    return {
+      rest: { scaleX: 1, opacity: 0 },
+      hover: { scaleX: 1, opacity: 0 },
+    };
+  }
+  return {
+    rest: {
+      scaleX: 0.35,
+      opacity: 0,
+      transition: { duration: 0.28, ease: CATALOG_HOVER_EASE },
+    },
+    hover: {
+      scaleX: 1,
+      opacity: 1,
+      transition: { duration: 0.4, ease: CATALOG_HOVER_EASE },
+    },
+  };
+}
+
+export function getCatalogCardBannerGlowVariants(reducedMotion = false) {
+  if (reducedMotion) {
+    return {
+      rest: { opacity: 0 },
+      hover: { opacity: 0 },
+    };
+  }
+  return {
+    rest: {
+      opacity: 0,
+      transition: { duration: 0.32, ease: CATALOG_HOVER_EASE },
+    },
+    hover: {
+      opacity: 1,
+      transition: { duration: 0.42, ease: CATALOG_HOVER_EASE },
+    },
+  };
+}
+
+export function getCatalogCardArrowVariants(isRtl: boolean, reducedMotion = false) {
+  if (reducedMotion) {
+    return {
+      rest: { x: 0 },
+      hover: { x: 0 },
+    };
+  }
+  return {
+    rest: { x: 0, transition: CATALOG_HOVER_SPRING },
+    hover: { x: isRtl ? -4 : 4, transition: CATALOG_HOVER_SPRING },
+  };
+}
+
+export function getCatalogCardIconVariants(reducedMotion = false) {
+  if (reducedMotion) {
+    return {
+      rest: { scale: 1, y: 0 },
+      hover: { scale: 1, y: 0 },
+    };
+  }
+  return {
+    rest: { scale: 1, y: 0, transition: CATALOG_HOVER_SPRING },
+    hover: { scale: 1.07, y: -1, transition: CATALOG_HOVER_SPRING },
+  };
+}
+
+export type CatalogCardHoverState = {
+  y: number;
+  scale: number;
+  boxShadow: string;
+  transition: ReturnType<typeof getCatalogCardHoverTransition>;
+};
+
+export interface CatalogCardHoverVariants {
+  [key: string]: CatalogCardHoverState;
+  rest: CatalogCardHoverState;
+}
+
+export function getCatalogCardHoverVariants({
+  locked,
+  isDark = true,
+  reducedMotion = false,
+  liftY = -5,
+  scale = 1.014,
+}: CatalogCardHoverOptions): CatalogCardHoverVariants {
+  const restShadow = getCatalogCardRestShadow(isDark);
+  const transition = getCatalogCardHoverTransition(reducedMotion);
+  const restState: CatalogCardHoverState = {
+    y: 0,
+    scale: 1,
+    boxShadow: restShadow,
+    transition,
+  };
+  const hoverPreset = getCatalogCardHoverAnimation({
+    locked,
+    isDark,
+    reducedMotion,
+    liftY,
+    scale,
+  });
+
+  if (!hoverPreset) {
+    return { rest: restState };
+  }
+
+  return {
+    rest: restState,
+    hover: {
+      ...hoverPreset,
+      transition,
+    },
+  };
+}

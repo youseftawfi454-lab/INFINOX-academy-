@@ -16,6 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import { InfinoxWordmark } from '@/components/layout/FloatingHeader';
+import { ViewTransition } from '@/components/layout/ViewTransition';
 import { ProblemAlert, QrCodeCanvas, TierBadge } from '@/components/ui/StateBlocks';
 import {
   ENFORCE_MANDATORY_MFA,
@@ -766,7 +767,9 @@ export function PortalShellFrame({
           </div>
         </header>
 
-        <main className="flex-1 px-4 py-6 pb-24 sm:px-6 lg:px-8 lg:pb-10">{children}</main>
+        <main className="flex-1 px-4 py-6 pb-24 sm:px-6 lg:px-8 lg:pb-10">
+          <ViewTransition variant="portal">{children}</ViewTransition>
+        </main>
 
         <nav
           className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-4 border-t border-portal-border bg-portal-sidebar/95 backdrop-blur lg:hidden"

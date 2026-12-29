@@ -45,7 +45,7 @@ export class EngagementController {
   @Get('admin/announcements')
   @AllowedPortals(PortalType.ADMINISTRATION)
   @Roles('SUPER_ADMIN', 'ACADEMY_MANAGER', 'CONTENT_EDITOR')
-  @RequirePermissions('announcements:manage')
+  @RequirePermissions('engagement:manage')
   @ApiOperation({ summary: 'List all announcements for administration portal' })
   listAdminAnnouncements(@Query() query: ListAnnouncementsQueryDto) {
     return this.engagementService.listAdminAnnouncements(query);
@@ -54,7 +54,7 @@ export class EngagementController {
   @Post('admin/announcements')
   @AllowedPortals(PortalType.ADMINISTRATION)
   @Roles('SUPER_ADMIN', 'ACADEMY_MANAGER', 'CONTENT_EDITOR')
-  @RequirePermissions('announcements:manage')
+  @RequirePermissions('engagement:manage')
   @ApiOperation({ summary: 'Create a portal/tier targeted announcement' })
   createAnnouncement(
     @Body() dto: CreateAnnouncementDto,
@@ -66,7 +66,7 @@ export class EngagementController {
   @Patch('admin/announcements/:id')
   @AllowedPortals(PortalType.ADMINISTRATION)
   @Roles('SUPER_ADMIN', 'ACADEMY_MANAGER', 'CONTENT_EDITOR')
-  @RequirePermissions('announcements:manage')
+  @RequirePermissions('engagement:manage')
   @ApiOperation({ summary: 'Update a portal/tier targeted announcement' })
   updateAnnouncement(
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
@@ -79,7 +79,7 @@ export class EngagementController {
   @Delete('admin/announcements/:id')
   @AllowedPortals(PortalType.ADMINISTRATION)
   @Roles('SUPER_ADMIN', 'ACADEMY_MANAGER', 'CONTENT_EDITOR')
-  @RequirePermissions('announcements:manage')
+  @RequirePermissions('engagement:manage')
   @ApiOperation({ summary: 'Delete an announcement' })
   deleteAnnouncement(
     @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
@@ -102,7 +102,7 @@ export class EngagementController {
   @Get('admin/loyalty/settings')
   @AllowedPortals(PortalType.ADMINISTRATION)
   @Roles('SUPER_ADMIN', 'ACADEMY_MANAGER')
-  @RequirePermissions('loyalty:manage')
+  @RequirePermissions('engagement:manage')
   @ApiOperation({ summary: 'Read global loyalty and contest settings' })
   getLoyaltySettings() {
     return this.engagementService.getLoyaltySettings();
@@ -111,7 +111,7 @@ export class EngagementController {
   @Put('admin/loyalty/settings')
   @AllowedPortals(PortalType.ADMINISTRATION)
   @Roles('SUPER_ADMIN', 'ACADEMY_MANAGER')
-  @RequirePermissions('loyalty:manage')
+  @RequirePermissions('engagement:manage')
   @ApiOperation({ summary: 'Update global loyalty points and contest toggle' })
   updateLoyaltySettings(
     @Body() dto: UpdateLoyaltySettingDto,
@@ -123,7 +123,7 @@ export class EngagementController {
   @Post('admin/loyalty/adjust')
   @AllowedPortals(PortalType.ADMINISTRATION)
   @Roles('SUPER_ADMIN', 'ACADEMY_MANAGER')
-  @RequirePermissions('loyalty:manage')
+  @RequirePermissions('engagement:manage')
   @ApiOperation({ summary: 'Manually adjust a client loyalty balance or award a badge' })
   adminAdjustLoyalty(
     @Body() dto: AdminAdjustLoyaltyDto,

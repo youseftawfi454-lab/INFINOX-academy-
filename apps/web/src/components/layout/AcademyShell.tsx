@@ -17,8 +17,11 @@ import {
   User,
   X,
 } from 'lucide-react';
+import { motion, useReducedMotion } from 'framer-motion';
 import { InfinoxWordmark } from './FloatingHeader';
 import { FloatingSupportAndFooter } from './FloatingSupportAndFooter';
+import { ViewTransition } from './ViewTransition';
+import { getTabIndicatorTransition } from './view-transition-motion';
 import { ENFORCE_MANDATORY_MFA } from '@/lib/api/types';
 import { useAuth } from '@/lib/auth/auth-context';
 import { useLocale, type SupportedLocale } from '@/lib/i18n/locale-context';
@@ -37,6 +40,8 @@ export function AcademyShell({
   const { user, logout, mfaSetupRequired } = useAuth();
   const pathname = usePathname();
   const router = useRouter();
+  const shouldReduceMotion = Boolean(useReducedMotion());
+  const navIndicatorTransition = getTabIndicatorTransition(shouldReduceMotion);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [isNavigating, setIsNavigating] = useState(false);
   const prefetchedRef = useRef<Set<string>>(new Set());
@@ -183,12 +188,20 @@ export function AcademyShell({
                   onTouchStart={() => handleWarmLink(item.href)}
                   onClick={() => handleLinkClick(item.href)}
                   aria-current={active ? 'page' : undefined}
-                  className={`inline-flex items-center gap-1.5 whitespace-nowrap text-sm transition-colors ${
+                  className={`relative inline-flex items-center gap-1.5 whitespace-nowrap py-1 text-sm transition-colors ${
                     active ? 'font-bold text-gold-cta' : 'font-medium text-portal-secondary hover:text-gold-cta'
                   }`}
                 >
                   <Icon className="h-4 w-4" aria-hidden="true" />
                   <span>{item.label}</span>
+                  {active ? (
+                    <motion.span
+                      layoutId="academy-nav-active-bar"
+                      transition={navIndicatorTransition}
+                      aria-hidden="true"
+                      className="absolute inset-x-0 -bottom-[22px] h-[2px] rounded-full bg-gold-cta"
+                    />
+                  ) : null}
                 </Link>
               );
             })}
@@ -279,7 +292,7 @@ export function AcademyShell({
           isNavigating ? 'opacity-60 pointer-events-none' : 'opacity-100'
         }`}
       >
-        {children}
+        <ViewTransition variant="public">{children}</ViewTransition>
       </main>
 
       <FloatingSupportAndFooter />

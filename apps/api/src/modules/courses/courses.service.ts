@@ -760,17 +760,46 @@ export class CoursesService {
     }
 
     const courseId = lesson.module.courseId;
-    const isCompleted = dto.completionPercent >= 90;
+    const enrollment = await this.prisma.enrollment.findUnique({
+      where: { userId_courseId: { userId: actor.userId, courseId } },
+      select: { id: true, completedAt: true },
+    });
+    if (!enrollment) {
+      throw new AppException({
+        code: 'ENROLLMENT_REQUIRED',
+        title: 'Enrollment Required',
+        detail: 'You must be enrolled in this course before recording lesson progress.',
+        status: HttpStatus.FORBIDDEN,
+      });
+    }
+
+    const now = new Date();
+    const isCompletedNow = dto.completionPercent >= 90;
 
     return this.prisma.$transaction(async (tx) => {
+      const existingProgress = await tx.lessonProgress.findUnique({
+        where: { userId_lessonId: { userId: actor.userId, lessonId } },
+        select: { isCompleted: true, completedAt: true, completionPercent: true },
+      });
+      const keepCompleted = Boolean(existingProgress?.isCompleted);
+      const nextIsCompleted = keepCompleted || isCompletedNow;
+      const nextCompletionPercent = keepCompleted
+        ? Math.max(existingProgress?.completionPercent ?? 0, dto.completionPercent)
+        : dto.completionPercent;
+      const nextCompletedAt = keepCompleted
+        ? (existingProgress?.completedAt ?? now)
+        : isCompletedNow
+          ? now
+          : null;
+
       const progress = await tx.lessonProgress.upsert({
         where: { userId_lessonId: { userId: actor.userId, lessonId } },
         update: {
           watchedSeconds: dto.watchedSeconds,
           lastPositionSeconds: dto.lastPositionSeconds,
-          completionPercent: dto.completionPercent,
-          isCompleted,
-          completedAt: isCompleted ? new Date() : null,
+          completionPercent: nextCompletionPercent,
+          isCompleted: nextIsCompleted,
+          completedAt: nextCompletedAt,
         },
         create: {
           userId: actor.userId,
@@ -778,8 +807,8 @@ export class CoursesService {
           watchedSeconds: dto.watchedSeconds,
           lastPositionSeconds: dto.lastPositionSeconds,
           completionPercent: dto.completionPercent,
-          isCompleted,
-          completedAt: isCompleted ? new Date() : null,
+          isCompleted: isCompletedNow,
+          completedAt: isCompletedNow ? now : null,
         },
       });
 
@@ -802,8 +831,10 @@ export class CoursesService {
         where: { userId: actor.userId, courseId },
         data: {
           progressPercent: coursePct,
-          lastAccessedAt: new Date(),
-          ...(coursePct >= 100 ? { completedAt: new Date() } : {}),
+          lastAccessedAt: now,
+          ...(coursePct >= 100
+            ? { completedAt: enrollment.completedAt ?? now }
+            : { completedAt: null }),
         },
       });
 

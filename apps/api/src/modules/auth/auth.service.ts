@@ -335,12 +335,12 @@ export class AuthService {
       });
     }
 
-    // Never allow passwordless external SSO to bypass mandatory 2FA.
-    if (user.role.requireMfa && user.mfaEnabled) {
+    // Never allow passwordless external SSO to bypass enabled 2FA.
+    if (user.mfaEnabled) {
       throw new AppException({
         code: 'AUTH_MFA_REQUIRED_FOR_SSO',
         title: 'Additional Verification Required',
-        detail: 'Accounts with mandatory 2FA must sign in via the Academy MFA login flow.',
+        detail: 'Accounts with 2FA enabled must sign in via the Academy MFA login flow.',
         status: HttpStatus.FORBIDDEN,
       });
     }
@@ -428,7 +428,9 @@ export class AuthService {
     });
 
     const session = await this.issueSession(user.id, meta, false, PortalType.CLIENTS);
-    const isDevOrTest = process.env.NODE_ENV === 'development' || process.env.NODE_ENV === 'test';
+    const nodeEnv = this.config.get('NODE_ENV', { infer: true }) ?? process.env.NODE_ENV;
+    const isDevOrTest =
+      process.env.NODE_ENV !== 'production' && (nodeEnv === 'development' || nodeEnv === 'test');
 
     return {
       session,
@@ -445,9 +447,7 @@ export class AuthService {
     | { mfaRequired: true; mfaChallengeToken: string; recommendMfa: false; portalType: PortalType }
     | { mfaRequired: false; session: IssuedSession }
   > {
-    const lookupEmail = dto.email.trim().toLowerCase() === 'admin'
-      ? 'admin@infinox-academy.local'
-      : dto.email.trim().toLowerCase();
+    const lookupEmail = dto.email.trim().toLowerCase();
 
     const user = await this.prisma.user.findUnique({
       where: { email: lookupEmail },
@@ -1060,7 +1060,9 @@ export class AuthService {
       },
     });
 
-    const isDevOrTest = process.env.NODE_ENV === 'development' || process.env.NODE_ENV === 'test';
+    const nodeEnv = this.config.get('NODE_ENV', { infer: true }) ?? process.env.NODE_ENV;
+    const isDevOrTest =
+      process.env.NODE_ENV !== 'production' && (nodeEnv === 'development' || nodeEnv === 'test');
     return {
       sent: true,
       ...(isDevOrTest ? { devEmailVerificationToken: rawToken } : {}),
@@ -1095,7 +1097,9 @@ export class AuthService {
       requestId: meta.requestId,
     });
 
-    const isDevOrTest = process.env.NODE_ENV === 'development' || process.env.NODE_ENV === 'test';
+    const nodeEnv = this.config.get('NODE_ENV', { infer: true }) ?? process.env.NODE_ENV;
+    const isDevOrTest =
+      process.env.NODE_ENV !== 'production' && (nodeEnv === 'development' || nodeEnv === 'test');
     return {
       requested: true,
       ...(isDevOrTest ? { devPasswordResetToken: rawToken } : {}),

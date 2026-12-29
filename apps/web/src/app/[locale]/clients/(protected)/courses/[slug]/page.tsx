@@ -18,6 +18,12 @@ import {
   ShieldCheck,
   Trash2,
 } from 'lucide-react';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import {
+  getTabIndicatorTransition,
+  getTabPanelTransitionProps,
+} from '@/components/layout/view-transition-motion';
+import { AnimatedCheckmark } from '@/components/ui/AnimatedCheckmark';
 import { ProtectedVideoPlayer } from '@/components/video/ProtectedVideoPlayer';
 import { ProblemAlert, StatusBadge, TierBadge } from '@/components/ui/StateBlocks';
 import { PortalCardSkeleton } from '@/portals/shared/PortalLayoutPrimitives';
@@ -102,6 +108,7 @@ export default function ClientCoursePlayerPage() {
   const [error, setError] = useState<unknown>(null);
   const [enrolling, setEnrolling] = useState(false);
   const [markingComplete, setMarkingComplete] = useState(false);
+  const [justCompletedId, setJustCompletedId] = useState<string | null>(null);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
 
   // Notes state
@@ -115,6 +122,9 @@ export default function ClientCoursePlayerPage() {
   const [questionText, setQuestionText] = useState('');
   const [questionSaving, setQuestionSaving] = useState(false);
   const [activeTab, setActiveTab] = useState<'notes' | 'qa'>('notes');
+  const shouldReduceMotion = Boolean(useReducedMotion());
+  const tabPanelMotion = getTabPanelTransitionProps(shouldReduceMotion);
+  const tabIndicatorTransition = getTabIndicatorTransition(shouldReduceMotion);
 
   const allLessons = useMemo(() => {
     if (!course) return [];
@@ -262,6 +272,7 @@ export default function ClientCoursePlayerPage() {
         completionPercent: 100,
       });
       setCompletedMap((prev) => ({ ...prev, [activeLesson.id]: true }));
+      setJustCompletedId(activeLesson.id);
       setProgressPct(Math.round(res.courseProgressPercent ?? progressPct));
       setActionNotice(isAr ? 'تم تسجيل إكمال الدرس وتحديث نسبة إنجازك.' : 'Lesson marked complete.');
     } catch (err) {
@@ -284,6 +295,7 @@ export default function ClientCoursePlayerPage() {
       .then((res) => {
         if (res.progress.isCompleted) {
           setCompletedMap((prev) => ({ ...prev, [activeLesson.id]: true }));
+          setJustCompletedId((prev) => prev ?? activeLesson.id);
         }
         setProgressPct(Math.round(res.courseProgressPercent));
       })
@@ -375,12 +387,21 @@ export default function ClientCoursePlayerPage() {
 
       <ProblemAlert error={error} />
 
-      {actionNotice ? (
-        <div className="flex items-center gap-2 rounded-card border border-emerald-500/40 bg-emerald-500/10 p-3.5 text-xs text-emerald-400">
-          <CheckCircle2 className="h-4 w-4 shrink-0" />
-          <span>{actionNotice}</span>
-        </div>
-      ) : null}
+      <AnimatePresence>
+        {actionNotice ? (
+          <motion.div
+            key={actionNotice}
+            initial={{ opacity: 0, y: -6, scale: 0.99 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -6 }}
+            transition={{ duration: 0.22 }}
+            className="flex items-center gap-2 rounded-card border border-emerald-500/40 bg-emerald-500/10 p-3.5 text-xs text-emerald-400"
+          >
+            <AnimatedCheckmark completed pulse className="h-4 w-4 shrink-0" />
+            <span>{actionNotice}</span>
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
 
       {loading ? (
         <PortalCardSkeleton rows={4} />
@@ -493,7 +514,20 @@ export default function ClientCoursePlayerPage() {
                           : 'bg-gold-cta text-ink-onGold hover:bg-gold-hover'
                       } disabled:opacity-75`}
                     >
-                      <CheckCircle2 className="h-4 w-4" />
+                      <AnimatePresence mode="wait" initial={false}>
+                        {markingComplete ? (
+                          <Loader2 key="loading" className="h-4 w-4 animate-spin" />
+                        ) : completedMap[activeLesson.id] ? (
+                          <AnimatedCheckmark
+                            key={`done-${activeLesson.id}`}
+                            completed
+                            pulse={justCompletedId === activeLesson.id}
+                            className="h-4 w-4"
+                          />
+                        ) : (
+                          <CheckCircle2 key="idle" className="h-4 w-4" />
+                        )}
+                      </AnimatePresence>
                       <span>
                         {completedMap[activeLesson.id]
                           ? isAr
@@ -555,31 +589,55 @@ export default function ClientCoursePlayerPage() {
                   <button
                     type="button"
                     onClick={() => setActiveTab('notes')}
-                    className={`inline-flex items-center gap-1.5 rounded-cta px-3.5 py-2 text-xs font-bold ${
+                    className={`relative inline-flex items-center gap-1.5 rounded-cta px-3.5 py-2 text-xs font-bold transition-colors ${
                       activeTab === 'notes'
-                        ? 'bg-gold-cta text-ink-onGold'
+                        ? 'text-ink-onGold'
                         : 'text-portal-secondary hover:bg-portal-hover'
                     }`}
                   >
-                    <NotebookPen className="h-3.5 w-3.5" />
-                    <span>{isAr ? `ملاحظات الدرس (${notes.length})` : `Lesson Notes (${notes.length})`}</span>
+                    {activeTab === 'notes' ? (
+                      <motion.span
+                        layoutId="course-detail-tab-pill"
+                        transition={tabIndicatorTransition}
+                        aria-hidden="true"
+                        className="absolute inset-0 rounded-cta bg-gold-cta"
+                      />
+                    ) : null}
+                    <NotebookPen className="relative z-10 h-3.5 w-3.5" />
+                    <span className="relative z-10">{isAr ? `ملاحظات الدرس (${notes.length})` : `Lesson Notes (${notes.length})`}</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => setActiveTab('qa')}
-                    className={`inline-flex items-center gap-1.5 rounded-cta px-3.5 py-2 text-xs font-bold ${
+                    className={`relative inline-flex items-center gap-1.5 rounded-cta px-3.5 py-2 text-xs font-bold transition-colors ${
                       activeTab === 'qa'
-                        ? 'bg-gold-cta text-ink-onGold'
+                        ? 'text-ink-onGold'
                         : 'text-portal-secondary hover:bg-portal-hover'
                     }`}
                   >
-                    <MessageSquarePlus className="h-3.5 w-3.5" />
-                    <span>{isAr ? `اسأل المحاضر (${questions.length})` : `Ask Instructor (${questions.length})`}</span>
+                    {activeTab === 'qa' ? (
+                      <motion.span
+                        layoutId="course-detail-tab-pill"
+                        transition={tabIndicatorTransition}
+                        aria-hidden="true"
+                        className="absolute inset-0 rounded-cta bg-gold-cta"
+                      />
+                    ) : null}
+                    <MessageSquarePlus className="relative z-10 h-3.5 w-3.5" />
+                    <span className="relative z-10">{isAr ? `اسأل المحاضر (${questions.length})` : `Ask Instructor (${questions.length})`}</span>
                   </button>
                 </div>
 
+                <AnimatePresence mode="wait" initial={false}>
                 {activeTab === 'notes' ? (
-                  <div className="space-y-4">
+                  <motion.div
+                    key="course-notes-tab"
+                    initial={tabPanelMotion.initial}
+                    animate={tabPanelMotion.animate}
+                    exit={tabPanelMotion.exit}
+                    transition={tabPanelMotion.transition}
+                    className="space-y-4"
+                  >
                     <form onSubmit={handleSaveNote} className="space-y-2.5">
                       <textarea
                         rows={2}
@@ -637,9 +695,16 @@ export default function ClientCoursePlayerPage() {
                         ))}
                       </ul>
                     )}
-                  </div>
+                  </motion.div>
                 ) : (
-                  <div className="space-y-4">
+                  <motion.div
+                    key="course-qa-tab"
+                    initial={tabPanelMotion.initial}
+                    animate={tabPanelMotion.animate}
+                    exit={tabPanelMotion.exit}
+                    transition={tabPanelMotion.transition}
+                    className="space-y-4"
+                  >
                     <form onSubmit={handleAskQuestion} className="space-y-2.5">
                       <textarea
                         rows={3}
@@ -698,8 +763,9 @@ export default function ClientCoursePlayerPage() {
                         ))}
                       </ul>
                     )}
-                  </div>
+                  </motion.div>
                 )}
+                </AnimatePresence>
               </section>
             ) : null}
           </div>
@@ -740,15 +806,22 @@ export default function ClientCoursePlayerPage() {
                           }`}
                         >
                           <div className="flex items-center gap-2 min-w-0">
-                            {locked ? (
-                              <Lock className="h-3.5 w-3.5 shrink-0 text-portal-muted" />
-                            ) : done ? (
-                              <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
-                            ) : lesson.hasProtectedVideo ? (
-                              <Play className="h-3.5 w-3.5 shrink-0 text-gold-cta" />
-                            ) : (
-                              <FileText className="h-3.5 w-3.5 shrink-0 text-copper-amber" />
-                            )}
+                            <AnimatePresence mode="wait" initial={false}>
+                              {locked ? (
+                                <Lock key="locked" className="h-3.5 w-3.5 shrink-0 text-portal-muted" />
+                              ) : done ? (
+                                <AnimatedCheckmark
+                                  key="done"
+                                  completed
+                                  pulse={justCompletedId === lesson.id}
+                                  className="h-3.5 w-3.5 shrink-0 text-emerald-400"
+                                />
+                              ) : lesson.hasProtectedVideo ? (
+                                <Play key="video" className="h-3.5 w-3.5 shrink-0 text-gold-cta" />
+                              ) : (
+                                <FileText key="text" className="h-3.5 w-3.5 shrink-0 text-copper-amber" />
+                              )}
+                            </AnimatePresence>
                             <span className="truncate">
                               {isAr ? lesson.titleAr : lesson.titleEn}
                             </span>

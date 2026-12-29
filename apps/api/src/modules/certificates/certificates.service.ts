@@ -1,5 +1,10 @@
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
-import { CertificateDisplayMode, SecuritySeverity } from '@prisma/client';
+import {
+  CertificateDisplayMode,
+  PublishStatus,
+  QuizAttemptStatus,
+  SecuritySeverity,
+} from '@prisma/client';
 import { createHash, randomBytes } from 'node:crypto';
 import * as QRCode from 'qrcode';
 import { AuditLogService } from '../../common/audit/audit-log.service';
@@ -111,6 +116,26 @@ export class CertificatesService {
       return null;
     }
 
+    const publishedQuizzes = await this.prisma.quiz.findMany({
+      where: { courseId, publishStatus: PublishStatus.PUBLISHED },
+      select: { id: true },
+    });
+    if (publishedQuizzes.length > 0) {
+      const passedAttempts = await this.prisma.quizAttempt.findMany({
+        where: {
+          userId,
+          quizId: { in: publishedQuizzes.map((q) => q.id) },
+          status: QuizAttemptStatus.SUBMITTED,
+          passed: true,
+        },
+        select: { quizId: true },
+        distinct: ['quizId'],
+      });
+      if (passedAttempts.length < publishedQuizzes.length) {
+        return null;
+      }
+    }
+
     const serialCode = this.generateSerialCode();
     const issuedAt = new Date();
     const verificationHash = createHash('sha256')
@@ -198,7 +223,6 @@ export class CertificatesService {
       courseTitleEn: cert.course.titleEn,
       issuedAt: cert.issuedAt.toISOString(),
       revokedAt: cert.revokedAt?.toISOString() ?? null,
-      revokeReason: cert.revokedAt ? cert.revokeReason : null,
       qrVerifyUrl,
       qrCodeDataUrl,
     };

@@ -180,6 +180,19 @@ export class QuizzesService {
       });
     }
 
+    const enrollment = await this.prisma.enrollment.findUnique({
+      where: { userId_courseId: { userId: actor.userId, courseId: quiz.courseId } },
+      select: { id: true },
+    });
+    if (!enrollment) {
+      throw new AppException({
+        code: 'ENROLLMENT_REQUIRED',
+        title: 'Enrollment Required',
+        detail: 'You must be enrolled in this course before starting this quiz.',
+        status: HttpStatus.FORBIDDEN,
+      });
+    }
+
     const tierMaxAttempts = user.accountTier.entitlement?.quizMaxAttempts ?? null;
     const effectiveMaxAttempts =
       tierMaxAttempts !== null && quiz.maxAttempts !== null
@@ -198,6 +211,25 @@ export class QuizzesService {
         detail: `You have reached the maximum allowed attempts (${effectiveMaxAttempts}) for this quiz.`,
         status: HttpStatus.CONFLICT,
       });
+    }
+
+    const cooldownHours = user.accountTier.entitlement?.quizCooldownHours ?? 0;
+    const lastAttempt = existingAttempts[0];
+    if (
+      cooldownHours > 0 &&
+      lastAttempt &&
+      lastAttempt.status !== QuizAttemptStatus.IN_PROGRESS &&
+      lastAttempt.passed === false
+    ) {
+      const referenceTime = lastAttempt.submittedAt ?? lastAttempt.startedAt;
+      if (referenceTime && Date.now() < referenceTime.getTime() + cooldownHours * 60 * 60 * 1000) {
+        throw new AppException({
+          code: 'QUIZ_COOLDOWN_ACTIVE',
+          title: 'Cooldown Active',
+          detail: `Please wait ${cooldownHours} hours after your last failed attempt before retrying.`,
+          status: HttpStatus.TOO_MANY_REQUESTS,
+        });
+      }
     }
 
     const nextAttemptNumber = (existingAttempts[0]?.attemptNumber ?? 0) + 1;
@@ -275,8 +307,8 @@ export class QuizzesService {
     const now = new Date();
     const isTimedOut = now.getTime() > attempt.deadlineAt.getTime();
     if (isTimedOut) {
-      await this.prisma.quizAttempt.update({
-        where: { id: attempt.id },
+      await this.prisma.quizAttempt.updateMany({
+        where: { id: attempt.id, status: QuizAttemptStatus.IN_PROGRESS },
         data: { status: QuizAttemptStatus.TIMED_OUT, submittedAt: now, passed: false },
       });
       throw new AppException({
@@ -354,12 +386,8 @@ export class QuizzesService {
       : QuizAttemptStatus.SUBMITTED;
 
     const updatedAttempt = await this.prisma.$transaction(async (tx) => {
-      await tx.quizAnswer.deleteMany({ where: { attemptId: attempt.id } });
-      if (answerRows.length > 0) {
-        await tx.quizAnswer.createMany({ data: answerRows });
-      }
-      return tx.quizAttempt.update({
-        where: { id: attempt.id },
+      const claimed = await tx.quizAttempt.updateMany({
+        where: { id: attempt.id, status: QuizAttemptStatus.IN_PROGRESS },
         data: {
           status: nextStatus,
           submittedAt: now,
@@ -369,6 +397,20 @@ export class QuizzesService {
           passed,
         },
       });
+      if (claimed.count === 0) {
+        throw new AppException({
+          code: 'QUIZ_ALREADY_SUBMITTED',
+          title: 'Attempt Closed',
+          detail: 'This quiz attempt has already been submitted or closed.',
+          status: HttpStatus.CONFLICT,
+        });
+      }
+
+      await tx.quizAnswer.deleteMany({ where: { attemptId: attempt.id } });
+      if (answerRows.length > 0) {
+        await tx.quizAnswer.createMany({ data: answerRows });
+      }
+      return tx.quizAttempt.findUniqueOrThrow({ where: { id: attempt.id } });
     });
 
     // Certificates must NEVER auto-issue when essays are still awaiting manual instructor grading.
@@ -587,6 +629,25 @@ export class QuizzesService {
     const passed = scorePercent >= attempt.quiz.passScorePercent;
 
     const updated = await this.prisma.$transaction(async (tx) => {
+      const claimed = await tx.quizAttempt.updateMany({
+        where: { id: attempt.id, status: QuizAttemptStatus.PENDING_MANUAL_REVIEW },
+        data: {
+          status: QuizAttemptStatus.SUBMITTED,
+          earnedPoints,
+          totalPoints,
+          scorePercent,
+          passed,
+        },
+      });
+      if (claimed.count === 0) {
+        throw new AppException({
+          code: 'QUIZ_ATTEMPT_NOT_PENDING_REVIEW',
+          title: 'Not Pending Review',
+          detail: 'Only attempts in PENDING_MANUAL_REVIEW can be graded manually.',
+          status: HttpStatus.CONFLICT,
+        });
+      }
+
       for (const eq of essayQuestions) {
         const g = gradeMap.get(eq.id)!;
         const isPassPart = g.awardedPoints >= Math.ceil(eq.points * 0.5);
@@ -615,16 +676,7 @@ export class QuizzesService {
         });
       }
 
-      return tx.quizAttempt.update({
-        where: { id: attempt.id },
-        data: {
-          status: QuizAttemptStatus.SUBMITTED,
-          earnedPoints,
-          totalPoints,
-          scorePercent,
-          passed,
-        },
-      });
+      return tx.quizAttempt.findUniqueOrThrow({ where: { id: attempt.id } });
     });
 
     if (this.auditLog) {

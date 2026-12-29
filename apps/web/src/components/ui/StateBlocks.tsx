@@ -30,6 +30,7 @@ import {
 } from '@/components/dashboard/modal-motion';
 import {
   getTableContainerMotionProps,
+  getTableRowLayoutTransition,
   getTableRowMotionProps,
 } from '@/components/dashboard/table-motion';
 import type { AccountTierCode } from '@/lib/api/types';
@@ -371,6 +372,7 @@ export function PortalTable({
 }) {
   const shouldReduceMotion = Boolean(useReducedMotion());
   const containerMotion = getTableContainerMotionProps(shouldReduceMotion);
+  const rowLayoutTransition = getTableRowLayoutTransition(shouldReduceMotion);
 
   const flattenedChildren: React.ReactNode[] = [];
   const collectChildren = (node: React.ReactNode) => {
@@ -394,10 +396,15 @@ export function PortalTable({
       return (
         <motion.tr
           key={child.key ?? idx}
+          layout="position"
           initial={rowMotion.initial}
           animate={rowMotion.animate}
-          transition={rowMotion.transition}
-          {...(trProps as Omit<HTMLMotionProps<'tr'>, 'initial' | 'animate' | 'transition'>)}
+          exit={rowMotion.exit}
+          transition={{ ...rowMotion.transition, layout: rowLayoutTransition }}
+          {...(trProps as Omit<
+            HTMLMotionProps<'tr'>,
+            'initial' | 'animate' | 'exit' | 'transition' | 'layout'
+          >)}
         />
       );
     }
@@ -422,7 +429,7 @@ export function PortalTable({
           </tr>
         </thead>
         <tbody className="divide-y divide-portal-border">
-          {animatedRows}
+          <AnimatePresence>{animatedRows}</AnimatePresence>
         </tbody>
       </table>
     </motion.div>

@@ -21,6 +21,9 @@ export interface FxboWebhookQueueProcessor {
  * and a persistent Dead-Letter Queue (DLQ) in PostgreSQL (`webhook_events.status = DEAD_LETTER`)
  * plus a Redis DLQ mirror (`fxbo:webhook:dlq`) for ops alerting.
  */
+const MAX_WEBHOOK_REDIS_LIST_LENGTH = 1000;
+const WEBHOOK_REDIS_LIST_TTL_SECONDS = 7 * 24 * 60 * 60;
+
 @Injectable()
 export class FxboWebhookQueueService {
   readonly maxAttempts: number;
@@ -59,7 +62,10 @@ export class FxboWebhookQueueService {
 
     if (this.redis.isConnected()) {
       try {
-        await this.redis.getClient().lpush('fxbo:webhook:pending', JSON.stringify(jobPayload));
+        const client = this.redis.getClient();
+        await client.lpush('fxbo:webhook:pending', JSON.stringify(jobPayload));
+        await client.ltrim('fxbo:webhook:pending', 0, MAX_WEBHOOK_REDIS_LIST_LENGTH - 1);
+        await client.expire('fxbo:webhook:pending', WEBHOOK_REDIS_LIST_TTL_SECONDS);
       } catch {
         // Redis tracking outage must not block durable DB-backed retry processing.
         this.logger.warn({ event: 'fxbo_queue_redis_tracking_failed', webhookEventId }, 'FxboWebhookQueue');
@@ -89,13 +95,19 @@ export class FxboWebhookQueueService {
       return 'RETRYING';
     }
 
-    await this.prisma.webhookEvent.update({
-      where: { id: job.webhookEventId },
+    const claimed = await this.prisma.webhookEvent.updateMany({
+      where: {
+        id: job.webhookEventId,
+        status: { in: [WebhookStatus.PENDING, WebhookStatus.RETRYING] },
+      },
       data: {
         status: WebhookStatus.PROCESSING,
         retryCount: job.attempt - 1,
       },
     });
+    if (claimed.count === 0) {
+      return 'PROCESSED';
+    }
 
     try {
       await this.processor(job.webhookEventId);
@@ -123,7 +135,8 @@ export class FxboWebhookQueueService {
         });
         if (this.redis.isConnected()) {
           try {
-            await this.redis.getClient().lpush(
+            const client = this.redis.getClient();
+            await client.lpush(
               'fxbo:webhook:dlq',
               JSON.stringify({
                 webhookEventId: job.webhookEventId,
@@ -132,6 +145,8 @@ export class FxboWebhookQueueService {
                 errorCode: sanitizedError,
               }),
             );
+            await client.ltrim('fxbo:webhook:dlq', 0, MAX_WEBHOOK_REDIS_LIST_LENGTH - 1);
+            await client.expire('fxbo:webhook:dlq', WEBHOOK_REDIS_LIST_TTL_SECONDS);
           } catch {
             // Database DEAD_LETTER status remains authoritative.
           }

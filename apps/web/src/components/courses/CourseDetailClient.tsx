@@ -27,6 +27,8 @@ import { isSafeHttpUrl } from '@/lib/security/safe-text';
 import { ProtectedVideoPlayer } from '@/components/video/ProtectedVideoPlayer';
 import { SafeArticleRenderer } from '@/components/courses/SafeArticleRenderer';
 import { LessonNotesPanel } from '@/components/courses/LessonNotesPanel';
+import { AnimatePresence } from 'framer-motion';
+import { AnimatedCheckmark } from '@/components/ui/AnimatedCheckmark';
 import { EmptyState, ProblemAlert, TierBadge } from '@/components/ui/StateBlocks';
 
 function formatDuration(seconds?: number | null): string {
@@ -84,6 +86,7 @@ export function CourseDetailClient({
 
   const [enrolling, setEnrolling] = useState(false);
   const [markingComplete, setMarkingComplete] = useState(false);
+  const [justCompletedId, setJustCompletedId] = useState<string | null>(null);
   const [progressPercent, setProgressPercent] = useState<number>(
     initialCourse?.progressPercent ?? 0,
   );
@@ -180,6 +183,7 @@ export function CourseDetailClient({
         completionPercent: 100,
       });
       setCompletedLessonIds((prev) => new Set(prev).add(activeLesson.id));
+      setJustCompletedId(activeLesson.id);
       if (typeof res.courseProgressPercent === 'number') {
         setProgressPercent(res.courseProgressPercent);
       } else if (allLessons.length > 0) {
@@ -339,7 +343,7 @@ export function CourseDetailClient({
               </button>
             ) : (
               <div className="flex items-center justify-center gap-1.5 rounded-cta border border-emerald-500/40 bg-emerald-950/30 py-2.5 text-xs font-semibold text-emerald-400">
-                <CheckCircle2 className="h-4 w-4" />
+                <AnimatedCheckmark completed className="h-4 w-4" />
                 <span>{messages.courses.enrolledBadge}</span>
               </div>
             )}
@@ -384,11 +388,20 @@ export function CourseDetailClient({
                           : 'bg-gold-cta text-ink-onGold hover:bg-gold-hover'
                       }`}
                     >
-                      {markingComplete ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      ) : (
-                        <CheckCircle2 className="h-3.5 w-3.5" />
-                      )}
+                      <AnimatePresence mode="wait" initial={false}>
+                        {markingComplete ? (
+                          <Loader2 key="loading" className="h-3.5 w-3.5 animate-spin" />
+                        ) : isActiveLessonDone ? (
+                          <AnimatedCheckmark
+                            key={`done-${activeLesson.id}`}
+                            completed
+                            pulse={justCompletedId === activeLesson.id}
+                            className="h-3.5 w-3.5"
+                          />
+                        ) : (
+                          <CheckCircle2 key="idle" className="h-3.5 w-3.5" />
+                        )}
+                      </AnimatePresence>
                       <span>
                         {isActiveLessonDone
                           ? messages.courses.completedLabel
@@ -506,15 +519,22 @@ export function CourseDetailClient({
                                 }`}
                               >
                                 <span className="mt-0.5 shrink-0">
-                                  {completed ? (
-                                    <CheckCircle2 className="h-4 w-4 text-emerald-400" />
-                                  ) : !unlocked ? (
-                                    <Lock className="h-4 w-4 text-portal-muted" />
-                                  ) : lesson.hasProtectedVideo ? (
-                                    <PlayCircle className="h-4 w-4 text-copper-amber" />
-                                  ) : (
-                                    <FileText className="h-4 w-4 text-portal-secondary" />
-                                  )}
+                                  <AnimatePresence mode="wait" initial={false}>
+                                    {completed ? (
+                                      <AnimatedCheckmark
+                                        key="completed"
+                                        completed
+                                        pulse={justCompletedId === lesson.id}
+                                        className="h-4 w-4 text-emerald-400"
+                                      />
+                                    ) : !unlocked ? (
+                                      <Lock key="locked" className="h-4 w-4 text-portal-muted" />
+                                    ) : lesson.hasProtectedVideo ? (
+                                      <PlayCircle key="video" className="h-4 w-4 text-copper-amber" />
+                                    ) : (
+                                      <FileText key="text" className="h-4 w-4 text-portal-secondary" />
+                                    )}
+                                  </AnimatePresence>
                                 </span>
                                 <div className="min-w-0 flex-1 space-y-1">
                                   <p className="text-xs font-medium leading-snug">{title}</p>

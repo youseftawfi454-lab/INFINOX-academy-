@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from 'next';
 import { cookies } from 'next/headers';
 import { Cairo, IBM_Plex_Sans_Arabic, JetBrains_Mono } from 'next/font/google';
 import { AuthProvider } from '@/lib/auth/auth-context';
+import { MotionProvider } from '@/components/layout/MotionProvider';
 import { LocaleProvider } from '@/lib/i18n/locale-context';
 import { ThemeProvider } from '@/lib/theme/theme-context';
 import {
@@ -116,7 +117,9 @@ export default async function RootLayout({ children }: { children: React.ReactNo
       <body className="min-h-screen bg-[var(--bg-canvas)] font-arabic text-[var(--text-primary)] antialiased">
         <ThemeProvider initialTheme={initialTheme}>
           <LocaleProvider initialLocale={initialLocale}>
-            <AuthProvider>{children}</AuthProvider>
+            <MotionProvider>
+              <AuthProvider>{children}</AuthProvider>
+            </MotionProvider>
           </LocaleProvider>
         </ThemeProvider>
       </body>

@@ -3,6 +3,7 @@ import {
   InstructorComplianceStatus,
   PortalType,
   Prisma,
+  PublishStatus,
   QuestionStatus,
   ReviewStatus,
   SecuritySeverity,
@@ -59,7 +60,6 @@ export class InstructorsService {
         where,
         select: {
           id: true,
-          userId: true,
           bioAr: true,
           bioEn: true,
           specialtyAr: true,
@@ -68,8 +68,13 @@ export class InstructorsService {
           isVerified: true,
           isActive: true,
           createdAt: true,
-          user: { select: { id: true, fullName: true, shortName: true, academyId: true } },
-          _count: { select: { courses: true, liveSessions: true } },
+          user: { select: { fullName: true, shortName: true } },
+          _count: {
+            select: {
+              courses: { where: { publishStatus: PublishStatus.PUBLISHED } },
+              liveSessions: true,
+            },
+          },
         },
         orderBy: { [sortField]: query.sortOrder },
         skip,
@@ -86,7 +91,6 @@ export class InstructorsService {
       where: { id },
       select: {
         id: true,
-        userId: true,
         bioAr: true,
         bioEn: true,
         specialtyAr: true,
@@ -96,8 +100,9 @@ export class InstructorsService {
         isActive: true,
         createdAt: true,
         updatedAt: true,
-        user: { select: { id: true, fullName: true, shortName: true, academyId: true } },
+        user: { select: { fullName: true, shortName: true } },
         courses: {
+          where: { publishStatus: PublishStatus.PUBLISHED },
           select: {
             id: true,
             slug: true,
@@ -137,13 +142,25 @@ export class InstructorsService {
   }
 
   async create(dto: CreateInstructorDto, actor: AuthenticatedUser) {
-    const user = await this.prisma.user.findUnique({ where: { id: dto.userId } });
+    const user = await this.prisma.user.findUnique({
+      where: { id: dto.userId },
+      include: { role: true },
+    });
     if (!user) {
       throw new AppException({
         code: 'USER_NOT_FOUND',
         title: 'User Not Found',
         detail: 'Target user does not exist.',
         status: HttpStatus.NOT_FOUND,
+      });
+    }
+
+    if (user.role.code === 'SUPER_ADMIN' || user.role.code === 'ACADEMY_MANAGER') {
+      throw new AppException({
+        code: 'RBAC_FORBIDDEN',
+        title: 'Protected Role',
+        detail: 'Cannot overwrite SUPER_ADMIN or ACADEMY_MANAGER role by creating an instructor profile.',
+        status: HttpStatus.FORBIDDEN,
       });
     }
 
@@ -162,10 +179,16 @@ export class InstructorsService {
     });
 
     const created = await this.prisma.$transaction(async (tx) => {
-      await tx.user.update({
-        where: { id: dto.userId },
-        data: { roleId: instructorRole.id },
-      });
+      if (user.roleId !== instructorRole.id) {
+        await tx.user.update({
+          where: { id: dto.userId },
+          data: { roleId: instructorRole.id },
+        });
+        await tx.refreshToken.updateMany({
+          where: { userId: dto.userId, revokedAt: null },
+          data: { revokedAt: new Date(), revokedReason: 'ROLE_CHANGED' },
+        });
+      }
 
       return tx.instructor.create({
         data: {

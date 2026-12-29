@@ -305,7 +305,37 @@ export class UsersService {
       });
     }
 
+    if (
+      (target.role.code === 'SUPER_ADMIN' || role.code === 'SUPER_ADMIN') &&
+      actor.roleCode !== 'SUPER_ADMIN'
+    ) {
+      throw new AppException({
+        code: 'RBAC_FORBIDDEN',
+        title: 'Forbidden',
+        detail: 'Only a SUPER_ADMIN can assign or modify a SUPER_ADMIN role.',
+        status: HttpStatus.FORBIDDEN,
+      });
+    }
+
     const updated = await this.prisma.$transaction(async (tx) => {
+      if (
+        target.role.code === 'SUPER_ADMIN' &&
+        role.code !== 'SUPER_ADMIN' &&
+        target.status === UserStatus.ACTIVE
+      ) {
+        const activeAdmins = await tx.user.count({
+          where: { role: { code: 'SUPER_ADMIN' }, status: UserStatus.ACTIVE },
+        });
+        if (activeAdmins <= 1) {
+          throw new AppException({
+            code: 'LAST_SUPER_ADMIN_LOCKOUT',
+            title: 'Protected Account',
+            detail: 'Cannot demote the last active SUPER_ADMIN account.',
+            status: HttpStatus.CONFLICT,
+          });
+        }
+      }
+
       const row = await tx.user.update({
         where: { id: targetId },
         data: { roleId: role.id },

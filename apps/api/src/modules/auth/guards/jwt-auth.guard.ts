@@ -138,19 +138,114 @@ export class JwtAuthGuard implements CanActivate {
     return { token: undefined, candidatePortals };
   }
 
-  async canActivate(context: ExecutionContext): Promise<boolean> {
-    const isPublic = this.reflector.getAllAndOverride<boolean>(IS_PUBLIC_KEY, [
-      context.getHandler(),
-      context.getClass(),
-    ]);
-    if (isPublic) return true;
+  private async tryAuthenticateOptional(
+    request: Request & { user?: AuthenticatedUser },
+    allowedPortals?: PortalType[],
+  ): Promise<void> {
+    try {
+      const explicitPortal = this.resolveExplicitPortal(request);
+      const { token, candidatePortals } = this.extractTokenAndPortals(
+        request,
+        explicitPortal,
+        allowedPortals,
+      );
+      if (!token) {
+        return;
+      }
 
+      const expectedAudiences = this.resolvePortalAudiences(candidatePortals);
+      const payload = await this.jwtService.verifyAsync<AccessTokenPayload>(token, {
+        secret: this.config.get('JWT_ACCESS_SECRET', { infer: true }),
+        issuer: this.config.get('JWT_ISSUER', { infer: true }),
+        audience:
+          expectedAudiences.length === 1
+            ? expectedAudiences[0]
+            : (expectedAudiences as [string, ...string[]]),
+      });
+
+      if (payload.type !== 'access' || !payload.sub || !payload.sid) {
+        return;
+      }
+
+      const user = await this.prisma.user.findUnique({
+        where: { id: payload.sub },
+        include: {
+          role: {
+            include: {
+              rolePermissions: {
+                include: { permission: true },
+              },
+            },
+          },
+          accountTier: true,
+        },
+      });
+
+      if (!user || user.status === UserStatus.SUSPENDED || user.status === UserStatus.LOCKED) {
+        return;
+      }
+
+      const tokenPortal =
+        payload.portalType ?? getDefaultPortalForRole(user.role.code) ?? PortalType.CLIENTS;
+      if (
+        !candidatePortals.includes(tokenPortal) ||
+        !isRoleAllowedInPortal(user.role.code, tokenPortal)
+      ) {
+        return;
+      }
+
+      const activeSession = await this.prisma.refreshToken.findFirst({
+        where: {
+          userId: user.id,
+          familyId: payload.sid,
+          portalType: tokenPortal,
+          revokedAt: null,
+          expiresAt: { gt: new Date() },
+        },
+        select: { id: true },
+      });
+
+      if (!activeSession) {
+        return;
+      }
+
+      request.user = {
+        userId: user.id,
+        academyId: user.academyId,
+        sessionId: payload.sid,
+        portalType: tokenPortal,
+        roleCode: user.role.code,
+        permissions: user.role.rolePermissions.map((rp) => rp.permission.code),
+        accountTierCode: user.accountTier.code,
+        tierRank: user.accountTier.rank,
+        status: user.status,
+        preferredTheme: user.preferredTheme,
+        mfaEnabled: user.mfaEnabled,
+        mfaVerified: Boolean(payload.mfa),
+        requireMfa: user.role.requireMfa,
+        recommendMfa: user.role.recommendMfa,
+      };
+    } catch {
+      // Optional authentication on @Public() routes must never reject anonymous or expired visitors.
+    }
+  }
+
+  async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest<Request & { user?: AuthenticatedUser }>();
-    const explicitPortal = this.resolveExplicitPortal(request);
     const allowedPortals = this.reflector.getAllAndOverride<PortalType[] | undefined>(
       ALLOWED_PORTALS_KEY,
       [context.getHandler(), context.getClass()],
     );
+    const isPublic = this.reflector.getAllAndOverride<boolean>(IS_PUBLIC_KEY, [
+      context.getHandler(),
+      context.getClass(),
+    ]);
+    if (isPublic) {
+      await this.tryAuthenticateOptional(request, allowedPortals);
+      return true;
+    }
+
+    const explicitPortal = this.resolveExplicitPortal(request);
 
     const { token, candidatePortals } = this.extractTokenAndPortals(
       request,

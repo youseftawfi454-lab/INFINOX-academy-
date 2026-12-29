@@ -23,15 +23,19 @@ import type {
   ClientCourseListItem,
   ClientTradingPlatform,
 } from '@/portals/clients/types';
-import { motion, useReducedMotion } from 'framer-motion';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import {
-  DASHBOARD_CARD_REST_SHADOW,
-  DASHBOARD_CARD_SPRING,
-  getCourseCardEntranceMotionProps,
-  getCourseCardHoverAnimation,
+  getCatalogCardArrowVariants,
+  getCatalogCardEntranceProps,
+  getCatalogCardHoverAnimation,
+  getCatalogCardHoverTransition,
+  getCatalogCardRestShadow,
+  getCatalogCardSheenVariants,
+  getCatalogGridVariants,
   getDashboardCardTapAnimation,
 } from '@/components/dashboard/card-motion';
 import { useLocale, type SupportedLocale } from '@/lib/i18n/locale-context';
+import { useTheme } from '@/lib/theme/theme-context';
 import { getTierRank, isSafeHttpUrl } from '@/lib/security/safe-text';
 
 const LEARNING_TRACKS: Array<{
@@ -83,6 +87,7 @@ export default function ClientCoursesPage() {
   const locale: SupportedLocale = params?.locale === 'en' ? 'en' : 'ar';
   const isAr = locale === 'ar';
   const { dir } = useLocale();
+  const { isDark } = useTheme();
   const { user } = useClientAuth();
 
   const [courses, setCourses] = useState<ClientCourseListItem[]>([]);
@@ -97,6 +102,10 @@ export default function ClientCoursesPage() {
   const ArrowIcon = dir === 'rtl' ? ArrowLeft : ArrowRight;
   const userRank = getTierRank(user?.accountTierCode ?? 'ACADEMY_FREE');
   const shouldReduceMotion = Boolean(useReducedMotion());
+  const restShadow = getCatalogCardRestShadow(isDark);
+  const hoverTransition = getCatalogCardHoverTransition(shouldReduceMotion);
+  const sheenVariants = getCatalogCardSheenVariants(shouldReduceMotion);
+  const arrowVariants = getCatalogCardArrowVariants(dir === 'rtl', shouldReduceMotion);
   const cardTap = getDashboardCardTapAnimation(shouldReduceMotion);
 
   useEffect(() => {
@@ -251,34 +260,76 @@ export default function ClientCoursesPage() {
           }}
         />
       ) : (
-        <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
-          {courses.map((course, idx) => {
-            const locked = getTierRank(course.requiredTier) > userRank;
-            const platforms = course.targetPlatforms ?? [];
-            const trackMeta = LEARNING_TRACKS.find((t) => t.code === course.level.code);
-            const entranceMotion = getCourseCardEntranceMotionProps(idx, shouldReduceMotion);
-            const hoverAnimation = getCourseCardHoverAnimation(locked, shouldReduceMotion);
+        <motion.div
+          variants={getCatalogGridVariants(shouldReduceMotion)}
+          initial="hidden"
+          animate="visible"
+          data-catalog-grid="portal-courses"
+          className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3"
+        >
+          <AnimatePresence mode="popLayout">
+            {courses.map((course, idx) => {
+              const locked = getTierRank(course.requiredTier) > userRank;
+              const platforms = course.targetPlatforms ?? [];
+              const trackMeta = LEARNING_TRACKS.find((t) => t.code === course.level.code);
+              const entranceMotion = getCatalogCardEntranceProps(idx, shouldReduceMotion);
+              const hoverAnimation = getCatalogCardHoverAnimation({
+                locked,
+                isDark,
+                reducedMotion: shouldReduceMotion,
+                liftY: -5,
+                scale: 1.014,
+              });
+              const cardHoverVariants = {
+                rest: {
+                  y: 0,
+                  scale: 1,
+                  boxShadow: restShadow,
+                  transition: hoverTransition,
+                },
+                ...(hoverAnimation
+                  ? {
+                      hover: {
+                        ...hoverAnimation,
+                        transition: hoverTransition,
+                      },
+                    }
+                  : {}),
+              };
 
-            return (
-              <motion.div
-                key={course.id}
-                initial={entranceMotion.initial}
-                whileInView={entranceMotion.whileInView}
-                viewport={entranceMotion.viewport}
-                transition={entranceMotion.transition}
-                className="h-full will-change-transform"
-                data-course-card-entrance={idx}
-              >
+              return (
+                <motion.div
+                  key={course.id}
+                  layout="position"
+                  initial={entranceMotion.initial}
+                  animate={entranceMotion.animate}
+                  exit={entranceMotion.exit}
+                  transition={entranceMotion.transition}
+                  className="h-full will-change-transform"
+                  data-course-card-entrance={idx}
+                >
                 <motion.article
-                  initial={{ boxShadow: DASHBOARD_CARD_REST_SHADOW }}
-                  whileHover={hoverAnimation}
+                  variants={cardHoverVariants}
+                  initial="rest"
+                  animate="rest"
+                  whileHover={hoverAnimation ? 'hover' : undefined}
                   whileTap={cardTap}
-                  transition={DASHBOARD_CARD_SPRING}
                   data-course-card={course.slug}
-                  className={`flex h-full flex-col justify-between will-change-transform rounded-card border border-portal-border bg-portal-card p-5 transition-colors duration-200 ${
+                  className={`group relative flex h-full flex-col justify-between overflow-hidden will-change-transform rounded-card border border-portal-border bg-portal-card p-5 transition-colors duration-300 ${
                     locked ? 'hover:border-gold-cta/60' : 'hover:border-copper-core/70'
                   }`}
                 >
+                  {!shouldReduceMotion ? (
+                    <motion.div
+                      aria-hidden="true"
+                      variants={sheenVariants}
+                      className={`pointer-events-none absolute inset-x-0 top-0 z-10 h-[2px] origin-center will-change-transform ${
+                        locked
+                          ? 'bg-[linear-gradient(90deg,transparent_0%,#F5C400_35%,#FFD952_50%,#F5C400_65%,transparent_100%)]'
+                          : 'bg-[linear-gradient(90deg,transparent_0%,#FF6A00_35%,#F5C400_50%,#FF9A2E_65%,transparent_100%)]'
+                      }`}
+                    />
+                  ) : null}
                   <div className="space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span
@@ -358,15 +409,18 @@ export default function ClientCoursesPage() {
                     >
                       <ShieldCheck className="h-3.5 w-3.5" />
                       <span>{isAr ? 'دخول الكورس المحمي' : 'Open Protected Course'}</span>
-                      <ArrowIcon className="h-3.5 w-3.5" />
+                      <motion.span variants={arrowVariants} className="inline-flex">
+                        <ArrowIcon className="h-3.5 w-3.5" />
+                      </motion.span>
                     </Link>
                   )}
                 </div>
                 </motion.article>
               </motion.div>
-            );
-          })}
-        </div>
+              );
+            })}
+          </AnimatePresence>
+        </motion.div>
       )}
     </div>
   );

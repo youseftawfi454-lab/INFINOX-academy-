@@ -5,7 +5,7 @@ const booleanFromString = z
   .transform((value) => value === true || value === 'true' || value === '1');
 
 const baseEnvSchema = z.object({
-  NODE_ENV: z.enum(['development', 'test', 'staging', 'production']).default('development'),
+  NODE_ENV: z.enum(['development', 'test', 'staging', 'production']).default('production'),
   PORT: z.coerce.number().int().min(1).max(65535).default(4000),
   APP_NAME: z.string().min(3).max(120).default('INFINOX Trading Academy API'),
   CORS_ALLOWED_ORIGINS: z

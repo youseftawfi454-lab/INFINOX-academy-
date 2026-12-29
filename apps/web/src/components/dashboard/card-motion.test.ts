@@ -1,6 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  CATALOG_CARD_ENTRANCE_DURATION,
+  CATALOG_CARD_ENTRANCE_EASE,
+  CATALOG_CARD_HOVER_SHADOW_DARK,
+  CATALOG_CARD_HOVER_SHADOW_LIGHT,
+  CATALOG_CARD_REST_SHADOW_DARK,
+  CATALOG_CARD_REST_SHADOW_LIGHT,
+  CATALOG_HOVER_EASE,
+  CATALOG_HOVER_SHADOW_DURATION,
+  CATALOG_HOVER_SPRING,
+  CATALOG_STAGGER_DELAY_CHILDREN,
+  CATALOG_STAGGER_MAX_INDEX,
+  CATALOG_STAGGER_STEP,
   COURSE_CARD_ENTRANCE_DURATION,
   COURSE_CARD_ENTRANCE_MAX_INDEX,
   COURSE_CARD_ENTRANCE_STAGGER_STEP,
@@ -16,6 +28,17 @@ import {
   KPI_ENTRANCE_STAGGER_STEP,
   KPI_VIEWPORT_OPTIONS,
   formatKpiCountUpFrame,
+  getCatalogCardArrowVariants,
+  getCatalogCardBannerGlowVariants,
+  getCatalogCardEntranceDelay,
+  getCatalogCardEntranceProps,
+  getCatalogCardHoverAnimation,
+  getCatalogCardHoverTransition,
+  getCatalogCardHoverVariants,
+  getCatalogCardIconVariants,
+  getCatalogCardRestShadow,
+  getCatalogCardSheenVariants,
+  getCatalogGridVariants,
   getCourseCardEntranceDelay,
   getCourseCardEntranceMotionProps,
   getCourseCardHoverAnimation,
@@ -243,4 +266,143 @@ test('course card hover uses copper glow for unlocked, gold for locked, and disa
   assert.equal(locked.boxShadow, DASHBOARD_CARD_HOVER_SHADOW.gold);
   assert.equal(getCourseCardHoverAnimation(false, true), undefined);
   assert.equal(getCourseCardHoverAnimation(true, true), undefined);
+});
+
+test('catalog card rest and hover shadows adapt to dark/light mode and locked state', () => {
+  assert.equal(getCatalogCardRestShadow(true), CATALOG_CARD_REST_SHADOW_DARK);
+  assert.equal(getCatalogCardRestShadow(false), CATALOG_CARD_REST_SHADOW_LIGHT);
+
+  const darkUnlocked = getCatalogCardHoverAnimation({ locked: false, isDark: true });
+  const darkLocked = getCatalogCardHoverAnimation({ locked: true, isDark: true });
+  const lightUnlocked = getCatalogCardHoverAnimation({ locked: false, isDark: false });
+  const lightLocked = getCatalogCardHoverAnimation({ locked: true, isDark: false });
+
+  assert.ok(darkUnlocked && darkLocked && lightUnlocked && lightLocked);
+  assert.equal(darkUnlocked.y, -5);
+  assert.equal(darkUnlocked.scale, 1.012);
+  assert.equal(darkUnlocked.boxShadow, CATALOG_CARD_HOVER_SHADOW_DARK.copper);
+  assert.equal(darkLocked.boxShadow, CATALOG_CARD_HOVER_SHADOW_DARK.gold);
+  assert.equal(lightUnlocked.boxShadow, CATALOG_CARD_HOVER_SHADOW_LIGHT.copper);
+  assert.equal(lightLocked.boxShadow, CATALOG_CARD_HOVER_SHADOW_LIGHT.gold);
+  assert.notEqual(darkUnlocked.boxShadow, getCatalogCardRestShadow(true));
+  assert.notEqual(lightUnlocked.boxShadow, getCatalogCardRestShadow(false));
+});
+
+test('catalog card hover respects custom lift/scale and disables under reduced motion', () => {
+  const portal = getCatalogCardHoverAnimation({
+    locked: false,
+    isDark: true,
+    liftY: -4,
+    scale: 1.015,
+  });
+  assert.ok(portal);
+  assert.equal(portal.y, -4);
+  assert.equal(portal.scale, 1.015);
+  assert.equal(
+    getCatalogCardHoverAnimation({ locked: false, isDark: true, reducedMotion: true }),
+    undefined,
+  );
+  assert.equal(
+    getCatalogCardHoverAnimation({ locked: true, isDark: false, reducedMotion: true }),
+    undefined,
+  );
+});
+
+test('getCatalogCardEntranceDelay staggers monotonically and caps at max index', () => {
+  assert.equal(getCatalogCardEntranceDelay(-3), 0);
+  assert.equal(getCatalogCardEntranceDelay(0), 0);
+  assert.equal(getCatalogCardEntranceDelay(1), CATALOG_STAGGER_STEP);
+  assert.equal(getCatalogCardEntranceDelay(3), 3 * CATALOG_STAGGER_STEP);
+  assert.equal(
+    getCatalogCardEntranceDelay(100),
+    CATALOG_STAGGER_MAX_INDEX * CATALOG_STAGGER_STEP,
+  );
+});
+
+test('getCatalogGridVariants returns stagger timings and zeroes them under reduced motion', () => {
+  const normal = getCatalogGridVariants(false);
+  assert.equal(normal.visible.transition.staggerChildren, CATALOG_STAGGER_STEP);
+  assert.equal(normal.visible.transition.delayChildren, CATALOG_STAGGER_DELAY_CHILDREN);
+
+  const reduced = getCatalogGridVariants(true);
+  assert.equal(reduced.visible.transition.staggerChildren, 0);
+  assert.equal(reduced.visible.transition.delayChildren, 0);
+});
+
+test('getCatalogCardEntranceProps applies uniform staggered opacity/y/scale entrance and disables under reduced motion', () => {
+  const first = getCatalogCardEntranceProps(0, false);
+  const third = getCatalogCardEntranceProps(2, false);
+
+  assert.notEqual(first.initial, false);
+  if (first.initial !== false) {
+    assert.equal(first.initial.opacity, 0);
+    assert.ok(first.initial.y > 0 && first.initial.y <= 24);
+    assert.ok(first.initial.scale >= 0.94 && first.initial.scale < 1);
+  }
+  assert.deepEqual(first.animate, { opacity: 1, y: 0, scale: 1 });
+  assert.equal(first.transition.duration, CATALOG_CARD_ENTRANCE_DURATION);
+  assert.equal(first.transition.delay, CATALOG_STAGGER_DELAY_CHILDREN);
+  assert.deepEqual(first.transition.ease, CATALOG_CARD_ENTRANCE_EASE);
+  assert.ok(third.transition.delay > first.transition.delay);
+  assert.equal(
+    third.transition.delay,
+    CATALOG_STAGGER_DELAY_CHILDREN + 2 * CATALOG_STAGGER_STEP,
+  );
+
+  const reduced = getCatalogCardEntranceProps(4, true);
+  assert.equal(reduced.initial, false);
+  assert.deepEqual(reduced.animate, { opacity: 1, y: 0, scale: 1 });
+  assert.equal(reduced.transition.duration, 0);
+  assert.equal(reduced.transition.delay, 0);
+});
+
+test('catalog hover spring is smooth and coordinates shadow, sheen, banner glow, and RTL arrow variants', () => {
+  assert.equal(CATALOG_HOVER_SPRING.type, 'spring');
+  assert.ok(CATALOG_HOVER_SPRING.damping >= 26 && CATALOG_HOVER_SPRING.stiffness < DASHBOARD_CARD_SPRING.stiffness);
+
+  const transition = getCatalogCardHoverTransition(false);
+  assert.ok('boxShadow' in transition);
+  assert.equal(transition.boxShadow.duration, CATALOG_HOVER_SHADOW_DURATION);
+  assert.deepEqual(transition.boxShadow.ease, CATALOG_HOVER_EASE);
+  assert.deepEqual(getCatalogCardHoverTransition(true), { duration: 0 });
+
+  const sheen = getCatalogCardSheenVariants(false);
+  assert.equal(sheen.rest.opacity, 0);
+  assert.equal(sheen.hover.opacity, 1);
+  assert.equal(sheen.hover.scaleX, 1);
+  assert.equal(getCatalogCardSheenVariants(true).hover.opacity, 0);
+
+  const glow = getCatalogCardBannerGlowVariants(false);
+  assert.equal(glow.rest.opacity, 0);
+  assert.equal(glow.hover.opacity, 1);
+  assert.equal(getCatalogCardBannerGlowVariants(true).hover.opacity, 0);
+
+  assert.ok(getCatalogCardArrowVariants(true, false).hover.x < 0);
+  assert.ok(getCatalogCardArrowVariants(false, false).hover.x > 0);
+  assert.equal(getCatalogCardArrowVariants(true, true).hover.x, 0);
+});
+
+test('getCatalogCardHoverVariants and getCatalogCardIconVariants unify lift, shadow glow, and reduced motion', () => {
+  const unlockedDark = getCatalogCardHoverVariants({ locked: false, isDark: true });
+  assert.equal(unlockedDark.rest.y, 0);
+  assert.equal(unlockedDark.rest.scale, 1);
+  assert.equal(unlockedDark.rest.boxShadow, CATALOG_CARD_REST_SHADOW_DARK);
+  assert.ok(unlockedDark.hover);
+  assert.equal(unlockedDark.hover.y, -5);
+  assert.equal(unlockedDark.hover.scale, 1.014);
+  assert.equal(unlockedDark.hover.boxShadow, CATALOG_CARD_HOVER_SHADOW_DARK.copper);
+
+  const lockedLight = getCatalogCardHoverVariants({ locked: true, isDark: false });
+  assert.equal(lockedLight.rest.boxShadow, CATALOG_CARD_REST_SHADOW_LIGHT);
+  assert.ok(lockedLight.hover);
+  assert.equal(lockedLight.hover.boxShadow, CATALOG_CARD_HOVER_SHADOW_LIGHT.gold);
+
+  const reduced = getCatalogCardHoverVariants({ locked: false, isDark: true, reducedMotion: true });
+  assert.equal(reduced.hover, undefined);
+  assert.deepEqual(reduced.rest.transition, { duration: 0 });
+
+  const icon = getCatalogCardIconVariants(false);
+  assert.ok(icon.hover.scale > 1 && icon.hover.y < 0);
+  assert.equal(getCatalogCardIconVariants(true).hover.scale, 1);
+  assert.equal(getCatalogCardIconVariants(true).hover.y, 0);
 });

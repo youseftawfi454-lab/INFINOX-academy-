@@ -27,7 +27,9 @@ import {
 } from '@/components/dashboard/modal-motion';
 import {
   getTableContainerMotionProps,
+  getTableEmptyStateMotionProps,
   getTableMobileCardMotionProps,
+  getTableRowLayoutTransition,
   getTableRowMotionProps,
 } from '@/components/dashboard/table-motion';
 
@@ -263,91 +265,104 @@ export function ResponsiveDataTable<T extends { id?: string }>({
 }) {
   const shouldReduceMotion = Boolean(useReducedMotion());
   const containerMotion = getTableContainerMotionProps(shouldReduceMotion);
-
-  if (rows.length === 0) {
-    return (
-      <motion.div
-        initial={containerMotion.initial}
-        animate={containerMotion.animate}
-        transition={containerMotion.transition}
-        className="rounded-card border border-portal-border bg-portal-card px-6 py-12 text-center"
-      >
-        <Inbox className="mx-auto mb-2.5 h-6 w-6 text-portal-muted" aria-hidden="true" />
-        <p className="text-sm font-semibold text-portal-ink">{emptyTitle}</p>
-        <p className="mt-1 text-xs text-portal-secondary">{emptyDescription}</p>
-      </motion.div>
-    );
-  }
+  const emptyMotion = getTableEmptyStateMotionProps(shouldReduceMotion);
+  const rowLayoutTransition = getTableRowLayoutTransition(shouldReduceMotion);
 
   const getKey = (row: T, idx: number) => keyExtractor?.(row, idx) ?? row.id ?? String(idx);
 
   return (
-    <>
-      <motion.div
-        initial={containerMotion.initial}
-        animate={containerMotion.animate}
-        transition={containerMotion.transition}
-        className="hidden overflow-x-auto rounded-card border border-portal-border bg-portal-card md:block"
-      >
-        <table className="w-full text-start text-xs">
-          <thead className="border-b border-portal-border bg-portal-elevated text-portal-secondary">
-            <tr>
-              {columns.map((col) => (
-                <th key={col.key} className="whitespace-nowrap px-4 py-3 text-start font-semibold">
-                  {col.header}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-portal-border">
-            {rows.map((row, idx) => {
-              const rowMotion = getTableRowMotionProps(idx, shouldReduceMotion);
-              return (
-                <motion.tr
-                  key={getKey(row, idx)}
-                  initial={rowMotion.initial}
-                  animate={rowMotion.animate}
-                  transition={rowMotion.transition}
-                  className="transition-colors hover:bg-portal-hover"
-                >
+    <AnimatePresence mode="wait">
+      {rows.length === 0 ? (
+        <motion.div
+          key="table-empty"
+          initial={emptyMotion.initial}
+          animate={emptyMotion.animate}
+          exit={emptyMotion.exit}
+          transition={emptyMotion.transition}
+          className="rounded-card border border-portal-border bg-portal-card px-6 py-12 text-center"
+        >
+          <Inbox className="mx-auto mb-2.5 h-6 w-6 text-portal-muted" aria-hidden="true" />
+          <p className="text-sm font-semibold text-portal-ink">{emptyTitle}</p>
+          <p className="mt-1 text-xs text-portal-secondary">{emptyDescription}</p>
+        </motion.div>
+      ) : (
+        <motion.div
+          key="table-populated"
+          initial={containerMotion.initial}
+          animate={containerMotion.animate}
+          exit={containerMotion.exit}
+          transition={containerMotion.transition}
+        >
+          <div className="hidden overflow-x-auto rounded-card border border-portal-border bg-portal-card md:block">
+            <table className="w-full text-start text-xs">
+              <thead className="border-b border-portal-border bg-portal-elevated text-portal-secondary">
+                <tr>
                   {columns.map((col) => (
-                    <td key={col.key} className="px-4 py-3.5 align-middle text-portal-ink">
-                      {col.render(row)}
-                    </td>
+                    <th key={col.key} className="whitespace-nowrap px-4 py-3 text-start font-semibold">
+                      {col.header}
+                    </th>
                   ))}
-                </motion.tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </motion.div>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-portal-border">
+                <AnimatePresence>
+                  {rows.map((row, idx) => {
+                    const rowMotion = getTableRowMotionProps(idx, shouldReduceMotion);
+                    return (
+                      <motion.tr
+                        key={getKey(row, idx)}
+                        layout="position"
+                        initial={rowMotion.initial}
+                        animate={rowMotion.animate}
+                        exit={rowMotion.exit}
+                        transition={{ ...rowMotion.transition, layout: rowLayoutTransition }}
+                        className="transition-colors hover:bg-portal-hover"
+                      >
+                        {columns.map((col) => (
+                          <td key={col.key} className="px-4 py-3.5 align-middle text-portal-ink">
+                            {col.render(row)}
+                          </td>
+                        ))}
+                      </motion.tr>
+                    );
+                  })}
+                </AnimatePresence>
+              </tbody>
+            </table>
+          </div>
 
-      <div className="grid gap-3 md:hidden">
-        {rows.map((row, idx) => {
-          const cardMotion = getTableMobileCardMotionProps(idx, shouldReduceMotion);
-          return (
-            <motion.div
-              key={getKey(row, idx)}
-              initial={cardMotion.initial}
-              animate={cardMotion.animate}
-              transition={cardMotion.transition}
-              className="rounded-card border border-portal-border bg-portal-card p-4 space-y-2.5"
-            >
-              {columns.map((col) => (
-                <div key={col.key} className="flex items-start justify-between gap-3 text-xs">
-                  {!col.hideOnMobileLabel ? (
-                    <span className="shrink-0 font-medium text-portal-muted">{col.header}</span>
-                  ) : null}
-                  <div className={col.hideOnMobileLabel ? 'w-full' : 'text-end text-portal-ink'}>
-                    {col.render(row)}
-                  </div>
-                </div>
-              ))}
-            </motion.div>
-          );
-        })}
-      </div>
-    </>
+          <div className="grid gap-3 md:hidden">
+            <AnimatePresence>
+              {rows.map((row, idx) => {
+                const cardMotion = getTableMobileCardMotionProps(idx, shouldReduceMotion);
+                return (
+                  <motion.div
+                    key={getKey(row, idx)}
+                    layout="position"
+                    initial={cardMotion.initial}
+                    animate={cardMotion.animate}
+                    exit={cardMotion.exit}
+                    transition={{ ...cardMotion.transition, layout: rowLayoutTransition }}
+                    className="rounded-card border border-portal-border bg-portal-card p-4 space-y-2.5"
+                  >
+                    {columns.map((col) => (
+                      <div key={col.key} className="flex items-start justify-between gap-3 text-xs">
+                        {!col.hideOnMobileLabel ? (
+                          <span className="shrink-0 font-medium text-portal-muted">{col.header}</span>
+                        ) : null}
+                        <div className={col.hideOnMobileLabel ? 'w-full' : 'text-end text-portal-ink'}>
+                          {col.render(row)}
+                        </div>
+                      </div>
+                    ))}
+                  </motion.div>
+                );
+              })}
+            </AnimatePresence>
+          </div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 }
 

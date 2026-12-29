@@ -6,7 +6,6 @@ import { useParams } from 'next/navigation';
 import {
   AlertTriangle,
   Award,
-  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Clock,
@@ -19,6 +18,7 @@ import { quizzesApi } from '@/lib/api/services';
 import type { QuizStartResponse, QuizSubmitResponse } from '@/lib/api/types';
 import { useRequireAuth } from '@/lib/auth/auth-context';
 import { useLocale, type SupportedLocale } from '@/lib/i18n/locale-context';
+import { AnimatedCheckmark } from '@/components/ui/AnimatedCheckmark';
 import { ProblemAlert } from '@/components/ui/StateBlocks';
 
 function formatCountdown(remainingSeconds: number): string {
@@ -359,7 +359,9 @@ export default function QuizAttemptPage() {
       {stage === 'result' && result ? (
         <section className="rounded-card border border-line-dark bg-[#0e0e0e] p-6 sm:p-10 text-center space-y-6">
           {result.passed ? (
-            <CheckCircle2 className="mx-auto h-14 w-14 text-emerald-400" />
+            <div className="flex justify-center">
+              <AnimatedCheckmark completed pulse className="h-14 w-14 text-emerald-400" strokeWidth={1.8} />
+            </div>
           ) : (
             <XCircle className="mx-auto h-14 w-14 text-copper-glow" />
           )}

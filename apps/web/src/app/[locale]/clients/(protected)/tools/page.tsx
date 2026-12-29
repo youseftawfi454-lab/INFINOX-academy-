@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
-import { motion, useReducedMotion } from 'framer-motion';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import {
   AlertTriangle,
   BookmarkPlus,
@@ -14,8 +14,14 @@ import {
 import { ProblemAlert } from '@/components/ui/StateBlocks';
 import {
   getTableContainerMotionProps,
+  getTableEmptyStateMotionProps,
+  getTableRowLayoutTransition,
   getTableRowMotionProps,
 } from '@/components/dashboard/table-motion';
+import {
+  getTabIndicatorTransition,
+  getTabPanelTransitionProps,
+} from '@/components/layout/view-transition-motion';
 import { PortalCardSkeleton } from '@/portals/shared/PortalLayoutPrimitives';
 import { clientsApi } from '@/portals/clients/api';
 import type {
@@ -34,6 +40,10 @@ export default function ClientTradingToolsPage() {
   const isAr = locale === 'ar';
   const shouldReduceMotion = Boolean(useReducedMotion());
   const tableContainerMotion = getTableContainerMotionProps(shouldReduceMotion);
+  const tableEmptyMotion = getTableEmptyStateMotionProps(shouldReduceMotion);
+  const rowLayoutTransition = getTableRowLayoutTransition(shouldReduceMotion);
+  const tabPanelMotion = getTabPanelTransitionProps(shouldReduceMotion);
+  const tabIndicatorTransition = getTabIndicatorTransition(shouldReduceMotion);
 
   const [activeTab, setActiveTab] = useState<TradingToolTypeCode>('PIP_VALUE');
   const [symbol, setSymbol] = useState('EURUSD');
@@ -227,26 +237,37 @@ export default function ClientTradingToolsPage() {
 
       {/* Calculator Tabs */}
       <div className="flex flex-wrap gap-2">
-        {(['PIP_VALUE', 'MARGIN_CALCULATOR', 'SPREAD_COST'] as TradingToolTypeCode[]).map((tab) => (
-          <button
-            key={tab}
-            type="button"
-            onClick={() => {
-              setActiveTab(tab);
-              setResultOutputs(null);
-              setResultSaved(false);
-              setError(null);
-              setNotice(null);
-            }}
-            className={`rounded-cta border px-4 py-2 text-xs font-bold transition-colors ${
-              activeTab === tab
-                ? 'border-gold-cta bg-gold-cta text-ink-onGold'
-                : 'border-portal-border bg-portal-card text-portal-ink hover:border-copper-core'
-            }`}
-          >
-            {toolLabel(tab)}
-          </button>
-        ))}
+        {(['PIP_VALUE', 'MARGIN_CALCULATOR', 'SPREAD_COST'] as TradingToolTypeCode[]).map((tab) => {
+          const isActive = activeTab === tab;
+          return (
+            <button
+              key={tab}
+              type="button"
+              onClick={() => {
+                setActiveTab(tab);
+                setResultOutputs(null);
+                setResultSaved(false);
+                setError(null);
+                setNotice(null);
+              }}
+              className={`relative rounded-cta border px-4 py-2 text-xs font-bold transition-colors ${
+                isActive
+                  ? 'border-gold-cta text-ink-onGold'
+                  : 'border-portal-border bg-portal-card text-portal-ink hover:border-copper-core'
+              }`}
+            >
+              {isActive ? (
+                <motion.span
+                  layoutId="trading-tool-tab-pill"
+                  transition={tabIndicatorTransition}
+                  aria-hidden="true"
+                  className="absolute inset-0 rounded-[inherit] bg-gold-cta"
+                />
+              ) : null}
+              <span className="relative z-10">{toolLabel(tab)}</span>
+            </button>
+          );
+        })}
       </div>
 
       <ProblemAlert error={error} />
@@ -315,73 +336,87 @@ export default function ClientTradingToolsPage() {
               />
             </div>
 
-            {activeTab === 'MARGIN_CALCULATOR' ? (
-              <>
-                <div className="space-y-1.5">
-                  <label className="block text-xs font-medium text-portal-secondary">
-                    {isAr ? 'الرافعة المالية (1:N)' : 'Leverage (1:N)'}
-                  </label>
-                  <input
-                    type="number"
-                    dir="ltr"
-                    min="1"
-                    max="2000"
-                    value={leverage}
-                    onChange={(e) => setLeverage(e.target.value)}
-                    className="h-10 w-full rounded-cta border border-portal-border bg-portal-input px-3 font-mono text-xs text-portal-ink focus:border-gold-cta focus:outline-none"
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <label className="block text-xs font-medium text-portal-secondary">
-                    {isAr ? 'سعر الدخول' : 'Entry Price'}
-                  </label>
-                  <input
-                    type="number"
-                    dir="ltr"
-                    step="0.0001"
-                    min="0.0001"
-                    value={entryPrice}
-                    onChange={(e) => setEntryPrice(e.target.value)}
-                    className="h-10 w-full rounded-cta border border-portal-border bg-portal-input px-3 font-mono text-xs text-portal-ink focus:border-gold-cta focus:outline-none"
-                  />
-                </div>
-              </>
-            ) : null}
-
-            {activeTab === 'SPREAD_COST' ? (
-              <>
-                <div className="space-y-1.5">
-                  <label className="block text-xs font-medium text-portal-secondary">
-                    {isAr ? 'السبريد (بالنقاط Pips)' : 'Spread (Pips)'}
-                  </label>
-                  <input
-                    type="number"
-                    dir="ltr"
-                    step="0.1"
-                    min="0"
-                    max="500"
-                    value={spreadPips}
-                    onChange={(e) => setSpreadPips(e.target.value)}
-                    className="h-10 w-full rounded-cta border border-portal-border bg-portal-input px-3 font-mono text-xs text-portal-ink focus:border-gold-cta focus:outline-none"
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <label className="block text-xs font-medium text-portal-secondary">
-                    {isAr ? 'العمولة لكل لوت (اختياري)' : 'Commission / Lot (optional)'}
-                  </label>
-                  <input
-                    type="number"
-                    dir="ltr"
-                    step="0.1"
-                    min="0"
-                    max="500"
-                    value={commissionPerLot}
-                    onChange={(e) => setCommissionPerLot(e.target.value)}
-                    className="h-10 w-full rounded-cta border border-portal-border bg-portal-input px-3 font-mono text-xs text-portal-ink focus:border-gold-cta focus:outline-none"
-                  />
-                </div>
-              </>
-            ) : null}
+            <AnimatePresence mode="wait" initial={false}>
+              {activeTab === 'MARGIN_CALCULATOR' ? (
+                <motion.div
+                  key="margin-fields"
+                  initial={tabPanelMotion.initial}
+                  animate={tabPanelMotion.animate}
+                  exit={tabPanelMotion.exit}
+                  transition={tabPanelMotion.transition}
+                  className="grid gap-4 sm:col-span-2 sm:grid-cols-2"
+                >
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-medium text-portal-secondary">
+                      {isAr ? 'الرافعة المالية (1:N)' : 'Leverage (1:N)'}
+                    </label>
+                    <input
+                      type="number"
+                      dir="ltr"
+                      min="1"
+                      max="2000"
+                      value={leverage}
+                      onChange={(e) => setLeverage(e.target.value)}
+                      className="h-10 w-full rounded-cta border border-portal-border bg-portal-input px-3 font-mono text-xs text-portal-ink focus:border-gold-cta focus:outline-none"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-medium text-portal-secondary">
+                      {isAr ? 'سعر الدخول' : 'Entry Price'}
+                    </label>
+                    <input
+                      type="number"
+                      dir="ltr"
+                      step="0.0001"
+                      min="0.0001"
+                      value={entryPrice}
+                      onChange={(e) => setEntryPrice(e.target.value)}
+                      className="h-10 w-full rounded-cta border border-portal-border bg-portal-input px-3 font-mono text-xs text-portal-ink focus:border-gold-cta focus:outline-none"
+                    />
+                  </div>
+                </motion.div>
+              ) : activeTab === 'SPREAD_COST' ? (
+                <motion.div
+                  key="spread-fields"
+                  initial={tabPanelMotion.initial}
+                  animate={tabPanelMotion.animate}
+                  exit={tabPanelMotion.exit}
+                  transition={tabPanelMotion.transition}
+                  className="grid gap-4 sm:col-span-2 sm:grid-cols-2"
+                >
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-medium text-portal-secondary">
+                      {isAr ? 'السبريد (بالنقاط Pips)' : 'Spread (Pips)'}
+                    </label>
+                    <input
+                      type="number"
+                      dir="ltr"
+                      step="0.1"
+                      min="0"
+                      max="500"
+                      value={spreadPips}
+                      onChange={(e) => setSpreadPips(e.target.value)}
+                      className="h-10 w-full rounded-cta border border-portal-border bg-portal-input px-3 font-mono text-xs text-portal-ink focus:border-gold-cta focus:outline-none"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-medium text-portal-secondary">
+                      {isAr ? 'العمولة لكل لوت (اختياري)' : 'Commission / Lot (optional)'}
+                    </label>
+                    <input
+                      type="number"
+                      dir="ltr"
+                      step="0.1"
+                      min="0"
+                      max="500"
+                      value={commissionPerLot}
+                      onChange={(e) => setCommissionPerLot(e.target.value)}
+                      className="h-10 w-full rounded-cta border border-portal-border bg-portal-input px-3 font-mono text-xs text-portal-ink focus:border-gold-cta focus:outline-none"
+                    />
+                  </div>
+                </motion.div>
+              ) : null}
+            </AnimatePresence>
 
             <div className="space-y-1.5">
               <label className="block text-xs font-medium text-portal-secondary">
@@ -499,80 +534,97 @@ export default function ClientTradingToolsPage() {
 
         {loadingLogs ? (
           <PortalCardSkeleton rows={3} />
-        ) : savedLogs.length === 0 ? (
-          <p className="text-xs text-portal-muted">
-            {isAr
-              ? 'لا توجد عمليات محفوظة بعد. استخدم زر «حفظ العملية» لحفظ الحسابات التي ترغب بالرجوع إليها.'
-              : 'No saved calculations yet. Use Save Calculation to keep entries for future review.'}
-          </p>
         ) : (
-          <motion.div
-            initial={tableContainerMotion.initial}
-            animate={tableContainerMotion.animate}
-            transition={tableContainerMotion.transition}
-            className="overflow-x-auto"
-          >
-            <table className="w-full text-xs">
-              <thead>
-                <tr className="border-b border-portal-border text-portal-muted">
-                  <th className="py-2.5 px-3 text-start">{isAr ? 'الأداة' : 'Tool'}</th>
-                  <th className="py-2.5 px-3 text-start">{isAr ? 'الرمز' : 'Symbol'}</th>
-                  <th className="py-2.5 px-3 text-start">{isAr ? 'النتيجة الرئيسية' : 'Key Output'}</th>
-                  <th className="py-2.5 px-3 text-start">{isAr ? 'ملاحظة' : 'Note'}</th>
-                  <th className="py-2.5 px-3 text-start">{isAr ? 'التاريخ' : 'Date'}</th>
-                  <th className="py-2.5 px-3 text-end">{isAr ? 'حذف' : 'Delete'}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {savedLogs.map((log, idx) => {
-                  const keyVal =
-                    log.outputsJson.pipValueAccountCurrency ??
-                    log.outputsJson.requiredMargin ??
-                    log.outputsJson.totalExecutionCost ??
-                    '—';
-                  const cur = String(log.outputsJson.accountCurrency ?? '');
-                  const rowMotion = getTableRowMotionProps(idx, shouldReduceMotion);
-                  return (
-                    <motion.tr
-                      key={log.id}
-                      initial={rowMotion.initial}
-                      animate={rowMotion.animate}
-                      transition={rowMotion.transition}
-                      className="border-b border-portal-border/60 last:border-0 transition-colors hover:bg-portal-hover"
-                    >
-                      <td className="py-2.5 px-3 font-semibold text-portal-ink">
-                        {toolLabel(log.toolType)}
-                      </td>
-                      <td dir="ltr" className="py-2.5 px-3 font-mono font-bold text-gold-cta">
-                        {log.symbol}
-                      </td>
-                      <td dir="ltr" className="py-2.5 px-3 font-mono text-portal-ink">
-                        {String(keyVal)} {cur}
-                      </td>
-                      <td className="py-2.5 px-3 text-portal-secondary max-w-xs truncate">
-                        {log.note ?? '—'}
-                      </td>
-                      <td dir="ltr" className="py-2.5 px-3 font-mono text-portal-muted">
-                        {new Date(log.createdAt).toLocaleDateString('en-GB')}
-                      </td>
-                      <td className="py-2.5 px-3 text-end">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            void handleDeleteLog(log.id);
-                          }}
-                          aria-label={isAr ? 'حذف الحساب المحفوظ' : 'Delete saved calculation'}
-                          className="inline-flex h-8 w-8 items-center justify-center rounded border border-portal-border text-portal-muted hover:border-red-500/50 hover:text-red-400"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      </td>
-                    </motion.tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </motion.div>
+          <AnimatePresence mode="wait">
+            {savedLogs.length === 0 ? (
+              <motion.p
+                key="saved-logs-empty"
+                initial={tableEmptyMotion.initial}
+                animate={tableEmptyMotion.animate}
+                exit={tableEmptyMotion.exit}
+                transition={tableEmptyMotion.transition}
+                className="text-xs text-portal-muted"
+              >
+                {isAr
+                  ? 'لا توجد عمليات محفوظة بعد. استخدم زر «حفظ العملية» لحفظ الحسابات التي ترغب بالرجوع إليها.'
+                  : 'No saved calculations yet. Use Save Calculation to keep entries for future review.'}
+              </motion.p>
+            ) : (
+              <motion.div
+                key="saved-logs-table"
+                initial={tableContainerMotion.initial}
+                animate={tableContainerMotion.animate}
+                exit={tableContainerMotion.exit}
+                transition={tableContainerMotion.transition}
+                className="overflow-x-auto"
+              >
+                <table className="w-full text-xs">
+                  <thead>
+                    <tr className="border-b border-portal-border text-portal-muted">
+                      <th className="py-2.5 px-3 text-start">{isAr ? 'الأداة' : 'Tool'}</th>
+                      <th className="py-2.5 px-3 text-start">{isAr ? 'الرمز' : 'Symbol'}</th>
+                      <th className="py-2.5 px-3 text-start">{isAr ? 'النتيجة الرئيسية' : 'Key Output'}</th>
+                      <th className="py-2.5 px-3 text-start">{isAr ? 'ملاحظة' : 'Note'}</th>
+                      <th className="py-2.5 px-3 text-start">{isAr ? 'التاريخ' : 'Date'}</th>
+                      <th className="py-2.5 px-3 text-end">{isAr ? 'حذف' : 'Delete'}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <AnimatePresence>
+                      {savedLogs.map((log, idx) => {
+                        const keyVal =
+                          log.outputsJson.pipValueAccountCurrency ??
+                          log.outputsJson.requiredMargin ??
+                          log.outputsJson.totalExecutionCost ??
+                          '—';
+                        const cur = String(log.outputsJson.accountCurrency ?? '');
+                        const rowMotion = getTableRowMotionProps(idx, shouldReduceMotion);
+                        return (
+                          <motion.tr
+                            key={log.id}
+                            layout="position"
+                            initial={rowMotion.initial}
+                            animate={rowMotion.animate}
+                            exit={rowMotion.exit}
+                            transition={{ ...rowMotion.transition, layout: rowLayoutTransition }}
+                            className="border-b border-portal-border/60 last:border-0 transition-colors hover:bg-portal-hover"
+                          >
+                            <td className="py-2.5 px-3 font-semibold text-portal-ink">
+                              {toolLabel(log.toolType)}
+                            </td>
+                            <td dir="ltr" className="py-2.5 px-3 font-mono font-bold text-gold-cta">
+                              {log.symbol}
+                            </td>
+                            <td dir="ltr" className="py-2.5 px-3 font-mono text-portal-ink">
+                              {String(keyVal)} {cur}
+                            </td>
+                            <td className="py-2.5 px-3 text-portal-secondary max-w-xs truncate">
+                              {log.note ?? '—'}
+                            </td>
+                            <td dir="ltr" className="py-2.5 px-3 font-mono text-portal-muted">
+                              {new Date(log.createdAt).toLocaleDateString('en-GB')}
+                            </td>
+                            <td className="py-2.5 px-3 text-end">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  void handleDeleteLog(log.id);
+                                }}
+                                aria-label={isAr ? 'حذف الحساب المحفوظ' : 'Delete saved calculation'}
+                                className="inline-flex h-8 w-8 items-center justify-center rounded border border-portal-border text-portal-muted hover:border-red-500/50 hover:text-red-400"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </td>
+                          </motion.tr>
+                        );
+                      })}
+                    </AnimatePresence>
+                  </tbody>
+                </table>
+              </motion.div>
+            )}
+          </AnimatePresence>
         )}
       </div>
     </div>

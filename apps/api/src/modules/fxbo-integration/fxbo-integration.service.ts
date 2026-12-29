@@ -95,9 +95,7 @@ export class FxboIntegrationService implements OnModuleInit {
     @Optional() @Inject(FXBO_REST_CIRCUIT_BREAKER) restCircuitBreaker?: FxboCircuitBreaker,
     @Optional() @Inject(FXBO_CLIENT_CIRCUIT_BREAKER) clientCircuitBreaker?: FxboCircuitBreaker,
   ) {
-    this.webhookSecret =
-      this.config.get('FXBO_WEBHOOK_SECRET', { infer: true }) ||
-      this.config.get('HASH_PEPPER_SECRET', { infer: true });
+    this.webhookSecret = (this.config.get('FXBO_WEBHOOK_SECRET', { infer: true }) || '').trim();
     this.ssoRedirectUri =
       this.config.get('FXBO_SSO_REDIRECT_URI', { infer: true }) ||
       'http://localhost:3000/api/fxbo/sso/callback';
@@ -191,9 +189,18 @@ export class FxboIntegrationService implements OnModuleInit {
     timestampHeader: string | undefined,
   ): {
     valid: boolean;
-    reason?: 'MISSING_HEADERS' | 'INVALID_TIMESTAMP' | 'TIMESTAMP_EXPIRED' | 'SIGNATURE_MISMATCH';
+    reason?:
+      | 'WEBHOOK_SECRET_UNCONFIGURED'
+      | 'MISSING_HEADERS'
+      | 'INVALID_TIMESTAMP'
+      | 'TIMESTAMP_EXPIRED'
+      | 'SIGNATURE_MISMATCH';
     timestampSeconds?: number;
   } {
+    if (!this.webhookSecret) {
+      return { valid: false, reason: 'WEBHOOK_SECRET_UNCONFIGURED' };
+    }
+
     if (!signatureHeader || !timestampHeader) {
       return { valid: false, reason: 'MISSING_HEADERS' };
     }
@@ -551,7 +558,10 @@ export class FxboIntegrationService implements OnModuleInit {
     let tierUpdated = false;
     let appliedTierCode = user.accountTier.code;
 
-    if (!isOverrideActive && user.accountTier.code !== profile.tierCode) {
+    const shouldVerifyEmail = Boolean(profile.emailVerified && !user.emailVerifiedAt);
+    const shouldUpdateTier = !isOverrideActive && user.accountTier.code !== profile.tierCode;
+
+    if (shouldUpdateTier) {
       const targetTier = await this.prisma.accountTier.findUniqueOrThrow({
         where: { code: profile.tierCode as AccountTierCode },
       });
@@ -561,7 +571,7 @@ export class FxboIntegrationService implements OnModuleInit {
           accountTierId: targetTier.id,
           tierSource: TierSource.FXBO_SYNC,
           tierOverrideExpiresAt: null,
-          ...(profile.emailVerified && !user.emailVerifiedAt
+          ...(shouldVerifyEmail
             ? {
                 emailVerifiedAt: now,
                 status: user.status === UserStatus.PENDING_VERIFICATION ? UserStatus.ACTIVE : user.status,
@@ -571,6 +581,14 @@ export class FxboIntegrationService implements OnModuleInit {
       });
       tierUpdated = true;
       appliedTierCode = targetTier.code;
+    } else if (shouldVerifyEmail) {
+      await this.prisma.user.update({
+        where: { id: userId },
+        data: {
+          emailVerifiedAt: now,
+          status: user.status === UserStatus.PENDING_VERIFICATION ? UserStatus.ACTIVE : user.status,
+        },
+      });
     }
 
     const tradingAccountType = profile.tradingAccountType ?? TradingAccountSubtype.DEMO;
@@ -649,9 +667,21 @@ export class FxboIntegrationService implements OnModuleInit {
 
     let user = existingLink?.user ?? null;
     if (!user) {
-      user = await this.prisma.user.findUnique({
+      const emailMatch = await this.prisma.user.findUnique({
         where: { email: profile.email.toLowerCase() },
       });
+      if (emailMatch) {
+        if (!profile.emailVerified || !emailMatch.emailVerifiedAt) {
+          throw new AppException({
+            code: 'FXBO_EMAIL_LINK_REQUIRES_VERIFICATION',
+            title: 'Email Verification Required',
+            detail:
+              'Auto-linking an existing Academy account via FXBO SSO requires verified email ownership on both sides.',
+            status: HttpStatus.CONFLICT,
+          });
+        }
+        user = emailMatch;
+      }
     }
 
     if (!user) {
@@ -918,16 +948,53 @@ export class FxboIntegrationService implements OnModuleInit {
     }
 
     if (fxboClientId) {
-      await this.prisma.fxboLink.upsert({
+      const existingByUser = await this.prisma.fxboLink.findUnique({
         where: { userId },
-        create: {
-          userId,
-          fxboClientId,
-          accountType: FxboAccountType.NONE,
-          accountStatus: FxboAccountStatus.PENDING,
-        },
-        update: { fxboClientId },
+        select: { fxboClientId: true },
       });
+      if (existingByUser?.fxboClientId && existingByUser.fxboClientId !== fxboClientId) {
+        this.logger.warn(
+          {
+            event: 'fxbo_webhook_client_id_mismatch',
+            webhookEventId,
+            userId,
+          },
+          'FxboIntegrationService',
+        );
+        throw new Error('FXBO_CLIENT_ID_MISMATCH');
+      }
+
+      const existingByClient = await this.prisma.fxboLink.findUnique({
+        where: { fxboClientId },
+        select: { userId: true },
+      });
+      if (existingByClient && existingByClient.userId !== userId) {
+        this.logger.warn(
+          {
+            event: 'fxbo_webhook_client_id_conflict',
+            webhookEventId,
+            userId,
+          },
+          'FxboIntegrationService',
+        );
+        throw new Error('FXBO_CLIENT_ID_MISMATCH');
+      }
+
+      if (!existingByUser) {
+        await this.prisma.fxboLink.create({
+          data: {
+            userId,
+            fxboClientId,
+            accountType: FxboAccountType.NONE,
+            accountStatus: FxboAccountStatus.PENDING,
+          },
+        });
+      } else if (!existingByUser.fxboClientId) {
+        await this.prisma.fxboLink.update({
+          where: { userId },
+          data: { fxboClientId },
+        });
+      }
     }
 
     const syncResult = await this.syncClientByUserId(userId, undefined, `webhook:${event.eventType}`);

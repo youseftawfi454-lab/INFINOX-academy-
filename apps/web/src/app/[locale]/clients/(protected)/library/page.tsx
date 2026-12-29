@@ -18,6 +18,16 @@ import {
   getModalPanelMotionProps,
 } from '@/components/dashboard/modal-motion';
 import {
+  CATALOG_HOVER_EASE,
+  getCatalogCardBannerGlowVariants,
+  getCatalogCardEntranceProps,
+  getCatalogCardHoverVariants,
+  getCatalogCardIconVariants,
+  getCatalogCardSheenVariants,
+  getCatalogGridVariants,
+  getDashboardCardTapAnimation,
+} from '@/components/dashboard/card-motion';
+import {
   FilterBar,
   PortalCardSkeleton,
 } from '@/portals/shared/PortalLayoutPrimitives';
@@ -26,6 +36,7 @@ import { clientsApi } from '@/portals/clients/api';
 import { useClientAuth } from '@/portals/clients/auth-context';
 import type { BookListItem, BookSignedAccessResponse } from '@/portals/clients/types';
 import type { SupportedLocale } from '@/lib/i18n/locale-context';
+import { useTheme } from '@/lib/theme/theme-context';
 import { getTierRank, isSafeHttpUrl } from '@/lib/security/safe-text';
 
 export default function ClientLibraryPage() {
@@ -47,10 +58,15 @@ export default function ClientLibraryPage() {
   const [accessLoading, setAccessLoading] = useState(false);
   const [accessError, setAccessError] = useState<unknown>(null);
 
+  const { isDark } = useTheme();
   const userRank = getTierRank(user?.accountTierCode ?? 'ACADEMY_FREE');
   const shouldReduceMotion = Boolean(useReducedMotion());
   const backdropMotion = getModalBackdropMotionProps(shouldReduceMotion);
   const panelMotion = getModalPanelMotionProps(shouldReduceMotion);
+  const cardTap = getDashboardCardTapAnimation(shouldReduceMotion);
+  const sheenVariants = getCatalogCardSheenVariants(shouldReduceMotion);
+  const bannerGlowVariants = getCatalogCardBannerGlowVariants(shouldReduceMotion);
+  const iconVariants = getCatalogCardIconVariants(shouldReduceMotion);
 
   useEffect(() => {
     let active = true;
@@ -167,73 +183,146 @@ export default function ClientLibraryPage() {
           }
         />
       ) : (
-        <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
-          {books.map((book) => {
-            const locked = !book.isPreview && getTierRank(book.requiredTier) > userRank;
-            return (
-              <article
-                key={book.id}
-                className="flex flex-col justify-between rounded-card border border-portal-border bg-portal-card p-5 space-y-4 hover:border-copper-core/70"
-              >
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-copper-core/40 bg-portal-accentSurface text-gold-cta">
-                      <FileText className="h-5 w-5" />
-                    </span>
-                    <TierBadge tier={book.requiredTier} locked={locked} />
+        <motion.div
+          variants={getCatalogGridVariants(shouldReduceMotion)}
+          initial="hidden"
+          animate="visible"
+          data-catalog-grid="portal-library"
+          className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3"
+        >
+          <AnimatePresence mode="popLayout">
+            {books.map((book, idx) => {
+              const locked = !book.isPreview && getTierRank(book.requiredTier) > userRank;
+              const entranceMotion = getCatalogCardEntranceProps(idx, shouldReduceMotion);
+              const cardHoverVariants = getCatalogCardHoverVariants({
+                locked,
+                isDark,
+                reducedMotion: shouldReduceMotion,
+                liftY: -5,
+                scale: 1.014,
+              });
+              return (
+                <motion.div
+                  key={book.id}
+                  layout="position"
+                  initial={entranceMotion.initial}
+                  animate={entranceMotion.animate}
+                  exit={entranceMotion.exit}
+                  transition={entranceMotion.transition}
+                  className="h-full will-change-transform"
+                  data-book-card-entrance={idx}
+                >
+                <motion.article
+                  variants={cardHoverVariants}
+                  initial="rest"
+                  animate="rest"
+                  whileHover={!shouldReduceMotion ? 'hover' : undefined}
+                  whileTap={
+                    cardTap
+                      ? {
+                          y: -2,
+                          scale: cardTap.scale,
+                          transition: { duration: 0.14, ease: CATALOG_HOVER_EASE },
+                        }
+                      : undefined
+                  }
+                  data-book-card={book.id}
+                  className={`group relative flex h-full flex-col justify-between overflow-hidden will-change-transform rounded-card border border-portal-border bg-portal-card p-5 space-y-4 transition-[border-color] duration-300 ${
+                    locked ? 'hover:border-gold-cta/60' : 'hover:border-copper-core/70'
+                  }`}
+                >
+                  {!shouldReduceMotion ? (
+                    <>
+                      <motion.div
+                        aria-hidden="true"
+                        variants={sheenVariants}
+                        className={`pointer-events-none absolute inset-x-0 top-0 z-10 h-[2px] origin-center will-change-transform ${
+                          locked
+                            ? 'bg-[linear-gradient(90deg,transparent_0%,#F5C400_35%,#FFD952_50%,#F5C400_65%,transparent_100%)]'
+                            : 'bg-[linear-gradient(90deg,transparent_0%,#FF6A00_35%,#F5C400_50%,#FF9A2E_65%,transparent_100%)]'
+                        }`}
+                      />
+                      <motion.div
+                        aria-hidden="true"
+                        variants={bannerGlowVariants}
+                        className={`pointer-events-none absolute inset-x-0 top-0 h-28 ${
+                          locked
+                            ? isDark
+                              ? 'bg-[radial-gradient(circle_at_50%_0%,rgba(245,196,0,0.16),transparent_72%)]'
+                              : 'bg-[radial-gradient(circle_at_50%_0%,rgba(245,196,0,0.12),transparent_72%)]'
+                            : isDark
+                              ? 'bg-[radial-gradient(circle_at_50%_0%,rgba(255,106,0,0.18),transparent_72%)]'
+                              : 'bg-[radial-gradient(circle_at_50%_0%,rgba(255,106,0,0.1),transparent_72%)]'
+                        }`}
+                      />
+                    </>
+                  ) : null}
+                  <div className="relative z-10 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <motion.span
+                        variants={iconVariants}
+                        className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-copper-core/40 bg-portal-accentSurface text-gold-cta"
+                      >
+                        <FileText className="h-5 w-5" />
+                      </motion.span>
+                      <TierBadge tier={book.requiredTier} locked={locked} />
+                    </div>
+
+                    <div>
+                      <h3 className="text-sm font-bold text-portal-ink line-clamp-2 transition-colors group-hover:text-copper-core">
+                        {isAr ? book.titleAr : book.titleEn}
+                      </h3>
+                      <p className="mt-1 text-[11px] text-portal-muted">{book.authorName}</p>
+                    </div>
+
+                    <p className="text-xs leading-relaxed text-portal-secondary line-clamp-3">
+                      {isAr ? book.descriptionAr : book.descriptionEn}
+                    </p>
                   </div>
 
-                  <div>
-                    <h3 className="text-sm font-bold text-portal-ink line-clamp-2">
-                      {isAr ? book.titleAr : book.titleEn}
-                    </h3>
-                    <p className="mt-1 text-[11px] text-portal-muted">{book.authorName}</p>
-                  </div>
-
-                  <p className="text-xs leading-relaxed text-portal-secondary line-clamp-3">
-                    {isAr ? book.descriptionAr : book.descriptionEn}
-                  </p>
-                </div>
-
-                <div className="border-t border-portal-border pt-3 space-y-3">
-                  <div className="flex items-center justify-between text-[11px] text-portal-muted">
-                    <span>
-                      {book.level ? (isAr ? book.level.titleAr : book.level.titleEn) : book.category}
-                    </span>
-                    {book.pageCount ? (
-                      <span dir="ltr" className="font-mono">
-                        {book.pageCount} pp
+                  <div className="relative z-10 border-t border-portal-border pt-3 space-y-3">
+                    <div className="flex items-center justify-between text-[11px] text-portal-muted">
+                      <span>
+                        {book.level ? (isAr ? book.level.titleAr : book.level.titleEn) : book.category}
                       </span>
-                    ) : null}
-                  </div>
+                      {book.pageCount ? (
+                        <span dir="ltr" className="font-mono">
+                          {book.pageCount} pp
+                        </span>
+                      ) : null}
+                    </div>
 
-                  <button
-                    type="button"
-                    disabled={locked}
-                    onClick={() => void requestSignedPdf(book)}
-                    className={`flex h-10 w-full items-center justify-center gap-2 rounded-cta text-xs font-bold transition-colors ${
-                      locked
-                        ? 'border border-copper-glow/50 bg-portal-elevated text-portal-muted cursor-not-allowed'
-                        : 'bg-gold-cta text-ink-onGold hover:bg-gold-hover'
-                    }`}
-                  >
-                    {locked ? (
-                      <>
-                        <Lock className="h-3.5 w-3.5" />
-                        <span>{isAr ? 'يتطلب ترقية الفئة' : 'Tier Upgrade Required'}</span>
-                      </>
-                    ) : (
-                      <>
-                        <ShieldCheck className="h-3.5 w-3.5" />
-                        <span>{isAr ? 'فتح داخل العارض المحمي' : 'Open in Protected Viewer'}</span>
-                      </>
-                    )}
-                  </button>
-                </div>
-              </article>
-            );
-          })}
-        </div>
+                    <button
+                      type="button"
+                      disabled={locked}
+                      onClick={() => void requestSignedPdf(book)}
+                      className={`flex h-10 w-full items-center justify-center gap-2 rounded-cta text-xs font-bold transition-colors ${
+                        locked
+                          ? 'border border-copper-glow/50 bg-portal-elevated text-portal-muted cursor-not-allowed'
+                          : 'bg-gold-cta text-ink-onGold hover:bg-gold-hover'
+                      }`}
+                    >
+                      {locked ? (
+                        <>
+                          <Lock className="h-3.5 w-3.5" />
+                          <span>{isAr ? 'يتطلب ترقية الفئة' : 'Tier Upgrade Required'}</span>
+                        </>
+                      ) : (
+                        <>
+                          <motion.span variants={iconVariants} className="inline-flex">
+                            <ShieldCheck className="h-3.5 w-3.5" />
+                          </motion.span>
+                          <span>{isAr ? 'فتح داخل العارض المحمي' : 'Open in Protected Viewer'}</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </motion.article>
+              </motion.div>
+              );
+            })}
+          </AnimatePresence>
+        </motion.div>
       )}
 
       {/* In-App Protected Watermarked PDF Viewer Modal */}

@@ -7,7 +7,6 @@ import {
   AlertTriangle,
   ArrowRight,
   Award,
-  CheckCircle2,
   ClipboardCheck,
   Clock,
   Hourglass,
@@ -15,6 +14,7 @@ import {
   Send,
   ShieldCheck,
 } from 'lucide-react';
+import { AnimatedCheckmark } from '@/components/ui/AnimatedCheckmark';
 import { ProblemAlert, StatusBadge } from '@/components/ui/StateBlocks';
 import { clientsApi } from '@/portals/clients/api';
 import type {
@@ -287,7 +287,7 @@ export default function ClientQuizRunnerPage() {
               {result.certificate ? (
                 <div className="mx-auto max-w-md rounded-lg border border-emerald-500/40 bg-emerald-500/10 p-4 text-xs space-y-2">
                   <p className="font-bold text-emerald-400 flex items-center justify-center gap-1.5">
-                    <CheckCircle2 className="h-4 w-4" />
+                    <AnimatedCheckmark completed pulse className="h-4 w-4" />
                     <span>{isAr ? 'تم إصدار شهادتك المعتمدة!' : 'Certificate Issued!'}</span>
                   </p>
                   <p dir="ltr" className="font-mono text-portal-ink">

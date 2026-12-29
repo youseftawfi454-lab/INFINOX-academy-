@@ -1,6 +1,8 @@
 import { HttpStatus, Inject, Injectable, Optional } from '@nestjs/common';
 import {
+  AccountTierCode,
   LessonType,
+  PublishStatus,
   SecurityIncidentType,
   SecuritySeverity,
   VideoAssetStatus,
@@ -33,6 +35,16 @@ import type {
 import { FfmpegHlsService } from './ffmpeg-hls.service';
 import { LocalHlsStorageService } from './local-hls-storage.service';
 import { STREAM_MASK_KEY_BYTES } from './stream-envelope';
+
+const TIER_RANK_MAP: Record<AccountTierCode, number> = {
+  [AccountTierCode.GUEST]: 0,
+  [AccountTierCode.ACADEMY_FREE]: 1,
+  [AccountTierCode.DEMO_TRADER]: 2,
+  [AccountTierCode.LIVE_CLIENT]: 3,
+  [AccountTierCode.VIP_CLIENT]: 4,
+};
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export const STREAM_MASK_REDIS_PREFIX = 'stream:mask:';
 
@@ -178,6 +190,20 @@ export class VideoProtectionService {
       actor.roleCode === 'CONTENT_EDITOR' ||
       isCourseOwnerInstructor;
 
+    if (!isStaffBypass) {
+      if (
+        lesson.publishStatus !== PublishStatus.PUBLISHED ||
+        lesson.module.course.publishStatus !== PublishStatus.PUBLISHED
+      ) {
+        throw new AppException({
+          code: 'LESSON_NOT_FOUND',
+          title: 'Lesson Not Found',
+          detail: 'This lesson is not published for playback.',
+          status: HttpStatus.NOT_FOUND,
+        });
+      }
+    }
+
     if (!isStaffBypass && !lesson.isPreview) {
       const course = lesson.module.course;
       const entitlement = user.accountTier.entitlement;
@@ -186,6 +212,16 @@ export class VideoProtectionService {
           code: 'TIER_ACCESS_DENIED',
           title: 'Account Tier Misconfigured',
           detail: 'Your account tier does not have playback entitlements configured.',
+          status: HttpStatus.FORBIDDEN,
+        });
+      }
+
+      const requiredTierRank = TIER_RANK_MAP[course.requiredTier] ?? 0;
+      if (user.accountTier.rank < requiredTierRank) {
+        throw new AppException({
+          code: 'TIER_ACCESS_DENIED',
+          title: 'Tier Upgrade Required',
+          detail: `This lesson requires at least the ${course.requiredTier} account tier.`,
           status: HttpStatus.FORBIDDEN,
         });
       }
@@ -816,9 +852,9 @@ export class VideoProtectionService {
       'VideoProtectionService',
     );
 
-    if (contentType && !allowedContentTypes.has(contentType)) {
+    if (!contentType || !allowedContentTypes.has(contentType)) {
       this.logger?.warn(
-        { event: 'video_upload_rejected_content_type', contentType },
+        { event: 'video_upload_rejected_content_type', contentType: contentType || 'missing' },
         'VideoProtectionService',
       );
       throw new AppException({
@@ -832,10 +868,10 @@ export class VideoProtectionService {
     // Check FFmpeg availability up front (admin-only error message if missing).
     await this.ffmpeg.assertAvailableForAdmin();
 
-    // Validate extension when provided.
-    if (safeFileName && !/\.(mp4|mov|m4v)$/i.test(safeFileName)) {
+    // Require filename header with an allowed extension (fail closed).
+    if (!safeFileName || !/\.(mp4|mov|m4v)$/i.test(safeFileName)) {
       this.logger?.warn(
-        { event: 'video_upload_rejected_extension', fileName: safeFileName },
+        { event: 'video_upload_rejected_extension', fileName: safeFileName || 'missing' },
         'VideoProtectionService',
       );
       throw new AppException({
@@ -846,9 +882,7 @@ export class VideoProtectionService {
       });
     }
 
-    const fallbackTitle = safeFileName
-      ? safeFileName.replace(/\.(mp4|mov|m4v)$/i, '').trim()
-      : 'Lesson Video';
+    const fallbackTitle = safeFileName.replace(/\.(mp4|mov|m4v)$/i, '').trim() || 'Lesson Video';
     const safeTitle = (params.title.trim() || fallbackTitle).slice(0, 200);
     if (safeTitle.length < 2) {
       throw new AppException({
@@ -860,9 +894,18 @@ export class VideoProtectionService {
     }
 
     let targetLessonId: string | undefined;
-    if (params.lessonId && params.lessonId.trim()) {
+    const trimmedLessonId = params.lessonId?.trim();
+    if (trimmedLessonId) {
+      if (!UUID_REGEX.test(trimmedLessonId)) {
+        throw new AppException({
+          code: 'INVALID_LESSON_ID',
+          title: 'معرّف الدرس غير صالح',
+          detail: 'يجب أن يكون معرّف الدرس بصيغة UUID صحيحة.',
+          status: HttpStatus.BAD_REQUEST,
+        });
+      }
       const lesson = await this.prisma.lesson.findUnique({
-        where: { id: params.lessonId.trim() },
+        where: { id: trimmedLessonId },
         include: {
           module: {
             include: { course: { include: { instructor: { select: { userId: true } } } } },
@@ -1203,6 +1246,21 @@ export class VideoProtectionService {
   }
 
   async reportIncident(dto: ReportVideoIncidentDto, actor: AuthenticatedUser, meta: RequestContextMeta) {
+    if (dto.accessSessionId) {
+      const ownedSession = await this.prisma.videoAccessSession.findUnique({
+        where: { id: dto.accessSessionId },
+        select: { id: true, userId: true },
+      });
+      if (!ownedSession || ownedSession.userId !== actor.userId) {
+        throw new AppException({
+          code: 'IDOR_ACCESS_DENIED',
+          title: 'Access Denied',
+          detail: 'You can only report incidents for your own playback session.',
+          status: HttpStatus.FORBIDDEN,
+        });
+      }
+    }
+
     const severity =
       dto.incidentType === SecurityIncidentType.WATERMARK_TAMPER_DETECTED ||
       dto.incidentType === SecurityIncidentType.KEY_SCRAPING_ANOMALY

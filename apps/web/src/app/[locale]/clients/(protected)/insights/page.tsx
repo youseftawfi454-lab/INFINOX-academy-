@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { useParams } from 'next/navigation';
-import { motion, useReducedMotion } from 'framer-motion';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import {
   AlertTriangle,
   CalendarClock,
@@ -13,6 +13,8 @@ import {
 import { ProblemAlert } from '@/components/ui/StateBlocks';
 import {
   getTableContainerMotionProps,
+  getTableEmptyStateMotionProps,
+  getTableRowLayoutTransition,
   getTableRowMotionProps,
 } from '@/components/dashboard/table-motion';
 import {
@@ -30,6 +32,8 @@ export default function ClientMarketInsightsPage() {
   const isAr = locale === 'ar';
   const shouldReduceMotion = Boolean(useReducedMotion());
   const tableContainerMotion = getTableContainerMotionProps(shouldReduceMotion);
+  const tableEmptyMotion = getTableEmptyStateMotionProps(shouldReduceMotion);
+  const rowLayoutTransition = getTableRowLayoutTransition(shouldReduceMotion);
 
   const [snapshot, setSnapshot] = useState<MarketInsightsSnapshot | null>(null);
   const [loading, setLoading] = useState(true);
@@ -194,67 +198,82 @@ export default function ClientMarketInsightsPage() {
               <span>{isAr ? 'أهم أحداث المفكرة الاقتصادية' : 'Economic Calendar Highlights'}</span>
             </h2>
 
-            {filteredEvents.length === 0 ? (
-              <p className="text-xs text-portal-muted">
-                {isAr ? 'لا توجد أحداث مطابقة لبحثك.' : 'No events match your search.'}
-              </p>
-            ) : (
-              <motion.div
-                initial={tableContainerMotion.initial}
-                animate={tableContainerMotion.animate}
-                transition={tableContainerMotion.transition}
-                className="overflow-x-auto"
-              >
-                <table className="w-full text-xs">
-                  <thead>
-                    <tr className="border-b border-portal-border text-portal-muted">
-                      <th className="py-2.5 px-3 text-start">{isAr ? 'الحدث' : 'Event'}</th>
-                      <th className="py-2.5 px-3 text-start">{isAr ? 'العملة' : 'Currency'}</th>
-                      <th className="py-2.5 px-3 text-start">{isAr ? 'التأثير' : 'Impact'}</th>
-                      <th className="py-2.5 px-3 text-start">{isAr ? 'الوقت' : 'Time'}</th>
-                      <th className="py-2.5 px-3 text-start">{isAr ? 'المتوقع' : 'Forecast'}</th>
-                      <th className="py-2.5 px-3 text-start">{isAr ? 'السابق' : 'Previous'}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filteredEvents.map((ev, idx) => {
-                      const rowMotion = getTableRowMotionProps(idx, shouldReduceMotion);
-                      return (
-                        <motion.tr
-                          key={ev.id}
-                          initial={rowMotion.initial}
-                          animate={rowMotion.animate}
-                          transition={rowMotion.transition}
-                          className="border-b border-portal-border/60 last:border-0 transition-colors hover:bg-portal-hover"
-                        >
-                          <td className="py-2.5 px-3 font-medium text-portal-ink">
-                            {isAr ? ev.titleAr : ev.titleEn}
-                          </td>
-                          <td dir="ltr" className="py-2.5 px-3 font-mono font-bold text-gold-cta">
-                            {ev.currency}
-                          </td>
-                          <td className="py-2.5 px-3">
-                            <StatusBadge
-                              status={ev.impact === 'HIGH' ? 'HIGH' : ev.impact === 'MEDIUM' ? 'PENDING' : 'ACTIVE'}
-                              label={ev.impact}
-                            />
-                          </td>
-                          <td dir="ltr" className="py-2.5 px-3 font-mono text-portal-secondary">
-                            {ev.scheduledTimeUtc}
-                          </td>
-                          <td dir="ltr" className="py-2.5 px-3 font-mono text-portal-ink">
-                            {ev.forecast}
-                          </td>
-                          <td dir="ltr" className="py-2.5 px-3 font-mono text-portal-muted">
-                            {ev.previous}
-                          </td>
-                        </motion.tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </motion.div>
-            )}
+            <AnimatePresence mode="wait">
+              {filteredEvents.length === 0 ? (
+                <motion.p
+                  key="events-empty"
+                  initial={tableEmptyMotion.initial}
+                  animate={tableEmptyMotion.animate}
+                  exit={tableEmptyMotion.exit}
+                  transition={tableEmptyMotion.transition}
+                  className="text-xs text-portal-muted"
+                >
+                  {isAr ? 'لا توجد أحداث مطابقة لبحثك.' : 'No events match your search.'}
+                </motion.p>
+              ) : (
+                <motion.div
+                  key="events-table"
+                  initial={tableContainerMotion.initial}
+                  animate={tableContainerMotion.animate}
+                  exit={tableContainerMotion.exit}
+                  transition={tableContainerMotion.transition}
+                  className="overflow-x-auto"
+                >
+                  <table className="w-full text-xs">
+                    <thead>
+                      <tr className="border-b border-portal-border text-portal-muted">
+                        <th className="py-2.5 px-3 text-start">{isAr ? 'الحدث' : 'Event'}</th>
+                        <th className="py-2.5 px-3 text-start">{isAr ? 'العملة' : 'Currency'}</th>
+                        <th className="py-2.5 px-3 text-start">{isAr ? 'التأثير' : 'Impact'}</th>
+                        <th className="py-2.5 px-3 text-start">{isAr ? 'الوقت' : 'Time'}</th>
+                        <th className="py-2.5 px-3 text-start">{isAr ? 'المتوقع' : 'Forecast'}</th>
+                        <th className="py-2.5 px-3 text-start">{isAr ? 'السابق' : 'Previous'}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <AnimatePresence>
+                        {filteredEvents.map((ev, idx) => {
+                          const rowMotion = getTableRowMotionProps(idx, shouldReduceMotion);
+                          return (
+                            <motion.tr
+                              key={ev.id}
+                              layout="position"
+                              initial={rowMotion.initial}
+                              animate={rowMotion.animate}
+                              exit={rowMotion.exit}
+                              transition={{ ...rowMotion.transition, layout: rowLayoutTransition }}
+                              className="border-b border-portal-border/60 last:border-0 transition-colors hover:bg-portal-hover"
+                            >
+                              <td className="py-2.5 px-3 font-medium text-portal-ink">
+                                {isAr ? ev.titleAr : ev.titleEn}
+                              </td>
+                              <td dir="ltr" className="py-2.5 px-3 font-mono font-bold text-gold-cta">
+                                {ev.currency}
+                              </td>
+                              <td className="py-2.5 px-3">
+                                <StatusBadge
+                                  status={ev.impact === 'HIGH' ? 'HIGH' : ev.impact === 'MEDIUM' ? 'PENDING' : 'ACTIVE'}
+                                  label={ev.impact}
+                                />
+                              </td>
+                              <td dir="ltr" className="py-2.5 px-3 font-mono text-portal-secondary">
+                                {ev.scheduledTimeUtc}
+                              </td>
+                              <td dir="ltr" className="py-2.5 px-3 font-mono text-portal-ink">
+                                {ev.forecast}
+                              </td>
+                              <td dir="ltr" className="py-2.5 px-3 font-mono text-portal-muted">
+                                {ev.previous}
+                              </td>
+                            </motion.tr>
+                          );
+                        })}
+                      </AnimatePresence>
+                    </tbody>
+                  </table>
+                </motion.div>
+              )}
+            </AnimatePresence>
           </div>
 
           {/* Watchlist Educational Focus */}

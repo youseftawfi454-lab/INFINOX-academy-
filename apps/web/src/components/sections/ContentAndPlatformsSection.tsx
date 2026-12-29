@@ -1,8 +1,12 @@
 'use client';
 
 import { useState } from 'react';
-import { motion } from 'framer-motion';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { BookOpen, Calendar, Layers } from 'lucide-react';
+import {
+  getTabIndicatorTransition,
+  getTabPanelTransitionProps,
+} from '@/components/layout/view-transition-motion';
 import type {
   FeaturedBookItem,
   FeaturedCourseItem,
@@ -23,6 +27,9 @@ export function ContentAndPlatformsSection({
 }) {
   const { locale, messages, dir } = useLocale();
   const [activeTab, setActiveTab] = useState<LibraryTab>('courses');
+  const shouldReduceMotion = Boolean(useReducedMotion());
+  const tabPanelMotion = getTabPanelTransitionProps(shouldReduceMotion);
+  const tabIndicatorTransition = getTabIndicatorTransition(shouldReduceMotion);
 
   const tabs: Array<{ id: LibraryTab; label: string }> = [
     { id: 'courses', label: messages.content.coursesTab },
@@ -60,21 +67,37 @@ export function ContentAndPlatformsSection({
                     role="tab"
                     aria-selected={selected}
                     onClick={() => setActiveTab(tab.id)}
-                    className={`rounded-md px-4 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 sm:text-sm ${
+                    className={`relative rounded-md px-4 py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 sm:text-sm ${
                       selected
-                        ? 'bg-gold-cta text-ink-onGold'
+                        ? 'text-ink-onGold'
                         : 'text-ink-secondary hover:text-white'
                     }`}
                   >
-                    {tab.label}
+                    {selected ? (
+                      <motion.span
+                        layoutId="content-tab-active-pill"
+                        transition={tabIndicatorTransition}
+                        aria-hidden="true"
+                        className="absolute inset-0 rounded-md bg-gold-cta"
+                      />
+                    ) : null}
+                    <span className="relative z-10">{tab.label}</span>
                   </button>
                 );
               })}
             </div>
           </div>
 
-          <div className="mt-10 grid gap-6 md:grid-cols-2 lg:grid-cols-3">
-            {activeTab === 'courses' &&
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.div
+              key={activeTab}
+              initial={tabPanelMotion.initial}
+              animate={tabPanelMotion.animate}
+              exit={tabPanelMotion.exit}
+              transition={tabPanelMotion.transition}
+              className="mt-10 grid gap-6 md:grid-cols-2 lg:grid-cols-3"
+            >
+              {activeTab === 'courses' &&
               courses.map((course) => (
                 <article
                   key={course.id}
@@ -197,7 +220,8 @@ export function ContentAndPlatformsSection({
                   </article>
                 );
               })}
-          </div>
+            </motion.div>
+          </AnimatePresence>
         </div>
       </section>
       ) : null}

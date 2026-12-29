@@ -11,7 +11,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
-import { UserStatus, VideoAssetStatus } from '@prisma/client';
+import { PublishStatus, UserStatus, VideoAssetStatus } from '@prisma/client';
 import type { Request, Response } from 'express';
 import { CryptoService } from '../../common/crypto/crypto.service';
 import { AppException } from '../../common/exceptions/app.exception';
@@ -79,7 +79,7 @@ export function isAllowedStreamOrigin(params: {
     extractOriginFromUrl(params.originHeader) || extractOriginFromUrl(params.refererHeader);
 
   if (!candidateOrigin) {
-    return true;
+    return false;
   }
 
   const normalizedAllowed = new Set(
@@ -122,10 +122,13 @@ export class VideoStreamController {
   ) {
     this.signingSecret = resolveVideoSigningSecret(config);
     const rawVideoOrigins = config.get('VIDEO_ALLOWED_ORIGINS', { infer: true })?.trim();
+    const normalizeOrigin = (origin: string) => origin.trim().replace(/\/+$/, '').toLowerCase();
     const parsedVideoOrigins = rawVideoOrigins
-      ? rawVideoOrigins.split(',').map((item) => item.trim()).filter(Boolean)
+      ? rawVideoOrigins.split(',').map(normalizeOrigin).filter(Boolean)
       : [];
-    const corsOrigins = config.get('CORS_ALLOWED_ORIGINS', { infer: true }) ?? [];
+    const corsOrigins = (config.get('CORS_ALLOWED_ORIGINS', { infer: true }) ?? [])
+      .map(normalizeOrigin)
+      .filter(Boolean);
     this.videoAllowedOrigins = parsedVideoOrigins;
     this.trustedOrigins = Array.from(new Set([...parsedVideoOrigins, ...corsOrigins]));
   }
@@ -201,9 +204,11 @@ export class VideoStreamController {
     res.setHeader('X-Robots-Tag', 'noindex, nofollow, noarchive');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
 
-    const originHeader = typeof req.headers.origin === 'string' ? req.headers.origin.trim() : '';
+    const originHeader = typeof req.headers.origin === 'string'
+      ? req.headers.origin.trim().replace(/\/+$/, '').toLowerCase()
+      : '';
     const allowCrossOrigin =
-      originHeader.length > 0 && this.videoAllowedOrigins.includes(originHeader);
+      originHeader.length > 0 && this.trustedOrigins.includes(originHeader);
     res.setHeader('Cross-Origin-Resource-Policy', allowCrossOrigin ? 'cross-origin' : 'same-site');
   }
 
@@ -321,14 +326,35 @@ export class VideoStreamController {
       },
     });
 
-    if (!lesson || lesson.isPreview) {
-      return { userId: session.userId, videoAssetId: session.videoAsset.id };
+    if (!lesson) {
+      throw new AppException({
+        code: 'LESSON_NOT_FOUND',
+        title: 'Lesson Not Found',
+        detail: 'The lesson associated with this playback session no longer exists.',
+        status: HttpStatus.NOT_FOUND,
+      });
     }
 
     if (
       roleCode === 'INSTRUCTOR' &&
       lesson.module.course.instructor.userId === session.userId
     ) {
+      return { userId: session.userId, videoAssetId: session.videoAsset.id };
+    }
+
+    if (
+      lesson.publishStatus !== PublishStatus.PUBLISHED ||
+      lesson.module.course.publishStatus !== PublishStatus.PUBLISHED
+    ) {
+      throw new AppException({
+        code: 'LESSON_NOT_FOUND',
+        title: 'Lesson Not Found',
+        detail: 'This lesson is not published for playback.',
+        status: HttpStatus.NOT_FOUND,
+      });
+    }
+
+    if (lesson.isPreview) {
       return { userId: session.userId, videoAssetId: session.videoAsset.id };
     }
 
@@ -431,37 +457,43 @@ export class VideoStreamController {
   // Strictly block legacy plain .m3u8 / .key / .ts bypass routes and direct GET access.
   @All(':videoId/playlist.m3u8')
   @ApiOperation({ summary: 'Blocked legacy playlist route' })
-  blockLegacyPlaylist(): never {
+  blockLegacyPlaylist(@Req() req: Request, @Res() res: Response): never {
+    this.applyDefensiveHeaders(req, res);
     this.rejectBlockedAccess('Legacy unmasked playlist endpoints are permanently disabled.');
   }
 
   @All(':videoId/key')
   @ApiOperation({ summary: 'Blocked legacy key route' })
-  blockLegacyKey(): never {
+  blockLegacyKey(@Req() req: Request, @Res() res: Response): never {
+    this.applyDefensiveHeaders(req, res);
     this.rejectBlockedAccess('Legacy unmasked key endpoints are permanently disabled.');
   }
 
   @All(':videoId/segments/:segment')
   @ApiOperation({ summary: 'Blocked legacy segment route' })
-  blockLegacySegment(): never {
+  blockLegacySegment(@Req() req: Request, @Res() res: Response): never {
+    this.applyDefensiveHeaders(req, res);
     this.rejectBlockedAccess('Legacy unmasked segment endpoints are permanently disabled.');
   }
 
   @Get(':videoId/m')
   @ApiOperation({ summary: 'Block direct GET requests to protected manifest endpoint' })
-  blockGetManifest(): never {
+  blockGetManifest(@Req() req: Request, @Res() res: Response): never {
+    this.applyDefensiveHeaders(req, res);
     this.rejectBlockedAccess('Direct GET requests to stream resources are prohibited.');
   }
 
   @Get(':videoId/k')
   @ApiOperation({ summary: 'Block direct GET requests to protected key endpoint' })
-  blockGetKey(): never {
+  blockGetKey(@Req() req: Request, @Res() res: Response): never {
+    this.applyDefensiveHeaders(req, res);
     this.rejectBlockedAccess('Direct GET requests to stream resources are prohibited.');
   }
 
   @Get(':videoId/c/:chunkId')
   @ApiOperation({ summary: 'Block direct GET requests to protected segment endpoint' })
-  blockGetChunk(): never {
+  blockGetChunk(@Req() req: Request, @Res() res: Response): never {
+    this.applyDefensiveHeaders(req, res);
     this.rejectBlockedAccess('Direct GET requests to stream resources are prohibited.');
   }
 
@@ -474,6 +506,7 @@ export class VideoStreamController {
     @Req() req: Request,
     @Res() res: Response,
   ): Promise<void> {
+    this.applyDefensiveHeaders(req, res);
     const { streamSession, streamProof } = this.enforceClientPolicy(req);
     const safeVideoId = this.storage.assertValidVideoId(videoId);
     const payload = this.verifyTokenHeader(safeVideoId, streamSession);
@@ -506,6 +539,7 @@ export class VideoStreamController {
     @Req() req: Request,
     @Res() res: Response,
   ): Promise<void> {
+    this.applyDefensiveHeaders(req, res);
     const { streamSession, streamProof } = this.enforceClientPolicy(req);
     const safeVideoId = this.storage.assertValidVideoId(videoId);
     const payload = this.verifyTokenHeader(safeVideoId, streamSession);
@@ -539,6 +573,7 @@ export class VideoStreamController {
     @Req() req: Request,
     @Res() res: Response,
   ): Promise<void> {
+    this.applyDefensiveHeaders(req, res);
     const { streamSession, streamProof } = this.enforceClientPolicy(req);
     const safeVideoId = this.storage.assertValidVideoId(videoId);
     const decodedSegment = decodeSegmentHandle(chunkId);

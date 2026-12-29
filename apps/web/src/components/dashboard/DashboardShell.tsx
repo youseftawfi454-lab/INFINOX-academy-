@@ -14,6 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import { InfinoxWordmark } from '@/components/layout/FloatingHeader';
+import { ViewTransition } from '@/components/layout/ViewTransition';
 import { TierBadge } from '@/components/ui/StateBlocks';
 import { useAuth } from '@/lib/auth/auth-context';
 import { useLocale, type SupportedLocale } from '@/lib/i18n/locale-context';
@@ -232,7 +233,9 @@ export function DashboardShell({
         </header>
 
         {/* Scrollable Content */}
-        <main className="flex-1 px-4 py-6 pb-24 sm:px-6 lg:px-8 lg:pb-10">{children}</main>
+        <main className="flex-1 px-4 py-6 pb-24 sm:px-6 lg:px-8 lg:pb-10">
+          <ViewTransition variant="portal">{children}</ViewTransition>
+        </main>
 
         {/* Mobile Bottom Quick Nav */}
         <nav

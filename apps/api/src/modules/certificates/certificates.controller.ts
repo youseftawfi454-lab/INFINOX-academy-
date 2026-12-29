@@ -9,8 +9,15 @@ import {
   Post,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { PortalType } from '@prisma/client';
 import { RateLimit } from '../../common/throttler/redis-throttler.guard';
-import { CurrentUser, Public, RequirePermissions, Roles } from '../auth/decorators/auth.decorators';
+import {
+  AllowedPortals,
+  CurrentUser,
+  Public,
+  RequirePermissions,
+  Roles,
+} from '../auth/decorators/auth.decorators';
 import type { AuthenticatedUser } from '../auth/interfaces/auth-user.interface';
 import { CertificatesService } from './certificates.service';
 import { RevokeCertificateDto } from './dto/certificates.dto';
@@ -48,6 +55,7 @@ export class CertificatesController {
   @Post(':id/revoke')
   @HttpCode(HttpStatus.OK)
   @ApiBearerAuth()
+  @AllowedPortals(PortalType.ADMINISTRATION)
   @Roles('SUPER_ADMIN', 'ACADEMY_MANAGER')
   @RequirePermissions('certificates:revoke')
   @ApiOperation({ summary: 'Revoke a certificate with mandatory audit reason' })
@@ -62,6 +70,7 @@ export class CertificatesController {
   @Post(':id/reissue')
   @HttpCode(HttpStatus.OK)
   @ApiBearerAuth()
+  @AllowedPortals(PortalType.ADMINISTRATION)
   @Roles('SUPER_ADMIN', 'ACADEMY_MANAGER')
   @RequirePermissions('certificates:issue')
   @ApiOperation({ summary: 'Re-render and reissue a certificate PDF' })

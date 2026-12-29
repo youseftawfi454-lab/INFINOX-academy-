@@ -2,11 +2,13 @@
 
 import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
-import { motion, useReducedMotion } from 'framer-motion';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { Award, Ban, Sparkles, Trophy } from 'lucide-react';
 import { ProblemAlert } from '@/components/ui/StateBlocks';
 import {
   getTableContainerMotionProps,
+  getTableEmptyStateMotionProps,
+  getTableRowLayoutTransition,
   getTableRowMotionProps,
 } from '@/components/dashboard/table-motion';
 import { KpiCard, PortalCardSkeleton } from '@/portals/shared/PortalLayoutPrimitives';
@@ -20,6 +22,8 @@ export default function ClientLoyaltyPage() {
   const isAr = locale === 'ar';
   const shouldReduceMotion = Boolean(useReducedMotion());
   const tableContainerMotion = getTableContainerMotionProps(shouldReduceMotion);
+  const tableEmptyMotion = getTableEmptyStateMotionProps(shouldReduceMotion);
+  const rowLayoutTransition = getTableRowLayoutTransition(shouldReduceMotion);
 
   const [data, setData] = useState<ClientLoyaltyOverview | null>(null);
   const [loading, setLoading] = useState(true);
@@ -212,63 +216,78 @@ export default function ClientLoyaltyPage() {
             <h2 className="text-base font-bold text-portal-ink">
               {isAr ? 'سجل حركات النقاط' : 'Points Ledger'}
             </h2>
-            {data.ledger.items.length === 0 ? (
-              <p className="text-xs text-portal-muted">
-                {isAr ? 'السجل فارغ حاليًا.' : 'No ledger transactions yet.'}
-              </p>
-            ) : (
-              <motion.div
-                initial={tableContainerMotion.initial}
-                animate={tableContainerMotion.animate}
-                transition={tableContainerMotion.transition}
-                className="overflow-x-auto"
-              >
-                <table className="w-full text-xs">
-                  <thead>
-                    <tr className="border-b border-portal-border text-portal-muted">
-                      <th className="py-2.5 px-3 text-start">{isAr ? 'الحدث' : 'Event'}</th>
-                      <th className="py-2.5 px-3 text-start">{isAr ? 'التغيير' : 'Delta'}</th>
-                      <th className="py-2.5 px-3 text-start">{isAr ? 'الرصيد بعد' : 'Balance After'}</th>
-                      <th className="py-2.5 px-3 text-start">{isAr ? 'ملاحظة' : 'Note'}</th>
-                      <th className="py-2.5 px-3 text-start">{isAr ? 'التاريخ' : 'Date'}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {data.ledger.items.map((row, idx) => {
-                      const rowMotion = getTableRowMotionProps(idx, shouldReduceMotion);
-                      return (
-                        <motion.tr
-                          key={row.id}
-                          initial={rowMotion.initial}
-                          animate={rowMotion.animate}
-                          transition={rowMotion.transition}
-                          className="border-b border-portal-border/60 last:border-0 transition-colors hover:bg-portal-hover"
-                        >
-                          <td dir="ltr" className="py-2.5 px-3 font-mono text-portal-ink">
-                            {row.eventType}
-                          </td>
-                          <td
-                            dir="ltr"
-                            className={`py-2.5 px-3 font-mono font-bold ${
-                              row.pointsDelta >= 0 ? 'text-emerald-400' : 'text-red-400'
-                            }`}
-                          >
-                            {row.pointsDelta >= 0 ? `+${row.pointsDelta}` : row.pointsDelta}
-                          </td>
-                          <td dir="ltr" className="py-2.5 px-3 font-mono text-gold-cta">
-                            {row.balanceAfter}
-                          </td>
-                          <td className="py-2.5 px-3 text-portal-secondary">{row.note ?? '—'}</td>
-                          <td dir="ltr" className="py-2.5 px-3 font-mono text-portal-muted">
-                            {new Date(row.createdAt).toLocaleDateString('en-GB')}
-                          </td>
-                        </motion.tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </motion.div>
-            )}
+            <AnimatePresence mode="wait">
+              {data.ledger.items.length === 0 ? (
+                <motion.p
+                  key="ledger-empty"
+                  initial={tableEmptyMotion.initial}
+                  animate={tableEmptyMotion.animate}
+                  exit={tableEmptyMotion.exit}
+                  transition={tableEmptyMotion.transition}
+                  className="text-xs text-portal-muted"
+                >
+                  {isAr ? 'السجل فارغ حاليًا.' : 'No ledger transactions yet.'}
+                </motion.p>
+              ) : (
+                <motion.div
+                  key="ledger-table"
+                  initial={tableContainerMotion.initial}
+                  animate={tableContainerMotion.animate}
+                  exit={tableContainerMotion.exit}
+                  transition={tableContainerMotion.transition}
+                  className="overflow-x-auto"
+                >
+                  <table className="w-full text-xs">
+                    <thead>
+                      <tr className="border-b border-portal-border text-portal-muted">
+                        <th className="py-2.5 px-3 text-start">{isAr ? 'الحدث' : 'Event'}</th>
+                        <th className="py-2.5 px-3 text-start">{isAr ? 'التغيير' : 'Delta'}</th>
+                        <th className="py-2.5 px-3 text-start">{isAr ? 'الرصيد بعد' : 'Balance After'}</th>
+                        <th className="py-2.5 px-3 text-start">{isAr ? 'ملاحظة' : 'Note'}</th>
+                        <th className="py-2.5 px-3 text-start">{isAr ? 'التاريخ' : 'Date'}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <AnimatePresence>
+                        {data.ledger.items.map((row, idx) => {
+                          const rowMotion = getTableRowMotionProps(idx, shouldReduceMotion);
+                          return (
+                            <motion.tr
+                              key={row.id}
+                              layout="position"
+                              initial={rowMotion.initial}
+                              animate={rowMotion.animate}
+                              exit={rowMotion.exit}
+                              transition={{ ...rowMotion.transition, layout: rowLayoutTransition }}
+                              className="border-b border-portal-border/60 last:border-0 transition-colors hover:bg-portal-hover"
+                            >
+                              <td dir="ltr" className="py-2.5 px-3 font-mono text-portal-ink">
+                                {row.eventType}
+                              </td>
+                              <td
+                                dir="ltr"
+                                className={`py-2.5 px-3 font-mono font-bold ${
+                                  row.pointsDelta >= 0 ? 'text-emerald-400' : 'text-red-400'
+                                }`}
+                              >
+                                {row.pointsDelta >= 0 ? `+${row.pointsDelta}` : row.pointsDelta}
+                              </td>
+                              <td dir="ltr" className="py-2.5 px-3 font-mono text-gold-cta">
+                                {row.balanceAfter}
+                              </td>
+                              <td className="py-2.5 px-3 text-portal-secondary">{row.note ?? '—'}</td>
+                              <td dir="ltr" className="py-2.5 px-3 font-mono text-portal-muted">
+                                {new Date(row.createdAt).toLocaleDateString('en-GB')}
+                              </td>
+                            </motion.tr>
+                          );
+                        })}
+                      </AnimatePresence>
+                    </tbody>
+                  </table>
+                </motion.div>
+              )}
+            </AnimatePresence>
           </div>
         </>
       )}

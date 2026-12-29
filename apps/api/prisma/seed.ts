@@ -831,40 +831,46 @@ async function main(): Promise<void> {
   const freeTierId = tierIdByCode.get(AccountTierCode.ACADEMY_FREE);
   const seedAdminEmail = process.env.SEED_ADMIN_EMAIL?.trim().toLowerCase();
   const seedAdminPassword = process.env.SEED_ADMIN_PASSWORD;
-  if (superAdminRoleId && freeTierId && seedAdminEmail && seedAdminPassword) {
-    const adminPasswordHash = await argon2.hash(seedAdminPassword, {
-      type: argon2.argon2id,
-      memoryCost: 65536,
-      timeCost: 3,
-      parallelism: 1,
-      hashLength: 32,
+  if (superAdminRoleId && freeTierId && seedAdminEmail) {
+    const existingAdmin = await prisma.user.findUnique({
+      where: { email: seedAdminEmail },
+      select: { id: true },
     });
 
-    await prisma.user.upsert({
-      where: { email: seedAdminEmail },
-      update: {
-        passwordHash: adminPasswordHash,
-        roleId: superAdminRoleId,
-        status: UserStatus.ACTIVE,
-        emailVerifiedAt: now,
-        failedLoginAttempts: 0,
-        lockedUntil: null,
-      },
-      create: {
-        academyId: 'INF-ADM-0001',
-        email: seedAdminEmail,
-        passwordHash: adminPasswordHash,
-        fullName: 'System Administrator',
-        shortName: 'Admin',
-        preferredLocale: 'ar',
-        preferredTheme: ThemeMode.DARK,
-        status: UserStatus.ACTIVE,
-        roleId: superAdminRoleId,
-        accountTierId: freeTierId,
-        tierSource: TierSource.SYSTEM_DEFAULT,
-        emailVerifiedAt: now,
-      },
-    });
+    if (!existingAdmin) {
+      if (!seedAdminPassword || seedAdminPassword.length < 16) {
+        throw new Error(
+          'SEED_ADMIN_PASSWORD must be set and at least 16 characters when creating a new SUPER_ADMIN account.',
+        );
+      }
+
+      const adminPasswordHash = await argon2.hash(seedAdminPassword, {
+        type: argon2.argon2id,
+        memoryCost: 65536,
+        timeCost: 3,
+        parallelism: 1,
+        hashLength: 32,
+      });
+
+      await prisma.user.upsert({
+        where: { email: seedAdminEmail },
+        update: {},
+        create: {
+          academyId: 'INF-ADM-0001',
+          email: seedAdminEmail,
+          passwordHash: adminPasswordHash,
+          fullName: 'System Administrator',
+          shortName: 'Admin',
+          preferredLocale: 'ar',
+          preferredTheme: ThemeMode.DARK,
+          status: UserStatus.ACTIVE,
+          roleId: superAdminRoleId,
+          accountTierId: freeTierId,
+          tierSource: TierSource.SYSTEM_DEFAULT,
+          emailVerifiedAt: now,
+        },
+      });
+    }
   }
 
   // 8. Sample Instructor (uses env-supplied hash or locked random non-usable value — ZERO hardcoded credentials)

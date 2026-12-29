@@ -40,6 +40,17 @@ import {
   TierBadge,
 } from '@/components/ui/StateBlocks';
 import {
+  getCatalogCardArrowVariants,
+  getCatalogCardBannerGlowVariants,
+  getCatalogCardEntranceProps,
+  getCatalogCardHoverAnimation,
+  getCatalogCardHoverTransition,
+  getCatalogCardRestShadow,
+  getCatalogCardSheenVariants,
+  getCatalogGridVariants,
+  getDashboardCardTapAnimation,
+} from '@/components/dashboard/card-motion';
+import {
   filterCatalogCoursesByTrackAndPlatform,
   resolveLevelTrackMetaByCode,
   TRADING_PLATFORM_OPTIONS,
@@ -56,10 +67,9 @@ const TIER_OPTIONS: Array<'' | AccountTierCode> = [
 ];
 
 const CARD_EASE: [number, number, number, number] = [0.22, 1, 0.36, 1];
-const MAX_TILT_DEG = 5;
-const TILT_SPRING = { stiffness: 260, damping: 24, mass: 0.6 } as const;
-const CARD_HOVER_SPRING = { type: 'spring', stiffness: 380, damping: 26, mass: 0.6 } as const;
-const LAYOUT_SPRING = { type: 'spring', stiffness: 340, damping: 32, mass: 0.8 } as const;
+const MAX_TILT_DEG = 4.5;
+const TILT_SPRING = { stiffness: 200, damping: 26, mass: 0.7 } as const;
+const LAYOUT_SPRING = { type: 'spring', stiffness: 320, damping: 32, mass: 0.85 } as const;
 const PILL_SPRING = { type: 'spring', stiffness: 420, damping: 34 } as const;
 const BADGE_SPRING = { type: 'spring', stiffness: 460, damping: 32, mass: 0.55 } as const;
 const FILTER_SECTION_SPRING = { type: 'spring', stiffness: 360, damping: 32, mass: 0.7 } as const;
@@ -84,7 +94,7 @@ interface CourseCatalogCardProps {
   ArrowIcon: typeof ArrowLeft;
 }
 
-const CourseCatalogCard = forwardRef<HTMLElement, CourseCatalogCardProps>(function CourseCatalogCard(
+const CourseCatalogCard = forwardRef<HTMLDivElement, CourseCatalogCardProps>(function CourseCatalogCard(
   {
     course,
     index,
@@ -101,7 +111,38 @@ const CourseCatalogCard = forwardRef<HTMLElement, CourseCatalogCardProps>(functi
   },
   ref,
 ) {
-  const shouldReduceMotion = useReducedMotion();
+  const shouldReduceMotion = Boolean(useReducedMotion());
+  const entranceMotion = getCatalogCardEntranceProps(index, shouldReduceMotion);
+  const restShadow = getCatalogCardRestShadow(isDark);
+  const hoverPreset = getCatalogCardHoverAnimation({
+    locked,
+    isDark,
+    reducedMotion: shouldReduceMotion,
+    liftY: -6,
+    scale: 1.014,
+  });
+  const hoverTransition = getCatalogCardHoverTransition(shouldReduceMotion);
+  const sheenVariants = getCatalogCardSheenVariants(shouldReduceMotion);
+  const bannerGlowVariants = getCatalogCardBannerGlowVariants(shouldReduceMotion);
+  const arrowVariants = getCatalogCardArrowVariants(locale === 'ar', shouldReduceMotion);
+  const tapPreset = getDashboardCardTapAnimation(shouldReduceMotion);
+  const cardHoverVariants = {
+    rest: {
+      y: 0,
+      scale: 1,
+      boxShadow: restShadow,
+      transition: hoverTransition,
+    },
+    ...(hoverPreset
+      ? {
+          hover: {
+            ...hoverPreset,
+            transition: hoverTransition,
+          },
+        }
+      : {}),
+  };
+
   const title = locale === 'ar' ? course.titleAr : course.titleEn;
   const summary = locale === 'ar' ? course.summaryAr : course.summaryEn;
   const hours = Math.max(1, Math.round((course.estimatedMinutes ?? 120) / 60));
@@ -149,69 +190,66 @@ const CourseCatalogCard = forwardRef<HTMLElement, CourseCatalogCardProps>(functi
   };
 
   return (
-    <motion.article
+    <motion.div
       ref={ref}
       layout="position"
-      initial={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: 18, scale: 0.96 }}
-      animate={shouldReduceMotion ? { opacity: 1 } : { opacity: 1, y: 0, scale: 1 }}
-      exit={
-        shouldReduceMotion
-          ? { opacity: 0, transition: { duration: 0.14 } }
-          : { opacity: 0, scale: 0.94, y: -6, transition: { duration: 0.2, ease: [0.4, 0, 1, 1] } }
-      }
+      data-course-card-entrance={index}
+      initial={entranceMotion.initial}
+      animate={entranceMotion.animate}
+      exit={entranceMotion.exit}
       transition={
         shouldReduceMotion
           ? { duration: 0.16 }
           : {
+              ...entranceMotion.transition,
               layout: LAYOUT_SPRING,
-              opacity: { duration: 0.3, ease: CARD_EASE },
-              y: { duration: 0.4, delay: Math.min(index, 6) * 0.03, ease: CARD_EASE },
-              scale: { duration: 0.35, ease: CARD_EASE },
             }
       }
-      whileHover={
-        shouldReduceMotion
-          ? undefined
-          : {
-              y: -5,
-              scale: 1.01,
-              transition: CARD_HOVER_SPRING,
-            }
-      }
-      whileTap={
-        shouldReduceMotion
-          ? undefined
-          : {
-              y: -2,
-              scale: 0.995,
-              transition: { duration: 0.12 },
-            }
-      }
-      onPointerMove={handlePointerMove}
-      onPointerLeave={resetTilt}
-      onPointerCancel={resetTilt}
-      style={
-        shouldReduceMotion
-          ? { borderRadius: 18 }
-          : {
-              borderRadius: 18,
-              rotateX,
-              rotateY,
-              transformPerspective: 900,
-              willChange: 'transform',
-            }
-      }
-      className={`group relative flex flex-col overflow-hidden rounded-card border border-portal-border bg-portal-card transition-[border-color,box-shadow] duration-300 hover:border-copper-core/70 ${
-        isDark
-          ? 'hover:shadow-[0_20px_42px_-18px_rgba(255,106,0,0.48)]'
-          : 'hover:shadow-[0_20px_38px_-20px_rgba(255,106,0,0.3)]'
-      }`}
+      className="h-full will-change-transform"
     >
+      <motion.article
+        data-course-card={course.slug}
+        variants={cardHoverVariants}
+        initial="rest"
+        animate="rest"
+        whileHover={hoverPreset ? 'hover' : undefined}
+        whileTap={
+          tapPreset
+            ? {
+                y: -2,
+                scale: tapPreset.scale,
+                transition: { duration: 0.14, ease: CARD_EASE },
+              }
+            : undefined
+        }
+        onPointerMove={handlePointerMove}
+        onPointerLeave={resetTilt}
+        onPointerCancel={resetTilt}
+        style={
+          shouldReduceMotion
+            ? { borderRadius: 18 }
+            : {
+                borderRadius: 18,
+                rotateX,
+                rotateY,
+                transformPerspective: 900,
+                willChange: 'transform',
+              }
+        }
+        className={`group relative flex h-full flex-col overflow-hidden rounded-card border border-portal-border bg-portal-card transition-[border-color] duration-300 ${
+          locked ? 'hover:border-gold-cta/65' : 'hover:border-copper-core/75'
+        }`}
+      >
       {!shouldReduceMotion ? (
         <>
-          <div
+          <motion.div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-x-0 top-0 z-30 h-[2px] origin-center scale-x-50 bg-[linear-gradient(90deg,transparent_0%,#FF6A00_35%,#F5C400_50%,#FF9A2E_65%,transparent_100%)] opacity-0 transition-all duration-300 group-hover:scale-x-100 group-hover:opacity-100"
+            variants={sheenVariants}
+            className={`pointer-events-none absolute inset-x-0 top-0 z-30 h-[2px] origin-center will-change-transform ${
+              locked
+                ? 'bg-[linear-gradient(90deg,transparent_0%,#F5C400_35%,#FFD952_50%,#F5C400_65%,transparent_100%)]'
+                : 'bg-[linear-gradient(90deg,transparent_0%,#FF6A00_35%,#F5C400_50%,#FF9A2E_65%,transparent_100%)]'
+            }`}
           />
           <motion.div
             aria-hidden="true"
@@ -226,12 +264,27 @@ const CourseCatalogCard = forwardRef<HTMLElement, CourseCatalogCardProps>(functi
 
       <LayoutGroup id={`card-badges-${course.id}`}>
         <div
-          className={`relative flex h-36 flex-col justify-between border-b border-portal-border p-5 ${
+          className={`relative flex h-36 flex-col justify-between overflow-hidden border-b border-portal-border p-5 ${
             isDark
               ? 'bg-[linear-gradient(135deg,#2a0d00_0%,#120804_55%,#0a0a0a_100%)] text-white'
               : 'bg-[linear-gradient(135deg,#fff5eb_0%,#fffaf5_55%,#f8fafc_100%)] text-portal-ink'
           }`}
         >
+          {!shouldReduceMotion ? (
+            <motion.div
+              aria-hidden="true"
+              variants={bannerGlowVariants}
+              className={`pointer-events-none absolute inset-0 ${
+                locked
+                  ? isDark
+                    ? 'bg-[radial-gradient(circle_at_50%_0%,rgba(245,196,0,0.22),transparent_70%)]'
+                    : 'bg-[radial-gradient(circle_at_50%_0%,rgba(245,196,0,0.16),transparent_70%)]'
+                  : isDark
+                    ? 'bg-[radial-gradient(circle_at_50%_0%,rgba(255,106,0,0.26),transparent_70%)]'
+                    : 'bg-[radial-gradient(circle_at_50%_0%,rgba(255,106,0,0.15),transparent_70%)]'
+              }`}
+            />
+          ) : null}
           <div className="flex flex-wrap items-center justify-between gap-2">
             <motion.div
               layout="position"
@@ -377,13 +430,16 @@ const CourseCatalogCard = forwardRef<HTMLElement, CourseCatalogCardProps>(functi
               className="inline-flex h-9 flex-1 items-center justify-center gap-1.5 rounded-cta bg-gold-cta px-3 text-xs font-bold text-ink-onGold transition-colors hover:bg-gold-hover"
             >
               <span>{openCourseCta}</span>
-              <ArrowIcon className="h-3.5 w-3.5 transition-transform duration-200 group-hover:translate-x-0.5 rtl:group-hover:-translate-x-0.5" />
+              <motion.span variants={arrowVariants} className="inline-flex">
+                <ArrowIcon className="h-3.5 w-3.5" />
+              </motion.span>
             </Link>
           )}
           </div>
         </div>
       </LayoutGroup>
-    </motion.article>
+      </motion.article>
+    </motion.div>
   );
 });
 
@@ -1056,11 +1112,14 @@ export function CoursesCatalogClient({
               <motion.div
                 key="catalog-card-grid"
                 layout="position"
+                variants={getCatalogGridVariants(Boolean(shouldReduceMotion))}
+                initial="hidden"
                 animate={{ opacity: loading ? 0.65 : 1 }}
                 transition={{ duration: 0.2, layout: LAYOUT_SPRING }}
+                data-catalog-grid="courses"
                 className="relative grid gap-5 sm:grid-cols-2 lg:grid-cols-3"
               >
-                <AnimatePresence mode="popLayout" initial={false}>
+                <AnimatePresence mode="popLayout">
                   {visibleItems.map((course, index) => (
                     <CourseCatalogCard
                       key={course.id}
