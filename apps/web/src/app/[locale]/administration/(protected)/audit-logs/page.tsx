@@ -1,6 +1,7 @@
 'use client';
 
 import { use, useCallback, useEffect, useState } from 'react';
+import Link from 'next/link';
 import { Eye, X } from 'lucide-react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import {
@@ -131,9 +132,19 @@ export default function AdministrationAuditLogsPage({
             {row.actorRoleCode ?? 'SYSTEM'}
           </p>
           {row.actorId ? (
-            <p dir="ltr" className="ltr-code font-mono text-[10px] text-portal-muted">
-              {row.actorId.slice(0, 13)}…
-            </p>
+            UUID_V4_REGEX.test(row.actorId) ? (
+              <Link
+                href={`/${locale}/administration/users/${row.actorId}`}
+                dir="ltr"
+                className="ltr-code block font-mono text-[10px] text-portal-muted hover:text-gold-cta hover:underline"
+              >
+                {row.actorId.slice(0, 13)}…
+              </Link>
+            ) : (
+              <p dir="ltr" className="ltr-code font-mono text-[10px] text-portal-muted">
+                {row.actorId.slice(0, 13)}…
+              </p>
+            )
           ) : null}
         </div>
       ),

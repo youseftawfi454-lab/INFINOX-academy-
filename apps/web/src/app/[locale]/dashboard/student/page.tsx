@@ -13,6 +13,8 @@ import {
   Radio,
   ShieldAlert,
 } from 'lucide-react';
+import { motion, useReducedMotion } from 'framer-motion';
+import { getDashboardPanelEntranceMotionProps } from '@/components/dashboard/card-motion';
 import { KpiCard, StatusBadge } from '@/components/dashboard/DashboardKit';
 import { CardGridSkeleton, ProblemAlert, TierBadge } from '@/components/ui/StateBlocks';
 import { studentDashboardApi } from '@/lib/api/dashboard-services';
@@ -31,6 +33,11 @@ export default function StudentOverviewPage({
   const locale: SupportedLocale = raw === 'en' ? 'en' : 'ar';
   const { messages, dir } = useLocale();
   const { user } = useAuth();
+  const shouldReduceMotion = Boolean(useReducedMotion());
+  const heroEntrance = getDashboardPanelEntranceMotionProps(0, shouldReduceMotion);
+  const coursesEntrance = getDashboardPanelEntranceMotionProps(0, shouldReduceMotion);
+  const liveEntrance = getDashboardPanelEntranceMotionProps(1, shouldReduceMotion);
+  const fxboEntrance = getDashboardPanelEntranceMotionProps(2, shouldReduceMotion);
 
   const [courses, setCourses] = useState<CourseListItem[]>([]);
   const [certs, setCerts] = useState<StudentCertificateRecord[]>([]);
@@ -78,7 +85,12 @@ export default function StudentOverviewPage({
 
   return (
     <div className="space-y-6">
-      <section className="relative overflow-hidden rounded-card border border-line-dark bg-gradient-to-br from-[#1b0d05] via-[#0e0e0e] to-[#080808] p-6">
+      <motion.section
+        initial={heroEntrance.initial}
+        animate={heroEntrance.animate}
+        transition={heroEntrance.transition}
+        className="relative overflow-hidden rounded-card border border-line-dark bg-gradient-to-br from-[#1b0d05] via-[#0e0e0e] to-[#080808] p-6 will-change-transform"
+      >
         <div className="pointer-events-none absolute -end-16 -top-16 h-56 w-56 rounded-full bg-copper-core/20 blur-3xl" />
         <div className="relative flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="space-y-2">
@@ -115,7 +127,7 @@ export default function StudentOverviewPage({
             </Link>
           </div>
         </div>
-      </section>
+      </motion.section>
 
       {error ? <ProblemAlert error={error} onRetry={loadData} /> : null}
 
@@ -131,6 +143,8 @@ export default function StudentOverviewPage({
               icon={GraduationCap}
               accent="copper"
               ltrValue
+              entranceIndex={0}
+              countUp
             />
             <KpiCard
               label={messages.student.kpiCertificates}
@@ -139,6 +153,8 @@ export default function StudentOverviewPage({
               icon={Award}
               accent="gold"
               ltrValue
+              entranceIndex={1}
+              countUp
             />
             <KpiCard
               label={messages.student.kpiBookedLive}
@@ -147,6 +163,8 @@ export default function StudentOverviewPage({
               icon={Radio}
               accent="emerald"
               ltrValue
+              entranceIndex={2}
+              countUp
             />
             <KpiCard
               label={messages.student.kpiActiveDevices}
@@ -155,12 +173,21 @@ export default function StudentOverviewPage({
               icon={Laptop}
               accent="neutral"
               ltrValue
+              entranceIndex={3}
+              countUp
             />
           </div>
 
           <div className="grid gap-6 lg:grid-cols-3">
             {/* Recommended / Active Courses */}
-            <section className="rounded-card border border-line-dark bg-[#121212] p-5 lg:col-span-2 space-y-4">
+            <motion.section
+              initial={coursesEntrance.initial}
+              animate={shouldReduceMotion ? coursesEntrance.animate : undefined}
+              whileInView={shouldReduceMotion ? undefined : coursesEntrance.animate}
+              viewport={shouldReduceMotion ? undefined : coursesEntrance.viewport}
+              transition={coursesEntrance.transition}
+              className="rounded-card border border-line-dark bg-[#121212] p-5 lg:col-span-2 space-y-4 will-change-transform"
+            >
               <div className="flex items-center justify-between gap-2">
                 <h3 className="text-sm font-bold text-white">{messages.student.continueSectionTitle}</h3>
                 <Link
@@ -202,11 +229,18 @@ export default function StudentOverviewPage({
                   ))}
                 </div>
               )}
-            </section>
+            </motion.section>
 
             {/* Right Column: Live Sessions & FXBO Status */}
             <div className="space-y-6">
-              <section className="rounded-card border border-line-dark bg-[#121212] p-5 space-y-4">
+              <motion.section
+                initial={liveEntrance.initial}
+                animate={shouldReduceMotion ? liveEntrance.animate : undefined}
+                whileInView={shouldReduceMotion ? undefined : liveEntrance.animate}
+                viewport={shouldReduceMotion ? undefined : liveEntrance.viewport}
+                transition={liveEntrance.transition}
+                className="rounded-card border border-line-dark bg-[#121212] p-5 space-y-4 will-change-transform"
+              >
                 <div className="flex items-center justify-between">
                   <h3 className="text-sm font-bold text-white">{messages.student.upcomingLiveTitle}</h3>
                   <CalendarClock className="h-4 w-4 text-copper-amber" />
@@ -238,9 +272,16 @@ export default function StudentOverviewPage({
                     ))}
                   </div>
                 )}
-              </section>
+              </motion.section>
 
-              <section className="rounded-card border border-line-dark bg-[#121212] p-5 space-y-3">
+              <motion.section
+                initial={fxboEntrance.initial}
+                animate={shouldReduceMotion ? fxboEntrance.animate : undefined}
+                whileInView={shouldReduceMotion ? undefined : fxboEntrance.animate}
+                viewport={shouldReduceMotion ? undefined : fxboEntrance.viewport}
+                transition={fxboEntrance.transition}
+                className="rounded-card border border-line-dark bg-[#121212] p-5 space-y-3 will-change-transform"
+              >
                 <div className="flex items-center justify-between">
                   <h3 className="text-sm font-bold text-white">{messages.student.fxboCardTitle}</h3>
                   <BookOpen className="h-4 w-4 text-gold-cta" />
@@ -266,7 +307,7 @@ export default function StudentOverviewPage({
                 >
                   {messages.student.manageAccountCta}
                 </Link>
-              </section>
+              </motion.section>
             </div>
           </div>
         </>

@@ -55,7 +55,7 @@ function computeRetryDelayMs(retryConfig: RetryConfig, retryCount: number): numb
 }
 
 /**
- * Custom hls.js loader (`hls.js` ^1.7.5) that routes all manifest, key, and segment
+ * Custom hls.js loader (`hls.js` ^1.5.17) that routes all manifest, key, and segment
  * requests over hardened POST calls with `X-Stream-Session` + `X-Stream-Proof` headers
  * and unwraps the binary header + repeating 32-byte XOR mask strictly in RAM (`ArrayBuffer`).
  */

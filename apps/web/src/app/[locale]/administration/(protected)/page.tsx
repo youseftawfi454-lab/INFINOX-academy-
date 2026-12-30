@@ -25,6 +25,7 @@ import {
   DASHBOARD_CARD_SPRING,
   getDashboardCardHoverAnimation,
   getDashboardCardTapAnimation,
+  getDashboardPanelEntranceMotionProps,
 } from '@/components/dashboard/card-motion';
 import {
   ChartContainer,
@@ -234,6 +235,7 @@ export default function AdministrationExecutiveOverviewPage({
             <ChartContainer
               title={messages.admin.chartCompletionTitle}
               subtitle={`${analytics.learning.completedEnrollments} / ${analytics.learning.totalEnrollments}`}
+              entranceIndex={0}
             >
               <DonutRingChart
                 percent={Math.round(analytics.learning.courseCompletionRate)}
@@ -245,6 +247,7 @@ export default function AdministrationExecutiveOverviewPage({
             <ChartContainer
               title={messages.admin.chartQuizPassTitle}
               subtitle={`${analytics.learning.quizAttemptsSubmitted} ${messages.admin.attemptsUnit}`}
+              entranceIndex={1}
             >
               <DonutRingChart
                 percent={Math.round(analytics.learning.quizPassRate)}
@@ -256,6 +259,7 @@ export default function AdministrationExecutiveOverviewPage({
             <ChartContainer
               title={messages.admin.chartTierDistTitle}
               subtitle={messages.admin.liveBookingsLabel}
+              entranceIndex={2}
             >
               <HorizontalBarChart
                 data={analytics.students.byTier.map((t) => ({
@@ -270,6 +274,7 @@ export default function AdministrationExecutiveOverviewPage({
             <ChartContainer
               title={messages.admin.navKyc}
               subtitle={messages.portalFeatures.kycSubtitle}
+              entranceIndex={3}
             >
               <HorizontalBarChart
                 data={[
@@ -309,24 +314,37 @@ export default function AdministrationExecutiveOverviewPage({
                 accent: 'gold' as const,
                 icon: <Radio className="h-4 w-4 text-gold-cta" />,
               },
-            ].map((item) => (
-              <motion.div
-                key={item.href}
-                initial={{ boxShadow: DASHBOARD_CARD_REST_SHADOW }}
-                whileHover={getDashboardCardHoverAnimation('quicklink', item.accent, Boolean(shouldReduceMotion))}
-                whileTap={quickLinkTap}
-                transition={DASHBOARD_CARD_SPRING}
-                className="will-change-transform rounded-card"
-              >
-                <Link
-                  href={item.href}
-                  className="flex items-center justify-between rounded-card border border-portal-border bg-portal-card p-4 transition-colors duration-200 hover:border-gold-cta/60"
+            ].map((item, idx) => {
+              const reduced = Boolean(shouldReduceMotion);
+              const entrance = getDashboardPanelEntranceMotionProps(idx, reduced);
+              return (
+                <motion.div
+                  key={item.href}
+                  initial={entrance.initial}
+                  animate={reduced ? entrance.animate : undefined}
+                  whileInView={reduced ? undefined : entrance.animate}
+                  viewport={reduced ? undefined : entrance.viewport}
+                  transition={entrance.transition}
+                  className="will-change-transform rounded-card"
                 >
-                  <span className="text-xs font-bold text-portal-ink">{item.label}</span>
-                  {item.icon}
-                </Link>
-              </motion.div>
-            ))}
+                  <motion.div
+                    initial={{ boxShadow: DASHBOARD_CARD_REST_SHADOW }}
+                    whileHover={getDashboardCardHoverAnimation('quicklink', item.accent, reduced)}
+                    whileTap={quickLinkTap}
+                    transition={DASHBOARD_CARD_SPRING}
+                    className="will-change-transform rounded-card"
+                  >
+                    <Link
+                      href={item.href}
+                      className="flex items-center justify-between rounded-card border border-portal-border bg-portal-card p-4 transition-colors duration-200 hover:border-gold-cta/60"
+                    >
+                      <span className="text-xs font-bold text-portal-ink">{item.label}</span>
+                      {item.icon}
+                    </Link>
+                  </motion.div>
+                </motion.div>
+              );
+            })}
           </div>
         </>
       )}

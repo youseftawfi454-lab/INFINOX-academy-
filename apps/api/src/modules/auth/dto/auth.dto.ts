@@ -172,3 +172,20 @@ export class DisableMfaDto {
   @Matches(/^\d{6}$/, { message: 'TOTP code must be exactly 6 digits.' })
   code!: string;
 }
+
+export class ChangePasswordDto {
+  @ApiProperty()
+  @IsString()
+  @MinLength(1)
+  @MaxLength(128)
+  currentPassword!: string;
+
+  @ApiProperty({ minLength: 10, maxLength: 128 })
+  @IsString()
+  @Matches(STRONG_PASSWORD_REGEX, {
+    message:
+      'Password must be 10-128 chars and include uppercase, lowercase, number, and special character.',
+  })
+  newPassword!: string;
+}
+

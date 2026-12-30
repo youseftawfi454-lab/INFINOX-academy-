@@ -97,6 +97,8 @@ const baseEnvSchema = z.object({
 
   STORAGE_PRIVATE_BUCKET: z.string().optional().default(''),
   STORAGE_ENDPOINT_HOST: z.string().optional().default(''),
+  PRIVATE_STORAGE_DIR: z.string().optional().default(''),
+  STORAGE_SIGNING_SECRET: z.string().optional().default(''),
 
   ZOOM_SDK_SECRET: z.string().optional().default(''),
   LIVEKIT_API_SECRET: z.string().optional().default(''),

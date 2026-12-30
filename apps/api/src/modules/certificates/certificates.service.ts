@@ -20,8 +20,17 @@ function buildMinimalBrandedPdf(params: {
   issuedAtIso: string;
 }): Buffer {
   // Generates a standards-compliant single-page PDF stamped with INFINOX Academy identity.
+  // Note: full Arabic glyph shaping requires pdfkit/puppeteer with an embedded Arabic TTF font.
   const escapePdf = (text: string) =>
-    text.replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)');
+    Array.from(text, (ch) => {
+      const code = ch.charCodeAt(0);
+      return code <= 0x1f || code === 0x7f ? ' ' : ch;
+    })
+      .join('')
+      .replace(/\\/g, '\\\\')
+      .replace(/\(/g, '\\(')
+      .replace(/\)/g, '\\)')
+      .trim();
 
   const streamContent = [
     '0 0 0 rg',

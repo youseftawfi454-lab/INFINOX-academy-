@@ -1,5 +1,5 @@
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
-import { Prisma, PublishStatus, SecuritySeverity } from '@prisma/client';
+import { AccountTierCode, Prisma, PublishStatus, SecuritySeverity } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { AuditLogService } from '../../common/audit/audit-log.service';
 import { buildPaginatedMeta } from '../../common/dto/pagination-query.dto';
@@ -25,6 +25,13 @@ export interface PdfWatermarkQueue {
 
 const MAX_PDF_SIZE_BYTES = 25 * 1024 * 1024; // 25 MiB
 const PDF_MAGIC_BYTES = Buffer.from('%PDF-');
+const TIER_RANK_MAP: Record<AccountTierCode, number> = {
+  [AccountTierCode.GUEST]: 0,
+  [AccountTierCode.ACADEMY_FREE]: 1,
+  [AccountTierCode.DEMO_TRADER]: 2,
+  [AccountTierCode.LIVE_CLIENT]: 3,
+  [AccountTierCode.VIP_CLIENT]: 4,
+};
 
 @Injectable()
 export class BooksService implements PdfWatermarkQueue {
@@ -161,8 +168,9 @@ export class BooksService implements PdfWatermarkQueue {
       metadata: { category: book.category, sizeBytes: buffer.byteLength },
     });
 
+    const { storageObjectKey: _storageObjectKey, ...safeBook } = book;
     return {
-      ...book,
+      ...safeBook,
       sizeBytes: book.sizeBytes.toString(),
     };
   }
@@ -265,7 +273,8 @@ export class BooksService implements PdfWatermarkQueue {
       metadata: { publishStatus: updated.publishStatus, watermarkEnabled: updated.watermarkEnabled },
     });
 
-    return { ...updated, sizeBytes: updated.sizeBytes.toString() };
+    const { storageObjectKey: _storageObjectKey, ...safeUpdated } = updated;
+    return { ...safeUpdated, sizeBytes: updated.sizeBytes.toString() };
   }
 
   async deleteBook(bookId: string, actor: AuthenticatedUser) {
@@ -315,6 +324,17 @@ export class BooksService implements PdfWatermarkQueue {
       actor.roleCode === 'CONTENT_EDITOR';
 
     if (!isStaff && !book.isPreview) {
+      const requiredRank = TIER_RANK_MAP[book.requiredTier] ?? 0;
+      const userRank = TIER_RANK_MAP[user.accountTier.code] ?? user.accountTier.rank ?? 0;
+      if (userRank < requiredRank) {
+        throw new AppException({
+          code: 'TIER_ACCESS_DENIED',
+          title: 'Account Tier Upgrade Required',
+          detail: `This book requires at least the ${book.requiredTier} account tier.`,
+          status: HttpStatus.FORBIDDEN,
+        });
+      }
+
       const allowed =
         Boolean(entitlement?.allowAllBooks) ||
         Boolean(entitlement?.allowedBookCategories.includes(book.category));
@@ -333,20 +353,10 @@ export class BooksService implements PdfWatermarkQueue {
     const maskedEmail = maskEmailForWatermark(user.email);
     const watermarkText = `${user.fullName} | ${academyId8} | ${maskedEmail} | ${timestamp}`;
 
-    let targetKey = book.storageObjectKey;
-    let watermarkJobId: string | null = null;
-    if (book.watermarkEnabled) {
-      targetKey = `private/watermarked-books/${book.id}/${user.id}-${randomUUID().slice(0, 8)}.pdf`;
-      const job = await this.enqueueWatermarkJob({
-        bookId: book.id,
-        sourceObjectKey: book.storageObjectKey,
-        outputObjectKey: targetKey,
-        watermarkText,
-        requestedByUserId: user.id,
-        requestedAtIso: timestamp,
-      });
-      watermarkJobId = job.jobId;
-    }
+    // Serve the verified source PDF object until an asynchronous PDF watermarking worker produces materialized copies;
+    // the client viewer renders dynamic watermark metadata in the overlay without referencing missing object keys.
+    const targetKey = book.storageObjectKey;
+    const watermarkJobId: string | null = null;
 
     const signed = await this.storage.getSignedReadUrl(targetKey, 300, {
       academyId8,

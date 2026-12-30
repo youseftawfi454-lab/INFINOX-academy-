@@ -1,11 +1,14 @@
 import {
   All,
   Controller,
+  Delete,
   Get,
   HttpCode,
   HttpStatus,
   Param,
+  Patch,
   Post,
+  Put,
   Req,
   Res,
 } from '@nestjs/common';
@@ -495,6 +498,33 @@ export class VideoStreamController {
   blockGetChunk(@Req() req: Request, @Res() res: Response): never {
     this.applyDefensiveHeaders(req, res);
     this.rejectBlockedAccess('Direct GET requests to stream resources are prohibited.');
+  }
+
+  @Put(':videoId/m')
+  @Patch(':videoId/m')
+  @Delete(':videoId/m')
+  @ApiOperation({ summary: 'Block unsupported HTTP methods on protected manifest endpoint' })
+  blockUnsupportedManifestMethod(@Req() req: Request, @Res() res: Response): never {
+    this.applyDefensiveHeaders(req, res);
+    this.rejectBlockedAccess('Unsupported HTTP method for protected stream resource.');
+  }
+
+  @Put(':videoId/k')
+  @Patch(':videoId/k')
+  @Delete(':videoId/k')
+  @ApiOperation({ summary: 'Block unsupported HTTP methods on protected key endpoint' })
+  blockUnsupportedKeyMethod(@Req() req: Request, @Res() res: Response): never {
+    this.applyDefensiveHeaders(req, res);
+    this.rejectBlockedAccess('Unsupported HTTP method for protected stream resource.');
+  }
+
+  @Put(':videoId/c/:chunkId')
+  @Patch(':videoId/c/:chunkId')
+  @Delete(':videoId/c/:chunkId')
+  @ApiOperation({ summary: 'Block unsupported HTTP methods on protected segment endpoint' })
+  blockUnsupportedChunkMethod(@Req() req: Request, @Res() res: Response): never {
+    this.applyDefensiveHeaders(req, res);
+    this.rejectBlockedAccess('Unsupported HTTP method for protected stream resource.');
   }
 
   @Post(':videoId/m')

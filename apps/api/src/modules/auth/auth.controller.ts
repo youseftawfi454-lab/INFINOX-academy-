@@ -24,6 +24,7 @@ import {
 } from './constants/portal.constants';
 import { CurrentUser, Public, SkipMfaCheck } from './decorators/auth.decorators';
 import {
+  ChangePasswordDto,
   DisableMfaDto,
   EmailOnlyDto,
   LoginDto,
@@ -121,12 +122,19 @@ export class AuthController {
   }
 
   private clearPortalCookies(res: Response, portal: PortalType): void {
+    const isProd = process.env.NODE_ENV === 'production';
     const domain = this.config.get('COOKIE_DOMAIN', { infer: true }) || undefined;
     const portalCfg = getPortalConfig(portal);
-    res.clearCookie(portalCfg.accessCookieName, { path: '/', ...(domain ? { domain } : {}) });
+    const cookieOpts = {
+      httpOnly: true,
+      secure: isProd,
+      sameSite: (isProd ? 'strict' : 'lax') as 'strict' | 'lax',
+      ...(domain ? { domain } : {}),
+    };
+    res.clearCookie(portalCfg.accessCookieName, { path: '/', ...cookieOpts });
     res.clearCookie(portalCfg.refreshCookieName, {
       path: portalCfg.refreshCookiePath,
-      ...(domain ? { domain } : {}),
+      ...cookieOpts,
     });
   }
 
@@ -484,6 +492,21 @@ export class AuthController {
   @ApiOperation({ summary: 'Reset password using single-use token and revoke all sessions' })
   resetPassword(@Body() dto: ResetPasswordDto, @Req() req: Request & { requestId?: string }) {
     return this.authService.resetPassword(dto, this.buildMeta(req));
+  }
+
+  @Post('change-password')
+  @HttpCode(HttpStatus.OK)
+  @ApiBearerAuth()
+  @RateLimit({ limit: 5, windowSeconds: 60, scope: 'user' })
+  @ApiOperation({
+    summary: 'Change authenticated user password and revoke all other active sessions',
+  })
+  changePassword(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: ChangePasswordDto,
+    @Req() req: Request & { requestId?: string },
+  ) {
+    return this.authService.changePassword(user, dto, this.buildMeta(req));
   }
 
   @SkipMfaCheck()

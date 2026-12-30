@@ -1,5 +1,6 @@
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import {
+  AccountTierCode,
   BookingStatus,
   LiveSessionStatus,
   SecuritySeverity,
@@ -230,6 +231,66 @@ export class LiveSessionsService {
       });
       if (existing && (existing.status === BookingStatus.CONFIRMED || existing.status === BookingStatus.WAITLISTED)) {
         return existing;
+      }
+
+      if (actor.roleCode === 'STUDENT') {
+        const actorUser = await tx.user.findUnique({
+          where: { id: actor.userId },
+          select: {
+            id: true,
+            accountTier: {
+              select: {
+                entitlement: {
+                  select: {
+                    monthlyLiveSessionsLimit: true,
+                    allowPrivateVipSessions: true,
+                  },
+                },
+              },
+            },
+          },
+        });
+        const entitlement = actorUser?.accountTier?.entitlement;
+
+        if (
+          entitlement &&
+          session.required_tier === AccountTierCode.VIP_CLIENT &&
+          !entitlement.allowPrivateVipSessions
+        ) {
+          throw new AppException({
+            code: 'VIP_SESSION_NOT_ALLOWED',
+            title: 'VIP Session Access Restricted',
+            detail: 'Your account tier does not include access to private VIP live sessions.',
+            status: HttpStatus.FORBIDDEN,
+          });
+        }
+
+        if (entitlement && entitlement.monthlyLiveSessionsLimit !== null) {
+          // Serialize per-user quota checks across concurrent booking transactions.
+          await tx.$queryRaw`SELECT id FROM users WHERE id = ${actor.userId}::uuid FOR UPDATE`;
+          const now = new Date();
+          const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+          const nextMonthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
+          const monthlyCount = await tx.sessionBooking.count({
+            where: {
+              userId: actor.userId,
+              liveSessionId: { not: liveSessionId },
+              status: {
+                in: [BookingStatus.CONFIRMED, BookingStatus.WAITLISTED, BookingStatus.ATTENDED],
+              },
+              bookedAt: { gte: monthStart, lt: nextMonthStart },
+            },
+          });
+
+          if (monthlyCount >= entitlement.monthlyLiveSessionsLimit) {
+            throw new AppException({
+              code: 'MONTHLY_LIVE_SESSION_QUOTA_EXCEEDED',
+              title: 'Monthly Live Session Limit Reached',
+              detail: `Your tier allows up to ${entitlement.monthlyLiveSessionsLimit} live session booking(s) per month.`,
+              status: HttpStatus.FORBIDDEN,
+            });
+          }
+        }
       }
 
       const hasSeat = session.booked_count < session.capacity;

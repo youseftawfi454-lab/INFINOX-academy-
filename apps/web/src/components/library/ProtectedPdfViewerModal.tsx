@@ -156,10 +156,11 @@ export function ProtectedPdfViewerModal({
             </div>
           ) : safeSignedUrl ? (
             <>
+              {/* Intentionally omit `allow-scripts` to prevent sandbox escape alongside `allow-same-origin`; native browser PDF viewers render PDF streams without page scripts. */}
               <iframe
                 title={title}
                 src={`${safeSignedUrl}#toolbar=0&navpanes=0&scrollbar=1`}
-                sandbox="allow-same-origin allow-scripts"
+                sandbox="allow-same-origin"
                 referrerPolicy="no-referrer"
                 className="h-full w-full border-0 bg-white"
               />

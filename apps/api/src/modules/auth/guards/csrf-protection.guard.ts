@@ -63,8 +63,23 @@ export class CsrfProtectionGuard implements CanActivate {
     const originHeader = request.headers.origin;
     const xRequestedWith = request.headers['x-requested-with'];
 
+    const normalizeOrigin = (value: string): string => {
+      const trimmed = value.trim().replace(/\/+$/, '');
+      try {
+        return new URL(trimmed).origin;
+      } catch {
+        return trimmed;
+      }
+    };
+
+    const allowedOriginSet = new Set(allowedOrigins.map(normalizeOrigin).filter(Boolean));
+    const webPublicBaseUrl = process.env.WEB_PUBLIC_BASE_URL?.trim();
+    if (webPublicBaseUrl) {
+      allowedOriginSet.add(normalizeOrigin(webPublicBaseUrl));
+    }
+
     const originAllowed =
-      typeof originHeader === 'string' && allowedOrigins.includes(originHeader.trim());
+      typeof originHeader === 'string' && allowedOriginSet.has(normalizeOrigin(originHeader));
     const hasCustomBrowserHeader =
       typeof xRequestedWith === 'string' && xRequestedWith.trim().length > 0;
 

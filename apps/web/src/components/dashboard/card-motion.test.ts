@@ -42,8 +42,19 @@ import {
   getCourseCardEntranceDelay,
   getCourseCardEntranceMotionProps,
   getCourseCardHoverAnimation,
+  DASHBOARD_CHART_BAR_DURATION,
+  DASHBOARD_CHART_BAR_STAGGER,
+  DASHBOARD_PANEL_ENTRANCE_DURATION,
+  DASHBOARD_PANEL_MAX_INDEX,
+  DASHBOARD_PANEL_STAGGER_STEP,
+  DASHBOARD_PANEL_VIEWPORT_OPTIONS,
+  DASHBOARD_RING_DURATION,
+  getDashboardBarMotionProps,
   getDashboardCardHoverAnimation,
   getDashboardCardTapAnimation,
+  getDashboardPanelEntranceDelay,
+  getDashboardPanelEntranceMotionProps,
+  getDashboardRingMotionProps,
   getKpiCardEntranceDelay,
   getKpiCardEntranceMotionProps,
   getKpiCountUpTransition,
@@ -406,3 +417,60 @@ test('getCatalogCardHoverVariants and getCatalogCardIconVariants unify lift, sha
   assert.equal(getCatalogCardIconVariants(true).hover.scale, 1);
   assert.equal(getCatalogCardIconVariants(true).hover.y, 0);
 });
+
+test('getDashboardPanelEntranceDelay staggers monotonically and caps at max index', () => {
+  assert.equal(getDashboardPanelEntranceDelay(-1), 0);
+  assert.equal(getDashboardPanelEntranceDelay(0), 0);
+  assert.equal(getDashboardPanelEntranceDelay(2), 2 * DASHBOARD_PANEL_STAGGER_STEP);
+  assert.equal(
+    getDashboardPanelEntranceDelay(99),
+    DASHBOARD_PANEL_MAX_INDEX * DASHBOARD_PANEL_STAGGER_STEP,
+  );
+});
+
+test('getDashboardPanelEntranceMotionProps provides subtle entrance and respects reduced motion', () => {
+  const first = getDashboardPanelEntranceMotionProps(0, false);
+  const third = getDashboardPanelEntranceMotionProps(2, false);
+
+  assert.notEqual(first.initial, false);
+  if (first.initial !== false) {
+    assert.equal(first.initial.opacity, 0);
+    assert.ok(first.initial.y > 0 && first.initial.y <= 20);
+    assert.ok(first.initial.scale >= 0.95 && first.initial.scale < 1);
+  }
+  assert.deepEqual(first.animate, { opacity: 1, y: 0, scale: 1 });
+  assert.deepEqual(first.viewport, DASHBOARD_PANEL_VIEWPORT_OPTIONS);
+  assert.equal(first.viewport.once, true);
+  assert.equal(first.transition.duration, DASHBOARD_PANEL_ENTRANCE_DURATION);
+  assert.ok(third.transition.delay > first.transition.delay);
+
+  const reduced = getDashboardPanelEntranceMotionProps(3, true);
+  assert.equal(reduced.initial, false);
+  assert.deepEqual(reduced.animate, { opacity: 1, y: 0, scale: 1 });
+  assert.equal(reduced.transition.duration, 0);
+  assert.equal(reduced.transition.delay, 0);
+});
+
+test('getDashboardBarMotionProps and getDashboardRingMotionProps animate cleanly and respect reduced motion', () => {
+  const bar0 = getDashboardBarMotionProps(0, false);
+  const bar2 = getDashboardBarMotionProps(2, false);
+  assert.deepEqual(bar0.initial, { scaleX: 0 });
+  assert.deepEqual(bar0.animate, { scaleX: 1 });
+  assert.equal(bar0.transition.duration, DASHBOARD_CHART_BAR_DURATION);
+  assert.ok(bar2.transition.delay - bar0.transition.delay >= DASHBOARD_CHART_BAR_STAGGER);
+
+  const barReduced = getDashboardBarMotionProps(3, true);
+  assert.equal(barReduced.initial, false);
+  assert.equal(barReduced.transition.duration, 0);
+
+  const ring = getDashboardRingMotionProps(276, 69, false);
+  assert.deepEqual(ring.initial, { strokeDashoffset: 276 });
+  assert.deepEqual(ring.animate, { strokeDashoffset: 69 });
+  assert.equal(ring.transition.duration, DASHBOARD_RING_DURATION);
+
+  const ringReduced = getDashboardRingMotionProps(276, 69, true);
+  assert.equal(ringReduced.initial, false);
+  assert.deepEqual(ringReduced.animate, { strokeDashoffset: 69 });
+  assert.equal(ringReduced.transition.duration, 0);
+});
+

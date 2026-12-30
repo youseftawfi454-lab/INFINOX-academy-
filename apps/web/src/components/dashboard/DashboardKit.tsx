@@ -14,8 +14,11 @@ import { useLocale, type SupportedLocale } from '@/lib/i18n/locale-context';
 import {
   DASHBOARD_CARD_REST_SHADOW,
   DASHBOARD_CARD_SPRING,
+  getDashboardBarMotionProps,
   getDashboardCardHoverAnimation,
   getDashboardCardTapAnimation,
+  getDashboardPanelEntranceMotionProps,
+  getDashboardRingMotionProps,
   getKpiCardEntranceMotionProps,
   getKpiIconMotionVariants,
 } from '@/components/dashboard/card-motion';
@@ -492,21 +495,27 @@ export function MfaRecommendationBanner({ locale }: { locale: SupportedLocale })
 export function ChartContainer({
   title,
   subtitle,
+  entranceIndex,
   children,
 }: {
   title: string;
   subtitle?: string;
+  entranceIndex?: number;
   children: React.ReactNode;
 }) {
-  const shouldReduceMotion = useReducedMotion();
-  const hoverAnimation = getDashboardCardHoverAnimation('chart', 'gold', Boolean(shouldReduceMotion));
+  const shouldReduceMotion = Boolean(useReducedMotion());
+  const hoverAnimation = getDashboardCardHoverAnimation('chart', 'gold', shouldReduceMotion);
+  const entranceMotion =
+    entranceIndex !== undefined
+      ? getDashboardPanelEntranceMotionProps(entranceIndex, shouldReduceMotion)
+      : null;
 
-  return (
+  const section = (
     <motion.section
       initial={{ boxShadow: DASHBOARD_CARD_REST_SHADOW }}
       whileHover={hoverAnimation}
       transition={DASHBOARD_CARD_SPRING}
-      className="will-change-transform rounded-card border border-line-dark bg-[#121212] p-5 space-y-4 transition-colors duration-200 hover:border-gold-cta/45"
+      className="h-full will-change-transform rounded-card border border-line-dark bg-[#121212] p-5 space-y-4 transition-colors duration-200 hover:border-gold-cta/45"
     >
       <div>
         <h3 className="text-sm font-bold text-white">{title}</h3>
@@ -515,6 +524,22 @@ export function ChartContainer({
       {children}
     </motion.section>
   );
+
+  if (!entranceMotion) return section;
+
+  return (
+    <motion.div
+      initial={entranceMotion.initial}
+      animate={shouldReduceMotion ? entranceMotion.animate : undefined}
+      whileInView={shouldReduceMotion ? undefined : entranceMotion.animate}
+      viewport={shouldReduceMotion ? undefined : entranceMotion.viewport}
+      transition={entranceMotion.transition}
+      className="h-full will-change-transform"
+      data-dashboard-panel-entrance={entranceIndex}
+    >
+      {section}
+    </motion.div>
+  );
 }
 
 export function HorizontalBarChart({
@@ -522,12 +547,14 @@ export function HorizontalBarChart({
 }: {
   data: Array<{ label: string; value: number; colorClass?: string }>;
 }) {
+  const shouldReduceMotion = Boolean(useReducedMotion());
   const maxVal = Math.max(1, ...data.map((d) => d.value));
 
   return (
     <div className="space-y-3">
-      {data.map((item) => {
+      {data.map((item, idx) => {
         const pct = Math.round((item.value / maxVal) * 100);
+        const barMotion = getDashboardBarMotionProps(idx, shouldReduceMotion);
         return (
           <div key={item.label} className="space-y-1.5">
             <div className="flex items-center justify-between text-xs">
@@ -537,8 +564,13 @@ export function HorizontalBarChart({
               </span>
             </div>
             <div className="h-2 w-full overflow-hidden rounded-full bg-black">
-              <div
-                className={`h-full rounded-full transition-all duration-500 ${
+              <motion.div
+                initial={barMotion.initial}
+                whileInView={shouldReduceMotion ? undefined : barMotion.animate}
+                animate={shouldReduceMotion ? barMotion.animate : undefined}
+                viewport={{ once: true, amount: 0.2 }}
+                transition={barMotion.transition}
+                className={`h-full rounded-full ltr:origin-left rtl:origin-right will-change-transform ${
                   item.colorClass ?? 'bg-gradient-to-r from-copper-core via-copper-glow to-gold-cta'
                 }`}
                 style={{ width: `${Math.max(item.value > 0 ? 4 : 0, pct)}%` }}
@@ -560,17 +592,19 @@ export function DonutRingChart({
   label: string;
   sublabel?: string;
 }) {
+  const shouldReduceMotion = Boolean(useReducedMotion());
   const clamped = Math.max(0, Math.min(100, percent));
   const radius = 44;
   const circumference = 2 * Math.PI * radius;
   const dashOffset = circumference * (1 - clamped / 100);
+  const ringMotion = getDashboardRingMotionProps(circumference, dashOffset, shouldReduceMotion);
 
   return (
     <div className="flex items-center gap-5">
       <div className="relative h-28 w-28 shrink-0">
         <svg viewBox="0 0 110 110" className="h-full w-full -rotate-90" aria-hidden="true">
           <circle cx="55" cy="55" r={radius} stroke="#262626" strokeWidth="10" fill="none" />
-          <circle
+          <motion.circle
             cx="55"
             cy="55"
             r={radius}
@@ -579,7 +613,11 @@ export function DonutRingChart({
             strokeLinecap="round"
             fill="none"
             strokeDasharray={circumference}
-            strokeDashoffset={dashOffset}
+            initial={ringMotion.initial}
+            whileInView={shouldReduceMotion ? undefined : ringMotion.animate}
+            animate={shouldReduceMotion ? ringMotion.animate : undefined}
+            viewport={{ once: true, amount: 0.2 }}
+            transition={ringMotion.transition}
           />
           <defs>
             <linearGradient id="infinoxRingGrad" x1="0%" y1="0%" x2="100%" y2="0%">

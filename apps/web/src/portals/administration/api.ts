@@ -5,12 +5,14 @@ import type {
   AccountTierRecord,
   AdminAnnouncementRecord,
   AdminClientExtendedRecord,
+  AdminDirectNotificationRecord,
   AdminExtendedAnalyticsOverview,
   AdminInstructorRecord,
   AdminKycRecord,
   AdminLoyaltySettingsRecord,
   AdminReviewsBundle,
   AdminSupportTicketRecord,
+  AdminUserOverviewRecord,
   AuditLogRecord,
   BackupJobRecord,
   BackupPolicyRecord,
@@ -95,11 +97,72 @@ export const administrationApi = {
       },
     ),
 
-  changeOwnPassword: (payload: { currentPassword: string; newPassword: string }) =>
-    adminHttpClient.request<{ updated: boolean }>('/users/me/change-password', {
+  getUserOverview: (userId: string) =>
+    adminHttpClient.request<AdminUserOverviewRecord>(
+      `/users/${encodeURIComponent(userId)}/overview`,
+    ),
+
+  updateUserProfile: (
+    userId: string,
+    payload: {
+      fullName?: string;
+      phoneMasked?: string | null;
+      preferredLocale?: 'ar' | 'en';
+      certificateDisplayMode?: 'FULL_NAME' | 'FIRST_NAME_INITIAL';
+      bioAr?: string;
+      bioEn?: string;
+      specialtyAr?: string;
+      specialtyEn?: string;
+    },
+  ) =>
+    adminHttpClient.request<UserProfileRecord>(`/users/${encodeURIComponent(userId)}`, {
+      method: 'PATCH',
+      body: payload,
+    }),
+
+  updateUserTier: (
+    userId: string,
+    payload: { tierCode: AccountTierCode; reason: string; expiresAt?: string | null },
+  ) =>
+    adminHttpClient.request<UserProfileRecord>(`/users/${encodeURIComponent(userId)}/tier`, {
+      method: 'PATCH',
+      body: payload,
+    }),
+
+  revokeUserSession: (userId: string, sessionFamilyId: string) =>
+    adminHttpClient.request<{ revokedCount: number }>(
+      `/users/${encodeURIComponent(userId)}/sessions/${encodeURIComponent(sessionFamilyId)}`,
+      { method: 'DELETE' },
+    ),
+
+  sendDirectNotification: (payload: {
+    userId: string;
+    kind: 'NOTIFICATION' | 'ACTION_REQUEST';
+    type?: string;
+    titleAr: string;
+    titleEn: string;
+    bodyAr: string;
+    bodyEn: string;
+    actionPath?: string | null;
+  }) =>
+    adminHttpClient.request<AdminDirectNotificationRecord>('/engagement/admin/notifications', {
       method: 'POST',
       body: payload,
     }),
+
+  listUserNotifications: (userId: string) =>
+    adminHttpClient.request<{ items: AdminDirectNotificationRecord[] }>(
+      `/engagement/admin/notifications/user/${encodeURIComponent(userId)}`,
+    ),
+
+  changeOwnPassword: (payload: { currentPassword: string; newPassword: string }) =>
+    adminHttpClient.request<{ changed: boolean; revokedOtherSessions: number }>(
+      '/auth/change-password',
+      {
+        method: 'POST',
+        body: payload,
+      },
+    ),
 
   listRoles: () => adminHttpClient.request<RoleRecord[]>('/admin/rbac/roles'),
 
@@ -662,14 +725,27 @@ export const administrationApi = {
       { method: 'DELETE' },
     ),
 
+  verifyCertificateByCode: (serialCode: string) =>
+    adminHttpClient.request<{
+      serialCode: string;
+      status: 'VALID' | 'REVOKED';
+      holderName: string;
+      displayMode: string;
+      courseTitleAr: string;
+      courseTitleEn: string;
+      issuedAt: string;
+      revokedAt: string | null;
+      qrVerifyUrl?: string;
+    }>(`/certificates/verify/${encodeURIComponent(serialCode.trim().toUpperCase())}`),
+
   revokeCertificate: (certId: string, reason: string) =>
-    adminHttpClient.request<{ revoked: boolean }>(
+    adminHttpClient.request<{ revoked?: boolean; id?: string; serialCode?: string; revokedAt?: string }>(
       `/certificates/${encodeURIComponent(certId)}/revoke`,
       { method: 'POST', body: { reason } },
     ),
 
   reissueCertificate: (certId: string) =>
-    adminHttpClient.request<{ reissued: boolean }>(
+    adminHttpClient.request<{ reissued?: boolean; id?: string; serialCode?: string }>(
       `/certificates/${encodeURIComponent(certId)}/reissue`,
       { method: 'POST' },
     ),
@@ -768,10 +844,96 @@ export const administrationApi = {
       body: payload,
     }),
 
-  listCourseLevels: () =>
-    adminHttpClient.request<Array<{ id: string; code: string; titleAr: string; titleEn: string; sortOrder: number }>>(
-      '/courses/levels',
+  listPendingQuizReviews: (query?: { page?: number; limit?: number; courseId?: string; quizId?: string }) =>
+    adminHttpClient.request<
+      PaginatedResponse<{
+        id: string;
+        attemptNumber: number;
+        status: string;
+        submittedAt: string | null;
+        totalPoints: number;
+        user: { id: string; academyId: string; shortName: string };
+        quiz: {
+          id: string;
+          titleAr: string;
+          titleEn: string;
+          passScorePercent: number;
+          course: { id: string; slug: string; titleAr: string; titleEn: string };
+        };
+      }>
+    >(
+      `/quizzes/attempts/pending-review${qs({
+        page: query?.page ?? 1,
+        limit: query?.limit ?? 20,
+        courseId: query?.courseId,
+        quizId: query?.quizId,
+      })}`,
     ),
+
+  getQuizAttemptReview: (attemptId: string) =>
+    adminHttpClient.request<{
+      attemptId: string;
+      status: string;
+      submittedAt: string | null;
+      student: { id: string; academyId: string; fullName: string; shortName: string };
+      quiz: {
+        id: string;
+        titleAr: string;
+        titleEn: string;
+        passScorePercent: number;
+        course: { id: string; titleAr: string; titleEn: string };
+      };
+      items: Array<{
+        questionId: string;
+        questionType: 'MCQ' | 'MULTI_SELECT' | 'TRUE_FALSE' | 'ESSAY';
+        promptAr: string;
+        promptEn: string;
+        maxPoints: number;
+        essayResponse: string | null;
+        awardedPoints: number;
+        instructorFeedback: string | null;
+        gradedAt: string | null;
+      }>;
+    }>(`/quizzes/attempts/${encodeURIComponent(attemptId)}/review`),
+
+  gradeQuizAttempt: (
+    attemptId: string,
+    payload: {
+      grades: Array<{
+        questionId: string;
+        awardedPoints: number;
+        instructorFeedback?: string;
+      }>;
+    },
+  ) =>
+    adminHttpClient.request<{
+      attemptId: string;
+      status: string;
+      earnedPoints: number;
+      totalPoints: number;
+      scorePercent: number;
+      passed: boolean;
+      gradedAt: string;
+      certificate: { id: string; serialCode: string } | null;
+    }>(`/quizzes/attempts/${encodeURIComponent(attemptId)}/grade`, {
+      method: 'POST',
+      body: payload,
+    }),
+
+  listCourseLevels: () =>
+    adminHttpClient.request<
+      Array<{
+        id: string;
+        code: string;
+        titleAr: string;
+        titleEn: string;
+        descriptionAr?: string;
+        descriptionEn?: string;
+        requiredTierCode?: AccountTierCode;
+        isActive?: boolean;
+        sortOrder: number;
+      }>
+    >('/courses/levels'),
 
   listCourses: () =>
     adminHttpClient.request<PaginatedResponse<Record<string, unknown>> | Array<Record<string, unknown>>>(

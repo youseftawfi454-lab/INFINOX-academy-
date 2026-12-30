@@ -1,5 +1,13 @@
-import { HttpStatus, Injectable } from '@nestjs/common';
-import { Prisma, SecuritySeverity, ThemeMode, UserStatus } from '@prisma/client';
+import { ForbiddenException, HttpStatus, Injectable } from '@nestjs/common';
+import {
+  BookingStatus,
+  Prisma,
+  QuizAttemptStatus,
+  SecuritySeverity,
+  ThemeMode,
+  TierSource,
+  UserStatus,
+} from '@prisma/client';
 import { AuditLogService } from '../../common/audit/audit-log.service';
 import { CryptoService } from '../../common/crypto/crypto.service';
 import { buildPaginatedMeta } from '../../common/dto/pagination-query.dto';
@@ -9,7 +17,9 @@ import type { AuthenticatedUser } from '../auth/interfaces/auth-user.interface';
 import type {
   AdminAssignRoleDto,
   AdminListUsersQueryDto,
+  AdminUpdateUserProfileDto,
   AdminUpdateUserStatusDto,
+  AdminUpdateUserTierDto,
   ChangePasswordDto,
   UpdateProfileDto,
 } from './dto/users.dto';
@@ -28,9 +38,12 @@ const SAFE_USER_SELECT = {
   email: true,
   fullName: true,
   shortName: true,
+  phoneMasked: true,
   preferredLocale: true,
   preferredTheme: true,
   status: true,
+  tierSource: true,
+  tierOverrideExpiresAt: true,
   certificateDisplayMode: true,
   emailVerifiedAt: true,
   mfaEnabled: true,
@@ -113,7 +126,16 @@ export class UsersService {
     return this.updateMyProfile(targetUserId, dto);
   }
 
-  async changePassword(userId: string, dto: ChangePasswordDto) {
+  async changePassword(userId: string, dto: ChangePasswordDto, currentSessionId?: string) {
+    if (dto.newPassword === dto.currentPassword) {
+      throw new AppException({
+        code: 'AUTH_PASSWORD_SAME_AS_CURRENT',
+        title: 'Invalid New Password',
+        detail: 'New password must be different from your current password.',
+        status: HttpStatus.BAD_REQUEST,
+      });
+    }
+
     const user = await this.prisma.user.findUniqueOrThrow({ where: { id: userId } });
     const valid = await this.crypto.verifyPassword(user.passwordHash, dto.currentPassword);
     if (!valid) {
@@ -126,26 +148,31 @@ export class UsersService {
     }
 
     const newHash = await this.crypto.hashPassword(dto.newPassword);
-    await this.prisma.$transaction([
-      this.prisma.user.update({
+    const revoked = await this.prisma.$transaction(async (tx) => {
+      await tx.user.update({
         where: { id: userId },
-        data: { passwordHash: newHash },
-      }),
-      this.prisma.refreshToken.updateMany({
-        where: { userId, revokedAt: null },
+        data: { passwordHash: newHash, failedLoginAttempts: 0, lockedUntil: null },
+      });
+      return tx.refreshToken.updateMany({
+        where: {
+          userId,
+          revokedAt: null,
+          ...(currentSessionId ? { familyId: { not: currentSessionId } } : {}),
+        },
         data: { revokedAt: new Date(), revokedReason: 'PASSWORD_CHANGED' },
-      }),
-    ]);
+      });
+    });
 
     await this.auditLog.record({
       actorId: userId,
-      action: 'USER_PASSWORD_CHANGED',
+      action: 'AUTH_PASSWORD_CHANGED',
       entityType: 'user',
       entityId: userId,
       severity: SecuritySeverity.MEDIUM,
+      metadata: { revokedOtherSessions: revoked.count },
     });
 
-    return { changed: true };
+    return { changed: true, revokedOtherSessions: revoked.count };
   }
 
   async listUsers(query: AdminListUsersQueryDto) {
@@ -197,12 +224,677 @@ export class UsersService {
     return user;
   }
 
+  async getUserOverview(targetId: string, actor: AuthenticatedUser) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: targetId },
+      select: {
+        ...SAFE_USER_SELECT,
+        role: {
+          select: {
+            id: true,
+            code: true,
+            nameAr: true,
+            nameEn: true,
+            requireMfa: true,
+            recommendMfa: true,
+            rolePermissions: {
+              select: {
+                permission: { select: { code: true, resource: true, action: true } },
+              },
+            },
+          },
+        },
+        accountTier: {
+          select: {
+            id: true,
+            code: true,
+            nameAr: true,
+            nameEn: true,
+            rank: true,
+            entitlement: {
+              select: {
+                maxCourseLevelOrder: true,
+                allowExclusiveCourses: true,
+                allowAllBooks: true,
+                monthlyLiveSessionsLimit: true,
+                allowPrivateVipSessions: true,
+                quizMaxAttempts: true,
+                quizCooldownHours: true,
+                maxConcurrentVideoDevices: true,
+                maxRegisteredDevices: true,
+                certificateEligible: true,
+                exclusiveCertificatesEligible: true,
+              },
+            },
+          },
+        },
+        fxboLink: {
+          select: {
+            id: true,
+            fxboClientId: true,
+            accountType: true,
+            tradingAccountType: true,
+            accountStatus: true,
+            kycSyncStatus: true,
+            lastSyncedAt: true,
+            syncErrorCount: true,
+            lastSyncErrorCode: true,
+          },
+        },
+        kycRecord: {
+          select: {
+            id: true,
+            status: true,
+            providerName: true,
+            externalKycRef: true,
+            sanitizedRejectReason: true,
+            verifiedAt: true,
+            expiresAt: true,
+            updatedAt: true,
+          },
+        },
+        instructorProfile: {
+          select: {
+            id: true,
+            bioAr: true,
+            bioEn: true,
+            specialtyAr: true,
+            specialtyEn: true,
+            isVerified: true,
+            isActive: true,
+            createdAt: true,
+          },
+        },
+      },
+    });
+
+    if (!user) {
+      throw new AppException({
+        code: 'USER_NOT_FOUND',
+        title: 'User Not Found',
+        detail: 'The requested user does not exist.',
+        status: HttpStatus.NOT_FOUND,
+      });
+    }
+
+    // SUPPORT_AGENT may inspect student/instructor accounts only, never staff/admin profiles.
+    if (
+      actor.roleCode === 'SUPPORT_AGENT' &&
+      user.role.code !== 'STUDENT' &&
+      user.role.code !== 'INSTRUCTOR'
+    ) {
+      throw new ForbiddenException('Support agents cannot view staff or administrator profiles.');
+    }
+
+    const monthStart = new Date();
+    monthStart.setUTCDate(1);
+    monthStart.setUTCHours(0, 0, 0, 0);
+
+    const [
+      availableTiers,
+      enrollments,
+      sessionBookings,
+      monthlyBookedSessionsCount,
+      quizAttempts,
+      certificates,
+      loyaltyAgg,
+      loyaltyLedger,
+      activeRefreshSessions,
+      activeVideoSessions,
+      videoIncidents,
+      sentNotifications,
+      auditActivity,
+    ] = await Promise.all([
+      this.prisma.accountTier.findMany({
+        where: { isActive: true },
+        orderBy: { rank: 'asc' },
+        select: { id: true, code: true, nameAr: true, nameEn: true, rank: true },
+      }),
+      this.prisma.enrollment.findMany({
+        where: { userId: targetId },
+        orderBy: { enrolledAt: 'desc' },
+        take: 50,
+        select: {
+          id: true,
+          progressPercent: true,
+          enrolledAt: true,
+          lastAccessedAt: true,
+          completedAt: true,
+          course: {
+            select: { id: true, slug: true, titleAr: true, titleEn: true, requiredTier: true },
+          },
+        },
+      }),
+      this.prisma.sessionBooking.findMany({
+        where: { userId: targetId },
+        orderBy: { bookedAt: 'desc' },
+        take: 50,
+        select: {
+          id: true,
+          status: true,
+          bookedAt: true,
+          attendedAt: true,
+          attendanceMinutes: true,
+          liveSession: {
+            select: {
+              id: true,
+              titleAr: true,
+              titleEn: true,
+              startAt: true,
+              endAt: true,
+              requiredTier: true,
+              status: true,
+            },
+          },
+        },
+      }),
+      this.prisma.sessionBooking.count({
+        where: {
+          userId: targetId,
+          status: { not: BookingStatus.CANCELLED },
+          bookedAt: { gte: monthStart },
+        },
+      }),
+      this.prisma.quizAttempt.findMany({
+        where: { userId: targetId },
+        orderBy: { startedAt: 'desc' },
+        take: 50,
+        select: {
+          id: true,
+          attemptNumber: true,
+          status: true,
+          startedAt: true,
+          submittedAt: true,
+          earnedPoints: true,
+          totalPoints: true,
+          scorePercent: true,
+          passed: true,
+          quiz: {
+            select: {
+              id: true,
+              titleAr: true,
+              titleEn: true,
+              passScorePercent: true,
+              course: { select: { id: true, titleAr: true, titleEn: true } },
+            },
+          },
+        },
+      }),
+      this.prisma.certificate.findMany({
+        where: { userId: targetId },
+        orderBy: { issuedAt: 'desc' },
+        take: 50,
+        select: {
+          id: true,
+          serialCode: true,
+          issuedAt: true,
+          revokedAt: true,
+          revokeReason: true,
+          course: { select: { id: true, titleAr: true, titleEn: true } },
+        },
+      }),
+      this.prisma.loyaltyPointLedger.aggregate({
+        where: { userId: targetId },
+        _sum: { pointsDelta: true },
+      }),
+      this.prisma.loyaltyPointLedger.findMany({
+        where: { userId: targetId },
+        orderBy: { createdAt: 'desc' },
+        take: 25,
+        select: {
+          id: true,
+          eventType: true,
+          pointsDelta: true,
+          balanceAfter: true,
+          badgeCode: true,
+          note: true,
+          createdAt: true,
+        },
+      }),
+      this.prisma.refreshToken.findMany({
+        where: { userId: targetId, revokedAt: null, expiresAt: { gt: new Date() } },
+        orderBy: { createdAt: 'desc' },
+        take: 30,
+        select: {
+          id: true,
+          familyId: true,
+          portalType: true,
+          deviceLabel: true,
+          createdAt: true,
+          expiresAt: true,
+        },
+      }),
+      this.prisma.videoAccessSession.findMany({
+        where: { userId: targetId, revokedAt: null, expiresAt: { gt: new Date() } },
+        orderBy: { lastHeartbeatAt: 'desc' },
+        take: 20,
+        select: {
+          id: true,
+          platform: true,
+          lastHeartbeatAt: true,
+          expiresAt: true,
+          videoAsset: { select: { id: true, title: true } },
+        },
+      }),
+      this.prisma.videoSecurityIncident.findMany({
+        where: { userId: targetId },
+        orderBy: { createdAt: 'desc' },
+        take: 25,
+        select: {
+          id: true,
+          incidentType: true,
+          severity: true,
+          status: true,
+          createdAt: true,
+          videoAsset: { select: { id: true, title: true } },
+        },
+      }),
+      this.prisma.notification.findMany({
+        where: { userId: targetId },
+        orderBy: { createdAt: 'desc' },
+        take: 30,
+        select: {
+          id: true,
+          type: true,
+          titleAr: true,
+          titleEn: true,
+          bodyAr: true,
+          bodyEn: true,
+          actionPath: true,
+          readAt: true,
+          createdAt: true,
+        },
+      }),
+      this.prisma.auditLog.findMany({
+        where: {
+          OR: [{ actorId: targetId }, { entityType: 'user', entityId: targetId }],
+        },
+        orderBy: { createdAt: 'desc' },
+        take: 40,
+        select: {
+          id: true,
+          actorId: true,
+          actorRoleCode: true,
+          action: true,
+          entityType: true,
+          entityId: true,
+          severity: true,
+          reason: true,
+          createdAt: true,
+        },
+      }),
+    ]);
+
+    let instructorSummary: {
+      profile: NonNullable<typeof user.instructorProfile>;
+      courses: Array<{
+        id: string;
+        slug: string;
+        titleAr: string;
+        titleEn: string;
+        publishStatus: string;
+        requiredTier: string;
+        studentsCount: number;
+      }>;
+      liveSessionsCount: number;
+      pendingEssayAttemptsCount: number;
+      pendingEssayAttempts: Array<{
+        id: string;
+        submittedAt: Date | null;
+        quizTitleAr: string;
+        quizTitleEn: string;
+        studentId: string;
+        studentName: string;
+      }>;
+      ratingAvg: number | null;
+      ratingCount: number;
+    } | null = null;
+
+    if (user.instructorProfile) {
+      const instructorId = user.instructorProfile.id;
+      const [courses, liveSessionsCount, pendingEssays, ratingAgg] = await Promise.all([
+        this.prisma.course.findMany({
+          where: { instructorId },
+          orderBy: { createdAt: 'desc' },
+          select: {
+            id: true,
+            slug: true,
+            titleAr: true,
+            titleEn: true,
+            publishStatus: true,
+            requiredTier: true,
+            _count: { select: { enrollments: true } },
+          },
+        }),
+        this.prisma.liveSession.count({ where: { instructorId } }),
+        this.prisma.quizAttempt.findMany({
+          where: {
+            status: QuizAttemptStatus.PENDING_MANUAL_REVIEW,
+            quiz: { course: { instructorId } },
+          },
+          orderBy: { submittedAt: 'asc' },
+          take: 25,
+          select: {
+            id: true,
+            submittedAt: true,
+            quiz: { select: { titleAr: true, titleEn: true } },
+            user: { select: { id: true, fullName: true } },
+          },
+        }),
+        this.prisma.instructorRating.aggregate({
+          where: { instructorId },
+          _avg: { rating: true },
+          _count: { rating: true },
+        }),
+      ]);
+
+      instructorSummary = {
+        profile: user.instructorProfile,
+        courses: courses.map((c) => ({
+          id: c.id,
+          slug: c.slug,
+          titleAr: c.titleAr,
+          titleEn: c.titleEn,
+          publishStatus: c.publishStatus,
+          requiredTier: c.requiredTier,
+          studentsCount: c._count.enrollments,
+        })),
+        liveSessionsCount,
+        pendingEssayAttemptsCount: pendingEssays.length,
+        pendingEssayAttempts: pendingEssays.map((a) => ({
+          id: a.id,
+          submittedAt: a.submittedAt,
+          quizTitleAr: a.quiz.titleAr,
+          quizTitleEn: a.quiz.titleEn,
+          studentId: a.user.id,
+          studentName: a.user.fullName,
+        })),
+        ratingAvg: ratingAgg._avg.rating ? Number(ratingAgg._avg.rating.toFixed(2)) : null,
+        ratingCount: ratingAgg._count.rating,
+      };
+    }
+
+    const avgCompletion =
+      enrollments.length > 0
+        ? Math.round(
+            enrollments.reduce((acc, e) => acc + (e.progressPercent ?? 0), 0) / enrollments.length,
+          )
+        : 0;
+
+    return {
+      user: {
+        id: user.id,
+        academyId: user.academyId,
+        email: user.email,
+        fullName: user.fullName,
+        shortName: user.shortName,
+        phoneMasked: user.phoneMasked,
+        preferredLocale: user.preferredLocale,
+        preferredTheme: user.preferredTheme,
+        status: user.status,
+        tierSource: user.tierSource,
+        tierOverrideExpiresAt: user.tierOverrideExpiresAt,
+        certificateDisplayMode: user.certificateDisplayMode,
+        emailVerifiedAt: user.emailVerifiedAt,
+        mfaEnabled: user.mfaEnabled,
+        lastLoginAt: user.lastLoginAt,
+        suspendedAt: user.suspendedAt,
+        suspendReason: user.suspendReason,
+        createdAt: user.createdAt,
+        updatedAt: user.updatedAt,
+        role: {
+          id: user.role.id,
+          code: user.role.code,
+          nameAr: user.role.nameAr,
+          nameEn: user.role.nameEn,
+          requireMfa: user.role.requireMfa,
+          recommendMfa: user.role.recommendMfa,
+          permissions: user.role.rolePermissions.map((rp) => rp.permission.code),
+        },
+        accountTier: user.accountTier,
+      },
+      fxboLink: user.fxboLink,
+      kycRecord: user.kycRecord,
+      availableTiers,
+      metrics: {
+        averageCourseCompletion: avgCompletion,
+        enrolledCoursesCount: enrollments.length,
+        completedCoursesCount: enrollments.filter((e) => Boolean(e.completedAt)).length,
+        monthlyBookedSessionsCount,
+        pendingEssayGradingsCount: quizAttempts.filter(
+          (a) => a.status === QuizAttemptStatus.PENDING_MANUAL_REVIEW,
+        ).length,
+        certificatesCount: certificates.filter((c) => !c.revokedAt).length,
+        loyaltyBalance: Math.max(0, loyaltyAgg._sum.pointsDelta ?? 0),
+        activeSessionsCount: activeRefreshSessions.length,
+        openVideoIncidentsCount: videoIncidents.filter((i) => i.status === 'OPEN').length,
+      },
+      enrollments,
+      sessionBookings,
+      quizAttempts,
+      certificates,
+      loyalty: {
+        balance: Math.max(0, loyaltyAgg._sum.pointsDelta ?? 0),
+        ledger: loyaltyLedger,
+      },
+      security: {
+        activeRefreshSessions,
+        activeVideoSessions,
+        videoIncidents,
+      },
+      notifications: sentNotifications.map((n) => ({
+        ...n,
+        kind: n.actionPath ? 'ACTION_REQUEST' : 'NOTIFICATION',
+      })),
+      instructor: instructorSummary,
+      auditActivity,
+    };
+  }
+
+  async updateUserProfileByAdmin(
+    targetId: string,
+    dto: AdminUpdateUserProfileDto,
+    actor: AuthenticatedUser,
+  ) {
+    const target = await this.prisma.user.findUnique({
+      where: { id: targetId },
+      include: { role: true, instructorProfile: true },
+    });
+    if (!target) {
+      throw new AppException({
+        code: 'USER_NOT_FOUND',
+        title: 'User Not Found',
+        detail: 'Target user does not exist.',
+        status: HttpStatus.NOT_FOUND,
+      });
+    }
+
+    if (target.role.code === 'SUPER_ADMIN' && actor.roleCode !== 'SUPER_ADMIN') {
+      throw new ForbiddenException('Only SUPER_ADMIN can edit a SUPER_ADMIN profile.');
+    }
+
+    const userData: Prisma.UserUpdateInput = {};
+    if (dto.fullName !== undefined) {
+      userData.fullName = dto.fullName;
+      userData.shortName = this.buildShortName(dto.fullName);
+    }
+    if (dto.phoneMasked !== undefined) userData.phoneMasked = dto.phoneMasked;
+    if (dto.preferredLocale !== undefined) userData.preferredLocale = dto.preferredLocale;
+    if (dto.certificateDisplayMode !== undefined) {
+      userData.certificateDisplayMode = dto.certificateDisplayMode;
+    }
+
+    const hasInstructorUpdate =
+      dto.bioAr !== undefined ||
+      dto.bioEn !== undefined ||
+      dto.specialtyAr !== undefined ||
+      dto.specialtyEn !== undefined;
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const row =
+        Object.keys(userData).length > 0
+          ? await tx.user.update({
+              where: { id: targetId },
+              data: userData,
+              select: SAFE_USER_SELECT,
+            })
+          : await tx.user.findUniqueOrThrow({
+              where: { id: targetId },
+              select: SAFE_USER_SELECT,
+            });
+
+      if (hasInstructorUpdate && target.instructorProfile) {
+        const instData: Prisma.InstructorUpdateInput = {};
+        if (dto.bioAr !== undefined) instData.bioAr = dto.bioAr;
+        if (dto.bioEn !== undefined) instData.bioEn = dto.bioEn;
+        if (dto.specialtyAr !== undefined) instData.specialtyAr = dto.specialtyAr;
+        if (dto.specialtyEn !== undefined) instData.specialtyEn = dto.specialtyEn;
+        await tx.instructor.update({
+          where: { id: target.instructorProfile.id },
+          data: instData,
+        });
+      }
+
+      return row;
+    });
+
+    await this.auditLog.record({
+      actorId: actor.userId,
+      actorRoleCode: actor.roleCode,
+      action: 'USER_PROFILE_UPDATED',
+      entityType: 'user',
+      entityId: targetId,
+      severity: SecuritySeverity.MEDIUM,
+      metadata: {
+        updatedUserFields: Object.keys(userData),
+        updatedInstructorFields:
+          hasInstructorUpdate && target.instructorProfile
+            ? (['bioAr', 'bioEn', 'specialtyAr', 'specialtyEn'] as const).filter(
+                (field) => dto[field] !== undefined,
+              )
+            : [],
+        previousLocale: target.preferredLocale,
+        nextLocale: updated.preferredLocale,
+      },
+    });
+
+    return updated;
+  }
+
+  async updateUserTier(targetId: string, dto: AdminUpdateUserTierDto, actor: AuthenticatedUser) {
+    const [target, tier] = await Promise.all([
+      this.prisma.user.findUnique({
+        where: { id: targetId },
+        include: { role: true, accountTier: true },
+      }),
+      this.prisma.accountTier.findFirst({
+        where: { code: dto.tierCode, isActive: true },
+      }),
+    ]);
+
+    if (!target) {
+      throw new AppException({
+        code: 'USER_NOT_FOUND',
+        title: 'User Not Found',
+        detail: 'Target user does not exist.',
+        status: HttpStatus.NOT_FOUND,
+      });
+    }
+
+    if (!tier) {
+      throw new AppException({
+        code: 'TIER_NOT_FOUND',
+        title: 'Tier Not Found',
+        detail: 'The requested account tier does not exist or is inactive.',
+        status: HttpStatus.BAD_REQUEST,
+      });
+    }
+
+    if (target.role.code === 'SUPER_ADMIN' && actor.roleCode !== 'SUPER_ADMIN') {
+      throw new ForbiddenException('Only SUPER_ADMIN can modify the tier of a SUPER_ADMIN account.');
+    }
+
+    const expiresAt = dto.expiresAt ? new Date(dto.expiresAt) : null;
+    if (expiresAt && Number.isNaN(expiresAt.getTime())) {
+      throw new AppException({
+        code: 'INVALID_EXPIRES_AT',
+        title: 'Invalid Date',
+        detail: 'expiresAt must be a valid ISO timestamp.',
+        status: HttpStatus.BAD_REQUEST,
+      });
+    }
+
+    const updated = await this.prisma.user.update({
+      where: { id: targetId },
+      data: {
+        accountTierId: tier.id,
+        tierSource: TierSource.MANUAL_OVERRIDE,
+        tierOverrideExpiresAt: expiresAt,
+      },
+      select: SAFE_USER_SELECT,
+    });
+
+    await this.auditLog.record({
+      actorId: actor.userId,
+      actorRoleCode: actor.roleCode,
+      action: 'USER_TIER_UPDATED',
+      entityType: 'user',
+      entityId: targetId,
+      severity: SecuritySeverity.HIGH,
+      reason: dto.reason,
+      metadata: {
+        previousTier: target.accountTier.code,
+        nextTier: tier.code,
+        expiresAt: expiresAt ? expiresAt.toISOString() : null,
+      },
+    });
+
+    return updated;
+  }
+
+  async revokeUserSession(targetId: string, sessionFamilyId: string, actor: AuthenticatedUser) {
+    const target = await this.prisma.user.findUnique({
+      where: { id: targetId },
+      include: { role: true },
+    });
+    if (!target) {
+      throw new AppException({
+        code: 'USER_NOT_FOUND',
+        title: 'User Not Found',
+        detail: 'Target user does not exist.',
+        status: HttpStatus.NOT_FOUND,
+      });
+    }
+
+    if (target.role.code === 'SUPER_ADMIN' && actor.roleCode !== 'SUPER_ADMIN') {
+      throw new ForbiddenException('Only SUPER_ADMIN can revoke sessions of a SUPER_ADMIN account.');
+    }
+
+    const result = await this.prisma.refreshToken.updateMany({
+      where: { userId: targetId, familyId: sessionFamilyId, revokedAt: null },
+      data: { revokedAt: new Date(), revokedReason: 'ADMIN_SESSION_REVOKED' },
+    });
+
+    await this.auditLog.record({
+      actorId: actor.userId,
+      actorRoleCode: actor.roleCode,
+      action: 'ADMIN_SESSION_REVOKED',
+      entityType: 'user',
+      entityId: targetId,
+      severity: SecuritySeverity.MEDIUM,
+      metadata: { sessionFamilyId, revokedCount: result.count },
+    });
+
+    return { revokedCount: result.count };
+  }
+
   async updateUserStatus(targetId: string, dto: AdminUpdateUserStatusDto, actor: AuthenticatedUser) {
-    if (targetId === actor.userId && dto.status === UserStatus.SUSPENDED) {
+    const isDeactivating = dto.status === UserStatus.SUSPENDED || dto.status === UserStatus.LOCKED;
+    if (targetId === actor.userId && isDeactivating) {
       throw new AppException({
         code: 'CANNOT_SUSPEND_SELF',
         title: 'Invalid Operation',
-        detail: 'You cannot suspend your own account.',
+        detail: 'You cannot suspend or deactivate your own account.',
         status: HttpStatus.BAD_REQUEST,
       });
     }
@@ -220,7 +912,7 @@ export class UsersService {
       });
     }
 
-    // Lockout protection: cannot suspend the last active SUPER_ADMIN or allow manager to suspend SUPER_ADMIN.
+    // Lockout protection: cannot suspend/lock the last active SUPER_ADMIN or allow manager to modify SUPER_ADMIN.
     if (target.role.code === 'SUPER_ADMIN') {
       if (actor.roleCode !== 'SUPER_ADMIN') {
         throw new AppException({
@@ -230,7 +922,7 @@ export class UsersService {
           status: HttpStatus.FORBIDDEN,
         });
       }
-      if (dto.status === UserStatus.SUSPENDED) {
+      if (isDeactivating) {
         const activeAdmins = await this.prisma.user.count({
           where: { role: { code: 'SUPER_ADMIN' }, status: UserStatus.ACTIVE },
         });
@@ -238,29 +930,31 @@ export class UsersService {
           throw new AppException({
             code: 'LAST_SUPER_ADMIN_LOCKOUT',
             title: 'Protected Account',
-            detail: 'Cannot suspend the last active SUPER_ADMIN account.',
+            detail: 'Cannot suspend or deactivate the last active SUPER_ADMIN account.',
             status: HttpStatus.CONFLICT,
           });
         }
       }
     }
 
-    const isSuspending = dto.status === UserStatus.SUSPENDED;
     const updated = await this.prisma.$transaction(async (tx) => {
       const row = await tx.user.update({
         where: { id: targetId },
         data: {
           status: dto.status,
-          suspendedAt: isSuspending ? new Date() : null,
-          suspendReason: isSuspending ? dto.reason : null,
+          suspendedAt: isDeactivating ? new Date() : null,
+          suspendReason: isDeactivating ? dto.reason : null,
         },
         select: SAFE_USER_SELECT,
       });
 
-      if (isSuspending || dto.status === UserStatus.LOCKED) {
+      if (isDeactivating) {
         await tx.refreshToken.updateMany({
           where: { userId: targetId, revokedAt: null },
-          data: { revokedAt: new Date(), revokedReason: 'ADMIN_SUSPENDED' },
+          data: {
+            revokedAt: new Date(),
+            revokedReason: dto.status === UserStatus.LOCKED ? 'ADMIN_DEACTIVATED' : 'ADMIN_SUSPENDED',
+          },
         });
       }
 
@@ -270,10 +964,15 @@ export class UsersService {
     await this.auditLog.record({
       actorId: actor.userId,
       actorRoleCode: actor.roleCode,
-      action: isSuspending ? 'ADMIN_USER_SUSPENDED' : 'ADMIN_USER_STATUS_UPDATED',
+      action:
+        dto.status === UserStatus.SUSPENDED
+          ? 'ADMIN_USER_SUSPENDED'
+          : dto.status === UserStatus.LOCKED
+            ? 'ADMIN_USER_CANCELLED'
+            : 'ADMIN_USER_STATUS_UPDATED',
       entityType: 'user',
       entityId: targetId,
-      severity: isSuspending ? SecuritySeverity.CRITICAL : SecuritySeverity.HIGH,
+      severity: isDeactivating ? SecuritySeverity.CRITICAL : SecuritySeverity.HIGH,
       reason: dto.reason,
       metadata: { previousStatus: target.status, nextStatus: dto.status },
     });
@@ -363,7 +1062,10 @@ export class UsersService {
   }
 
   async forceLogout(targetId: string, actor: AuthenticatedUser, reason: string) {
-    const target = await this.prisma.user.findUnique({ where: { id: targetId }, select: { id: true } });
+    const target = await this.prisma.user.findUnique({
+      where: { id: targetId },
+      include: { role: true },
+    });
     if (!target) {
       throw new AppException({
         code: 'USER_NOT_FOUND',
@@ -371,6 +1073,10 @@ export class UsersService {
         detail: 'Target user does not exist.',
         status: HttpStatus.NOT_FOUND,
       });
+    }
+
+    if (target.role.code === 'SUPER_ADMIN' && actor.roleCode !== 'SUPER_ADMIN') {
+      throw new ForbiddenException('Only SUPER_ADMIN can force-logout a SUPER_ADMIN account.');
     }
 
     const result = await this.prisma.refreshToken.updateMany({

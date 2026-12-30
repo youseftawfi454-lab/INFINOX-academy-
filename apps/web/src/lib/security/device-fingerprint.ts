@@ -1,12 +1,23 @@
 const DEVICE_ID_STORAGE_KEY = 'infinox_academy_device_id';
 
 function randomOpaqueHex(bytes = 16): string {
-  if (typeof window !== 'undefined' && window.crypto?.getRandomValues) {
+  const cryptoObj = typeof globalThis !== 'undefined' ? globalThis.crypto : undefined;
+  if (cryptoObj?.getRandomValues) {
     const arr = new Uint8Array(bytes);
-    window.crypto.getRandomValues(arr);
+    cryptoObj.getRandomValues(arr);
     return Array.from(arr, (b) => b.toString(16).padStart(2, '0')).join('');
   }
-  return `${Date.now().toString(16)}${Math.random().toString(16).slice(2, 18)}`;
+  if (cryptoObj?.randomUUID) {
+    return cryptoObj.randomUUID().replace(/-/g, '').slice(0, bytes * 2);
+  }
+  const timeHex = Date.now().toString(16).padStart(12, '0');
+  const perfHex =
+    typeof performance !== 'undefined' && typeof performance.now === 'function'
+      ? Math.floor(performance.now() * 1000)
+          .toString(16)
+          .padStart(12, '0')
+      : '000000000000';
+  return `${timeHex}${perfHex}`.slice(0, bytes * 2);
 }
 
 /**

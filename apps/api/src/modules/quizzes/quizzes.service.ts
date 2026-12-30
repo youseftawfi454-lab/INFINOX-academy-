@@ -7,6 +7,7 @@ import {
   QuizAttemptStatus,
   SecuritySeverity,
 } from '@prisma/client';
+import { randomInt } from 'node:crypto';
 import { AuditLogService } from '../../common/audit/audit-log.service';
 import { buildPaginatedMeta } from '../../common/dto/pagination-query.dto';
 import { AppException } from '../../common/exceptions/app.exception';
@@ -24,7 +25,7 @@ import type {
 function shuffleArray<T>(items: T[]): T[] {
   const copy = [...items];
   for (let i = copy.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
+    const j = randomInt(0, i + 1);
     [copy[i], copy[j]] = [copy[j], copy[i]];
   }
   return copy;

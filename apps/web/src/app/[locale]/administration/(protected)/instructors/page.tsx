@@ -1,6 +1,7 @@
 'use client';
 
 import { use, useCallback, useEffect, useState } from 'react';
+import Link from 'next/link';
 import {
   CheckCircle2,
   ClipboardCheck,
@@ -338,7 +339,12 @@ export default function AdministrationInstructorsPage({
       header: messages.admin.userCol,
       render: (row) => (
         <div>
-          <p className="font-bold text-portal-ink">{row.user.fullName}</p>
+          <Link
+            href={`/${locale}/administration/users/${row.user.id}`}
+            className="font-bold text-portal-ink hover:text-gold-cta hover:underline"
+          >
+            {row.user.fullName}
+          </Link>
           {row.user.academyId ? (
             <p dir="ltr" className="ltr-code font-mono text-[10px] text-portal-muted">
               {row.user.academyId}
@@ -422,7 +428,16 @@ export default function AdministrationInstructorsPage({
       header: messages.admin.navInstructors,
       render: (row) => (
         <div>
-          <p className="font-bold text-portal-ink">{row.instructor?.user.fullName ?? row.instructorId}</p>
+          {row.instructor?.user.id ? (
+            <Link
+              href={`/${locale}/administration/users/${row.instructor.user.id}`}
+              className="font-bold text-portal-ink hover:text-gold-cta hover:underline"
+            >
+              {row.instructor.user.fullName}
+            </Link>
+          ) : (
+            <p className="font-bold text-portal-ink">{row.instructor?.user.fullName ?? row.instructorId}</p>
+          )}
           {row.instructor?.user.academyId ? (
             <p dir="ltr" className="ltr-code font-mono text-[10px] text-portal-muted">
               {row.instructor.user.academyId}
@@ -831,7 +846,17 @@ export default function AdministrationInstructorsPage({
                                 : rev.courseId}
                             </p>
                             <p className="text-[11px] text-portal-muted">
-                              {(rev.student ?? rev.user)?.fullName ?? 'Student'} •{' '}
+                              {(rev.student ?? rev.user)?.id ? (
+                                <Link
+                                  href={`/${locale}/administration/users/${(rev.student ?? rev.user)!.id}`}
+                                  className="hover:text-gold-cta hover:underline"
+                                >
+                                  {(rev.student ?? rev.user)?.fullName ?? 'Student'}
+                                </Link>
+                              ) : (
+                                (rev.student ?? rev.user)?.fullName ?? 'Student'
+                              )}{' '}
+                              •{' '}
                               <span dir="ltr" className="font-mono text-gold-cta">
                                 ★ {rev.rating}/5
                               </span>
@@ -900,10 +925,29 @@ export default function AdministrationInstructorsPage({
                         <div className="flex items-start justify-between gap-2">
                           <div>
                             <p className="font-bold text-portal-ink">
-                              {rat.instructor?.user.fullName ?? rat.instructorId}
+                              {rat.instructor?.user.id ? (
+                                <Link
+                                  href={`/${locale}/administration/users/${rat.instructor.user.id}`}
+                                  className="hover:text-gold-cta hover:underline"
+                                >
+                                  {rat.instructor.user.fullName}
+                                </Link>
+                              ) : (
+                                rat.instructor?.user.fullName ?? rat.instructorId
+                              )}
                             </p>
                             <p className="text-[11px] text-portal-muted">
-                              {(rat.student ?? rat.user)?.fullName ?? 'Student'} •{' '}
+                              {(rat.student ?? rat.user)?.id ? (
+                                <Link
+                                  href={`/${locale}/administration/users/${(rat.student ?? rat.user)!.id}`}
+                                  className="hover:text-gold-cta hover:underline"
+                                >
+                                  {(rat.student ?? rat.user)?.fullName ?? 'Student'}
+                                </Link>
+                              ) : (
+                                (rat.student ?? rat.user)?.fullName ?? 'Student'
+                              )}{' '}
+                              •{' '}
                               <span dir="ltr" className="font-mono text-gold-cta">
                                 ★ {rat.rating}/5
                               </span>

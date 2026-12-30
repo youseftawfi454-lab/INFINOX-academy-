@@ -2,6 +2,7 @@
 
 import { useMemo } from 'react';
 import {
+  Bell,
   ClipboardCheck,
   GraduationCap,
   LayoutDashboard,
@@ -32,6 +33,11 @@ export function InstructorShell({
         href: `/${locale}/instructors`,
         label: messages.admin?.navOverview || 'لوحة القيادة والنظرة العامة',
         icon: LayoutDashboard,
+      },
+      {
+        href: `/${locale}/instructors/notifications`,
+        label: messages.inbox?.title || 'الإشعارات وطلبات الإجراء',
+        icon: Bell,
       },
       {
         href: `/${locale}/instructors/courses`,

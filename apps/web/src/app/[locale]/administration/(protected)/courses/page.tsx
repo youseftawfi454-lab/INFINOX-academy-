@@ -579,16 +579,24 @@ export default function AdminCoursesPage() {
     if (!editingCourse?.modules) return;
     const targetIndex = modIndex + direction;
     if (targetIndex < 0 || targetIndex >= editingCourse.modules.length) return;
+    const previousCourse = editingCourse;
     const current = editingCourse.modules[modIndex];
     const swapWith = editingCourse.modules[targetIndex];
+    const tempSortOrder =
+      Math.max(...editingCourse.modules.map((m) => m.sortOrder), 0) + 1000;
     try {
-      await Promise.all([
-        administrationApi.updateModule(current.id, { sortOrder: swapWith.sortOrder }),
-        administrationApi.updateModule(swapWith.id, { sortOrder: current.sortOrder }),
-      ]);
+      setError(null);
+      await administrationApi.updateModule(current.id, { sortOrder: tempSortOrder });
+      await administrationApi.updateModule(swapWith.id, { sortOrder: current.sortOrder });
+      await administrationApi.updateModule(current.id, { sortOrder: swapWith.sortOrder });
       await reloadEditingCourse(editingCourse.id);
     } catch (err) {
+      await administrationApi
+        .updateModule(current.id, { sortOrder: current.sortOrder })
+        .catch(() => undefined);
+      setEditingCourse(previousCourse);
       setError(err);
+      await reloadEditingCourse(editingCourse.id).catch(() => undefined);
     }
   };
 
@@ -654,12 +662,15 @@ export default function AdminCoursesPage() {
     if (!editingCourse) return;
     const targetIndex = lessonIndex + direction;
     if (targetIndex < 0 || targetIndex >= mod.lessons.length) return;
+    const previousCourse = editingCourse;
     const current = mod.lessons[lessonIndex];
     const swapWith = mod.lessons[targetIndex];
     try {
+      setError(null);
       await administrationApi.updateLesson(current.id, { sortOrder: swapWith.sortOrder });
       await reloadEditingCourse(editingCourse.id);
     } catch (err) {
+      setEditingCourse(previousCourse);
       setError(err);
     }
   };

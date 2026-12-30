@@ -634,3 +634,110 @@ export function getCatalogCardHoverVariants({
     },
   };
 }
+
+export const DASHBOARD_PANEL_ENTRANCE_EASE: readonly [number, number, number, number] = [
+  0.22, 1, 0.36, 1,
+];
+export const DASHBOARD_PANEL_ENTRANCE_DURATION = 0.38;
+export const DASHBOARD_PANEL_STAGGER_STEP = 0.06;
+export const DASHBOARD_PANEL_MAX_INDEX = 8;
+
+export const DASHBOARD_PANEL_VIEWPORT_OPTIONS = {
+  once: true,
+  amount: 0.12,
+} as const;
+
+export interface DashboardPanelEntrancePreset {
+  initial: { opacity: number; y: number; scale: number } | false;
+  animate: { opacity: number; y: number; scale: number };
+  viewport: { once: boolean; amount: number };
+  transition: {
+    duration: number;
+    delay: number;
+    ease?: readonly [number, number, number, number];
+  };
+}
+
+export function getDashboardPanelEntranceDelay(index: number): number {
+  if (!Number.isFinite(index) || index <= 0) return 0;
+  return Math.min(Math.floor(index), DASHBOARD_PANEL_MAX_INDEX) * DASHBOARD_PANEL_STAGGER_STEP;
+}
+
+export function getDashboardPanelEntranceMotionProps(
+  index: number,
+  reducedMotion = false,
+): DashboardPanelEntrancePreset {
+  if (reducedMotion) {
+    return {
+      initial: false,
+      animate: { opacity: 1, y: 0, scale: 1 },
+      viewport: { ...DASHBOARD_PANEL_VIEWPORT_OPTIONS },
+      transition: { duration: 0, delay: 0 },
+    };
+  }
+
+  return {
+    initial: { opacity: 0, y: 16, scale: 0.98 },
+    animate: { opacity: 1, y: 0, scale: 1 },
+    viewport: { ...DASHBOARD_PANEL_VIEWPORT_OPTIONS },
+    transition: {
+      duration: DASHBOARD_PANEL_ENTRANCE_DURATION,
+      delay: getDashboardPanelEntranceDelay(index),
+      ease: DASHBOARD_PANEL_ENTRANCE_EASE,
+    },
+  };
+}
+
+export const DASHBOARD_CHART_BAR_DURATION = 0.55;
+export const DASHBOARD_CHART_BAR_STAGGER = 0.06;
+
+export function getDashboardBarMotionProps(
+  index: number,
+  reducedMotion = false,
+) {
+  if (reducedMotion) {
+    return {
+      initial: false as const,
+      animate: { scaleX: 1 },
+      transition: { duration: 0, delay: 0 },
+    };
+  }
+
+  const safeIndex = Number.isFinite(index) && index > 0 ? Math.min(Math.floor(index), 8) : 0;
+  return {
+    initial: { scaleX: 0 },
+    animate: { scaleX: 1 },
+    transition: {
+      duration: DASHBOARD_CHART_BAR_DURATION,
+      delay: 0.1 + safeIndex * DASHBOARD_CHART_BAR_STAGGER,
+      ease: DASHBOARD_PANEL_ENTRANCE_EASE,
+    },
+  };
+}
+
+export const DASHBOARD_RING_DURATION = 0.8;
+
+export function getDashboardRingMotionProps(
+  circumference: number,
+  targetOffset: number,
+  reducedMotion = false,
+) {
+  if (reducedMotion) {
+    return {
+      initial: false as const,
+      animate: { strokeDashoffset: targetOffset },
+      transition: { duration: 0, delay: 0 },
+    };
+  }
+
+  return {
+    initial: { strokeDashoffset: circumference },
+    animate: { strokeDashoffset: targetOffset },
+    transition: {
+      duration: DASHBOARD_RING_DURATION,
+      delay: 0.12,
+      ease: DASHBOARD_PANEL_ENTRANCE_EASE,
+    },
+  };
+}
+

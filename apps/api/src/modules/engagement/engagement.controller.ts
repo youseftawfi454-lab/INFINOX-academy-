@@ -22,8 +22,10 @@ import type { AuthenticatedUser } from '../auth/interfaces/auth-user.interface';
 import {
   AdminAdjustLoyaltyDto,
   CreateAnnouncementDto,
+  CreateDirectNotificationDto,
   ListAnnouncementsQueryDto,
   ListLoyaltyLedgerQueryDto,
+  ListNotificationsQueryDto,
   UpdateAnnouncementDto,
   UpdateLoyaltySettingDto,
 } from './dto/engagement.dto';
@@ -131,4 +133,56 @@ export class EngagementController {
   ) {
     return this.engagementService.adminAdjustLoyalty(dto, user);
   }
+
+  @Get('notifications/me')
+  @AllowedPortals(PortalType.CLIENTS, PortalType.INSTRUCTORS, PortalType.ADMINISTRATION)
+  @ApiOperation({ summary: 'List caller notifications and action requests inbox' })
+  listMyNotifications(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query() query: ListNotificationsQueryDto,
+  ) {
+    return this.engagementService.listMyNotifications(user, query);
+  }
+
+  @Patch('notifications/:id/read')
+  @AllowedPortals(PortalType.CLIENTS, PortalType.INSTRUCTORS, PortalType.ADMINISTRATION)
+  @ApiOperation({ summary: 'Mark a single notification as read (ownership enforced)' })
+  markNotificationRead(
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.engagementService.markNotificationRead(id, user);
+  }
+
+  @Post('notifications/read-all')
+  @AllowedPortals(PortalType.CLIENTS, PortalType.INSTRUCTORS, PortalType.ADMINISTRATION)
+  @ApiOperation({ summary: 'Mark all notifications for the caller as read' })
+  markAllNotificationsRead(@CurrentUser() user: AuthenticatedUser) {
+    return this.engagementService.markAllNotificationsRead(user);
+  }
+
+  @Post('admin/notifications')
+  @AllowedPortals(PortalType.ADMINISTRATION)
+  @Roles('SUPER_ADMIN', 'ACADEMY_MANAGER', 'CONTENT_EDITOR')
+  @RequirePermissions('engagement:manage')
+  @ApiOperation({ summary: 'Send a direct notification or action request to a user' })
+  sendDirectNotification(
+    @Body() dto: CreateDirectNotificationDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.engagementService.sendDirectNotification(dto, user);
+  }
+
+  @Get('admin/notifications/user/:userId')
+  @AllowedPortals(PortalType.ADMINISTRATION)
+  @Roles('SUPER_ADMIN', 'ACADEMY_MANAGER', 'SUPPORT_AGENT')
+  @RequirePermissions('students:read')
+  @ApiOperation({ summary: 'List notifications and action requests sent to a specific user' })
+  listUserNotificationsForAdmin(
+    @Param('userId', new ParseUUIDPipe({ version: '4' })) userId: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.engagementService.listUserNotificationsForAdmin(userId, user);
+  }
 }
+

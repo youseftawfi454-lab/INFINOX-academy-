@@ -56,7 +56,7 @@ export class QuizzesController {
   @Get('attempts/pending-review')
   @AllowedPortals(PortalType.INSTRUCTORS, PortalType.ADMINISTRATION)
   @Roles('INSTRUCTOR', 'SUPER_ADMIN', 'ACADEMY_MANAGER', 'CONTENT_EDITOR')
-  @RequirePermissions('quizzes:grade_essay')
+  @RequirePermissions('qa:answer')
   @ApiOperation({ summary: 'List quiz attempts awaiting instructor manual essay grading' })
   listPendingReview(
     @CurrentUser() user: AuthenticatedUser,
@@ -68,7 +68,7 @@ export class QuizzesController {
   @Get('attempts/:attemptId/review')
   @AllowedPortals(PortalType.INSTRUCTORS, PortalType.ADMINISTRATION)
   @Roles('INSTRUCTOR', 'SUPER_ADMIN', 'ACADEMY_MANAGER', 'CONTENT_EDITOR')
-  @RequirePermissions('quizzes:grade_essay')
+  @RequirePermissions('qa:answer')
   @ApiOperation({ summary: 'Inspect student essay responses before grading (Instructor ownership enforced)' })
   getAttemptForReview(
     @Param('attemptId', new ParseUUIDPipe({ version: '4' })) attemptId: string,
@@ -81,7 +81,7 @@ export class QuizzesController {
   @HttpCode(HttpStatus.OK)
   @AllowedPortals(PortalType.INSTRUCTORS, PortalType.ADMINISTRATION)
   @Roles('INSTRUCTOR', 'SUPER_ADMIN', 'ACADEMY_MANAGER', 'CONTENT_EDITOR')
-  @RequirePermissions('quizzes:grade_essay')
+  @RequirePermissions('qa:answer')
   @ApiOperation({ summary: 'Grade essay answers, compute final score, and issue certificate if eligible' })
   gradeAttempt(
     @Param('attemptId', new ParseUUIDPipe({ version: '4' })) attemptId: string,

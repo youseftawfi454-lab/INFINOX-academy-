@@ -227,7 +227,9 @@ export class Rfc7807ExceptionFilter implements ExceptionFilter {
     if (!detail) return 'Request could not be completed.';
     // Never expose local filesystem paths, Prisma errors, or raw stack traces to clients.
     if (
-      /\/home\/|\/var\/|\/app\/|prisma|select\s+.*from|stack|econnrefused|enoent/i.test(detail)
+      /\/home\/|\/var\/|\/app\/|\/usr\/|\/opt\/|prisma|postgres|pg_|constraint|sqlstate|select\s+.*from|stack|econnrefused|enoent/i.test(
+        detail,
+      )
     ) {
       return 'Request could not be completed at this time. Please try again.';
     }

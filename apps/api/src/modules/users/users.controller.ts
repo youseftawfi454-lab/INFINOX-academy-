@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   HttpStatus,
@@ -26,7 +27,9 @@ import type { AuthenticatedUser } from '../auth/interfaces/auth-user.interface';
 import {
   AdminAssignRoleDto,
   AdminListUsersQueryDto,
+  AdminUpdateUserProfileDto,
   AdminUpdateUserStatusDto,
+  AdminUpdateUserTierDto,
   ChangePasswordDto,
   ForceLogoutDto,
   UpdateProfileDto,
@@ -104,7 +107,7 @@ export class UsersController {
   @AllowedPortals(PortalType.ADMINISTRATION, PortalType.INSTRUCTORS, PortalType.CLIENTS)
   @ApiOperation({ summary: 'Change own password and revoke other active sessions' })
   changePassword(@CurrentUser() user: AuthenticatedUser, @Body() dto: ChangePasswordDto) {
-    return this.usersService.changePassword(user.userId, dto);
+    return this.usersService.changePassword(user.userId, dto, user.sessionId);
   }
 
   @Get()
@@ -115,12 +118,63 @@ export class UsersController {
     return this.usersService.listUsers(query);
   }
 
+  @Get(':id/overview')
+  @AllowedPortals(PortalType.ADMINISTRATION)
+  @Roles('SUPER_ADMIN', 'ACADEMY_MANAGER', 'SUPPORT_AGENT')
+  @RequirePermissions('students:read')
+  @ApiOperation({ summary: 'Unified 360-degree sanitized profile view tailored to account type' })
+  getOverview(
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.usersService.getUserOverview(id, user);
+  }
+
   @Get(':id')
   @AllowedPortals(PortalType.ADMINISTRATION)
   @Roles('SUPER_ADMIN', 'ACADEMY_MANAGER')
   @ApiOperation({ summary: 'Admin view single user details' })
   getById(@Param('id', new ParseUUIDPipe({ version: '4' })) id: string) {
     return this.usersService.getUserById(id);
+  }
+
+  @Patch(':id')
+  @AllowedPortals(PortalType.ADMINISTRATION)
+  @Roles('SUPER_ADMIN', 'ACADEMY_MANAGER')
+  @RequirePermissions('users:suspend')
+  @ApiOperation({ summary: 'Admin edit explicitly whitelisted basic user or instructor profile fields' })
+  updateProfileByAdmin(
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Body() dto: AdminUpdateUserProfileDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.usersService.updateUserProfileByAdmin(id, dto, user);
+  }
+
+  @Patch(':id/tier')
+  @AllowedPortals(PortalType.ADMINISTRATION)
+  @Roles('SUPER_ADMIN', 'ACADEMY_MANAGER')
+  @RequirePermissions('students:override_tier')
+  @ApiOperation({ summary: 'Upgrade or downgrade user account tier with mandatory audit reason' })
+  updateTier(
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Body() dto: AdminUpdateUserTierDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.usersService.updateUserTier(id, dto, user);
+  }
+
+  @Delete(':id/sessions/:sessionId')
+  @AllowedPortals(PortalType.ADMINISTRATION)
+  @Roles('SUPER_ADMIN', 'ACADEMY_MANAGER')
+  @RequirePermissions('users:suspend')
+  @ApiOperation({ summary: 'Revoke a single active refresh session family for a user' })
+  revokeSession(
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Param('sessionId', new ParseUUIDPipe({ version: '4' })) sessionId: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.usersService.revokeUserSession(id, sessionId, user);
   }
 
   @Patch(':id/status')

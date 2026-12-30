@@ -44,6 +44,8 @@ export function buildFfmpegHlsArgs(params: {
     '+genpts',
     '-i',
     params.inputMp4Path,
+    '-threads',
+    '2',
     '-c:v',
     'libx264',
     '-preset',

@@ -6,7 +6,6 @@ import { useParams, usePathname, useRouter } from 'next/navigation';
 import {
   CheckCircle2,
   Globe,
-  KeyRound,
   Laptop,
   Loader2,
   LogOut,
@@ -27,9 +26,9 @@ import type {
   ClientMfaSetupResponse,
   ClientProfileRecord,
 } from '@/portals/clients/types';
+import { ChangePasswordCard } from '@/components/account/ChangePasswordCard';
 import { useLocale, type SupportedLocale } from '@/lib/i18n/locale-context';
 import { useTheme } from '@/lib/theme/theme-context';
-import { isPasswordStrong } from '@/lib/security/safe-text';
 
 export default function ClientSettingsPage() {
   const params = useParams<{ locale: string }>();
@@ -45,12 +44,6 @@ export default function ClientSettingsPage() {
   const [fullName, setFullName] = useState('');
   const [certMode, setCertMode] = useState<'FULL_NAME' | 'FIRST_NAME_INITIAL'>('FULL_NAME');
   const [loading, setLoading] = useState(true);
-
-  // Password Change
-  const [currentPassword, setCurrentPassword] = useState('');
-  const [newPassword, setNewPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
-  const [savingPassword, setSavingPassword] = useState(false);
 
   // 2FA
   const [mfaSetup, setMfaSetup] = useState<ClientMfaSetupResponse | null>(null);
@@ -107,42 +100,6 @@ export default function ClientSettingsPage() {
       setError(err);
     } finally {
       setSavingProfile(false);
-    }
-  };
-
-  const handleChangePassword = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError(null);
-    setNotice(null);
-    if (!isPasswordStrong(newPassword)) {
-      setError(
-        new Error(
-          isAr
-            ? 'كلمة المرور الجديدة يجب أن تتكون من 10 أحرف على الأقل وتحتوي على حرف كبير وصغير ورقم ورمز خاص.'
-            : 'New password must be 10+ chars with uppercase, lowercase, number, and special character.',
-        ),
-      );
-      return;
-    }
-    if (newPassword !== confirmPassword) {
-      setError(new Error(isAr ? 'كلمتا المرور غير متطابقتين.' : 'Passwords do not match.'));
-      return;
-    }
-    setSavingPassword(true);
-    try {
-      await clientsApi.changePassword({ currentPassword, newPassword });
-      setCurrentPassword('');
-      setNewPassword('');
-      setConfirmPassword('');
-      setNotice(
-        isAr
-          ? 'تم تغيير كلمة المرور وإبطال الجلسات الأخرى بنجاح.'
-          : 'Password changed and other sessions revoked.',
-      );
-    } catch (err) {
-      setError(err);
-    } finally {
-      setSavingPassword(false);
     }
   };
 
@@ -434,66 +391,7 @@ export default function ClientSettingsPage() {
           </div>
 
           {/* Change Password */}
-          <form
-            onSubmit={(e) => {
-              void handleChangePassword(e);
-            }}
-            className="rounded-card border border-portal-border bg-portal-card p-6 space-y-4"
-          >
-            <h2 className="flex items-center gap-2 text-base font-bold text-portal-ink">
-              <KeyRound className="h-4 w-4 text-gold-cta" />
-              <span>{isAr ? 'تغيير كلمة المرور' : 'Change Password'}</span>
-            </h2>
-
-            <div className="space-y-1.5">
-              <label className="block text-xs font-medium text-portal-secondary">
-                {isAr ? 'كلمة المرور الحالية' : 'Current Password'}
-              </label>
-              <input
-                type="password"
-                dir="ltr"
-                required
-                value={currentPassword}
-                onChange={(e) => setCurrentPassword(e.target.value)}
-                className="h-10 w-full rounded-cta border border-portal-border bg-portal-input px-3 text-xs text-portal-ink focus:border-gold-cta focus:outline-none"
-              />
-            </div>
-            <div className="space-y-1.5">
-              <label className="block text-xs font-medium text-portal-secondary">
-                {isAr ? 'كلمة المرور الجديدة' : 'New Password'}
-              </label>
-              <input
-                type="password"
-                dir="ltr"
-                required
-                value={newPassword}
-                onChange={(e) => setNewPassword(e.target.value)}
-                className="h-10 w-full rounded-cta border border-portal-border bg-portal-input px-3 text-xs text-portal-ink focus:border-gold-cta focus:outline-none"
-              />
-            </div>
-            <div className="space-y-1.5">
-              <label className="block text-xs font-medium text-portal-secondary">
-                {isAr ? 'تأكيد كلمة المرور الجديدة' : 'Confirm New Password'}
-              </label>
-              <input
-                type="password"
-                dir="ltr"
-                required
-                value={confirmPassword}
-                onChange={(e) => setConfirmPassword(e.target.value)}
-                className="h-10 w-full rounded-cta border border-portal-border bg-portal-input px-3 text-xs text-portal-ink focus:border-gold-cta focus:outline-none"
-              />
-            </div>
-
-            <button
-              type="submit"
-              disabled={savingPassword}
-              className="inline-flex h-10 items-center gap-2 rounded-cta bg-gold-cta px-5 text-xs font-bold text-ink-onGold hover:bg-gold-hover disabled:opacity-50"
-            >
-              {savingPassword ? <Loader2 className="h-4 w-4 animate-spin" /> : <KeyRound className="h-4 w-4" />}
-              <span>{isAr ? 'تحديث كلمة المرور' : 'Update Password'}</span>
-            </button>
-          </form>
+          <ChangePasswordCard onSubmit={(payload) => clientsApi.changePassword(payload)} />
 
           {/* 2FA TOTP Management */}
           <div className="rounded-card border border-portal-border bg-portal-card p-6 space-y-4">

@@ -1,6 +1,7 @@
 'use client';
 
 import { use, useCallback, useEffect, useState } from 'react';
+import Link from 'next/link';
 import { RefreshCw, SlidersHorizontal, X } from 'lucide-react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import {
@@ -152,7 +153,12 @@ export default function AdministrationClientsPage({
       header: messages.admin.userCol,
       render: (row) => (
         <div className="space-y-0.5">
-          <p className="font-bold text-portal-ink">{row.fullName}</p>
+          <Link
+            href={`/${locale}/administration/users/${row.id}`}
+            className="font-bold text-portal-ink hover:text-gold-cta hover:underline"
+          >
+            {row.fullName}
+          </Link>
           <p dir="ltr" className="ltr-code font-mono text-[11px] text-portal-accentInk">
             {row.academyId}
           </p>
@@ -385,7 +391,8 @@ export default function AdministrationClientsPage({
                 </button>
               </div>
               <p dir="ltr" className="font-mono text-xs text-portal-accentInk">
-                {overrideTarget.client.academyId} ({overrideTarget.client.fullName}) → {overrideTarget.tierCode}
+                {overrideTarget.client.academyId} ({overrideTarget.client.fullName}):{' '}
+                {overrideTarget.client.accountTier.code} → {overrideTarget.tierCode}
               </p>
 
               <div className="space-y-1.5">

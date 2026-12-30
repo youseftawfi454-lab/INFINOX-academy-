@@ -3,6 +3,14 @@
 import { use, useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Award, Radio, ShieldAlert, ShieldCheck, Users } from 'lucide-react';
+import { motion, useReducedMotion } from 'framer-motion';
+import {
+  DASHBOARD_CARD_REST_SHADOW,
+  DASHBOARD_CARD_SPRING,
+  getDashboardCardHoverAnimation,
+  getDashboardCardTapAnimation,
+  getDashboardPanelEntranceMotionProps,
+} from '@/components/dashboard/card-motion';
 import {
   ChartContainer,
   DonutRingChart,
@@ -23,6 +31,7 @@ export default function AdminOverviewPage({
   const { locale: raw } = use(params);
   const locale: SupportedLocale = raw === 'en' ? 'en' : 'ar';
   const { messages } = useLocale();
+  const shouldReduceMotion = Boolean(useReducedMotion());
 
   const [analytics, setAnalytics] = useState<AdminAnalyticsOverview | null>(null);
   const [fxbo, setFxbo] = useState<FxboAdminStatusRecord | null>(null);
@@ -123,6 +132,7 @@ export default function AdminOverviewPage({
             <ChartContainer
               title={messages.admin.chartCompletionTitle}
               subtitle={`${analytics.learning.completedEnrollments} / ${analytics.learning.totalEnrollments}`}
+              entranceIndex={0}
             >
               <DonutRingChart
                 percent={Math.round(analytics.learning.courseCompletionRate)}
@@ -134,6 +144,7 @@ export default function AdminOverviewPage({
             <ChartContainer
               title={messages.admin.chartQuizPassTitle}
               subtitle={`${analytics.learning.quizAttemptsSubmitted} ${messages.admin.attemptsUnit}`}
+              entranceIndex={1}
             >
               <DonutRingChart
                 percent={Math.round(analytics.learning.quizPassRate)}
@@ -145,6 +156,7 @@ export default function AdminOverviewPage({
             <ChartContainer
               title={messages.admin.chartTierDistTitle}
               subtitle={messages.admin.liveBookingsLabel}
+              entranceIndex={2}
             >
               <HorizontalBarChart
                 data={analytics.students.byTier.map((t) => ({
@@ -156,34 +168,61 @@ export default function AdminOverviewPage({
           </div>
 
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <Link
-              href={`/${locale}/admin/users`}
-              className="flex items-center justify-between rounded-card border border-line-dark bg-[#121212] p-4 hover:border-gold-cta/60"
-            >
-              <span className="text-xs font-bold text-white">{messages.admin.navUsers}</span>
-              <Users className="h-4 w-4 text-copper-amber" />
-            </Link>
-            <Link
-              href={`/${locale}/admin/live-sessions`}
-              className="flex items-center justify-between rounded-card border border-line-dark bg-[#121212] p-4 hover:border-gold-cta/60"
-            >
-              <span className="text-xs font-bold text-white">{messages.admin.navLive}</span>
-              <Radio className="h-4 w-4 text-emerald-400" />
-            </Link>
-            <Link
-              href={`/${locale}/admin/video-security`}
-              className="flex items-center justify-between rounded-card border border-line-dark bg-[#121212] p-4 hover:border-gold-cta/60"
-            >
-              <span className="text-xs font-bold text-white">{messages.admin.navVideoSecurity}</span>
-              <ShieldCheck className="h-4 w-4 text-gold-cta" />
-            </Link>
-            <Link
-              href={`/${locale}/admin/certificates`}
-              className="flex items-center justify-between rounded-card border border-line-dark bg-[#121212] p-4 hover:border-gold-cta/60"
-            >
-              <span className="text-xs font-bold text-white">{messages.admin.navCertificates}</span>
-              <Award className="h-4 w-4 text-gold-cta" />
-            </Link>
+            {[
+              {
+                href: `/${locale}/admin/users`,
+                label: messages.admin.navUsers,
+                accent: 'copper' as const,
+                icon: <Users className="h-4 w-4 text-copper-amber" />,
+              },
+              {
+                href: `/${locale}/admin/live-sessions`,
+                label: messages.admin.navLive,
+                accent: 'emerald' as const,
+                icon: <Radio className="h-4 w-4 text-emerald-400" />,
+              },
+              {
+                href: `/${locale}/admin/video-security`,
+                label: messages.admin.navVideoSecurity,
+                accent: 'gold' as const,
+                icon: <ShieldCheck className="h-4 w-4 text-gold-cta" />,
+              },
+              {
+                href: `/${locale}/admin/certificates`,
+                label: messages.admin.navCertificates,
+                accent: 'gold' as const,
+                icon: <Award className="h-4 w-4 text-gold-cta" />,
+              },
+            ].map((item, idx) => {
+              const entrance = getDashboardPanelEntranceMotionProps(idx, shouldReduceMotion);
+              return (
+                <motion.div
+                  key={item.href}
+                  initial={entrance.initial}
+                  animate={shouldReduceMotion ? entrance.animate : undefined}
+                  whileInView={shouldReduceMotion ? undefined : entrance.animate}
+                  viewport={shouldReduceMotion ? undefined : entrance.viewport}
+                  transition={entrance.transition}
+                  className="will-change-transform rounded-card"
+                >
+                  <motion.div
+                    initial={{ boxShadow: DASHBOARD_CARD_REST_SHADOW }}
+                    whileHover={getDashboardCardHoverAnimation('quicklink', item.accent, shouldReduceMotion)}
+                    whileTap={getDashboardCardTapAnimation(shouldReduceMotion)}
+                    transition={DASHBOARD_CARD_SPRING}
+                    className="will-change-transform rounded-card"
+                  >
+                    <Link
+                      href={item.href}
+                      className="flex items-center justify-between rounded-card border border-line-dark bg-[#121212] p-4 transition-colors hover:border-gold-cta/60"
+                    >
+                      <span className="text-xs font-bold text-white">{item.label}</span>
+                      {item.icon}
+                    </Link>
+                  </motion.div>
+                </motion.div>
+              );
+            })}
           </div>
         </>
       )}

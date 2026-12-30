@@ -71,6 +71,13 @@ export function maskEmailForWatermark(email: string): string {
 export class VideoProtectionService {
   private readonly sessionTtlSeconds: number;
   private readonly devicePolicy: 'REJECT_NEW' | 'REVOKE_OLDEST';
+  private readonly transcodeQueue: Array<{
+    assetId: string;
+    providerVideoId: string;
+    tempMp4Path: string;
+    lessonId?: string;
+  }> = [];
+  private transcodeRunning = false;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -1029,14 +1036,12 @@ export class VideoProtectionService {
       'VideoProtectionService',
     );
 
-    // Run FFmpeg AES-128 encryption asynchronously so HTTP request returns quickly on cPanel.
-    setImmediate(() => {
-      void this.runBackgroundTranscode({
-        assetId: asset.id,
-        providerVideoId,
-        tempMp4Path,
-        lessonId: targetLessonId,
-      });
+    // Run FFmpeg AES-128 encryption asynchronously through a concurrency-1 FIFO queue so simultaneous uploads do not OOM cPanel.
+    this.enqueueBackgroundTranscode({
+      assetId: asset.id,
+      providerVideoId,
+      tempMp4Path,
+      lessonId: targetLessonId,
     });
 
     return {
@@ -1045,6 +1050,34 @@ export class VideoProtectionService {
       uploadedBytes,
       fileName: safeFileName ?? null,
     };
+  }
+
+  private enqueueBackgroundTranscode(params: {
+    assetId: string;
+    providerVideoId: string;
+    tempMp4Path: string;
+    lessonId?: string;
+  }): void {
+    this.transcodeQueue.push(params);
+    if (!this.transcodeRunning) {
+      setImmediate(() => {
+        void this.drainTranscodeQueue();
+      });
+    }
+  }
+
+  private async drainTranscodeQueue(): Promise<void> {
+    if (this.transcodeRunning) return;
+    this.transcodeRunning = true;
+    try {
+      while (this.transcodeQueue.length > 0) {
+        const next = this.transcodeQueue.shift();
+        if (!next) continue;
+        await this.runBackgroundTranscode(next);
+      }
+    } finally {
+      this.transcodeRunning = false;
+    }
   }
 
   private async runBackgroundTranscode(params: {

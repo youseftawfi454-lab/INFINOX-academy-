@@ -1,7 +1,8 @@
-import { HttpStatus, Injectable } from '@nestjs/common';
+import { ForbiddenException, HttpStatus, Injectable } from '@nestjs/common';
 import {
   AnnouncementTarget,
   LoyaltyEventType,
+  NotificationType,
   PortalType,
   Prisma,
   SecuritySeverity,
@@ -14,8 +15,10 @@ import type { AuthenticatedUser } from '../auth/interfaces/auth-user.interface';
 import type {
   AdminAdjustLoyaltyDto,
   CreateAnnouncementDto,
+  CreateDirectNotificationDto,
   ListAnnouncementsQueryDto,
   ListLoyaltyLedgerQueryDto,
+  ListNotificationsQueryDto,
   UpdateAnnouncementDto,
   UpdateLoyaltySettingDto,
 } from './dto/engagement.dto';
@@ -462,4 +465,207 @@ export class EngagementService {
       },
     };
   }
+
+  // ============================================================================
+  // DIRECT NOTIFICATIONS & ACTION REQUESTS (persisted in `notifications` table)
+  // ============================================================================
+
+  async listMyNotifications(actor: AuthenticatedUser, query: ListNotificationsQueryDto) {
+    const where: Prisma.NotificationWhereInput = { userId: actor.userId };
+    if (query.filter === 'UNREAD') {
+      where.readAt = null;
+    } else if (query.filter === 'ACTION_REQUEST') {
+      where.actionPath = { not: null };
+    } else if (query.filter === 'NOTIFICATION') {
+      where.actionPath = null;
+    }
+
+    const skip = (query.page - 1) * query.limit;
+    const [items, total, unreadCount, pendingActionCount] = await this.prisma.$transaction([
+      this.prisma.notification.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+        skip,
+        take: query.limit,
+        select: {
+          id: true,
+          type: true,
+          titleAr: true,
+          titleEn: true,
+          bodyAr: true,
+          bodyEn: true,
+          actionPath: true,
+          readAt: true,
+          createdAt: true,
+        },
+      }),
+      this.prisma.notification.count({ where }),
+      this.prisma.notification.count({ where: { userId: actor.userId, readAt: null } }),
+      this.prisma.notification.count({
+        where: { userId: actor.userId, readAt: null, actionPath: { not: null } },
+      }),
+    ]);
+
+    return {
+      items: items.map((n) => ({
+        ...n,
+        kind: n.actionPath ? 'ACTION_REQUEST' : 'NOTIFICATION',
+      })),
+      unreadCount,
+      pendingActionCount,
+      meta: buildPaginatedMeta(total, query.page, query.limit),
+    };
+  }
+
+  async markNotificationRead(id: string, actor: AuthenticatedUser) {
+    const existing = await this.prisma.notification.findUnique({
+      where: { id },
+      select: { id: true, userId: true, readAt: true },
+    });
+    if (!existing) {
+      throw new AppException({
+        code: 'NOTIFICATION_NOT_FOUND',
+        title: 'Notification Not Found',
+        detail: 'The requested notification does not exist.',
+        status: HttpStatus.NOT_FOUND,
+      });
+    }
+    if (existing.userId !== actor.userId) {
+      throw new ForbiddenException('You cannot modify another user notification.');
+    }
+
+    if (existing.readAt) {
+      return { id: existing.id, readAt: existing.readAt };
+    }
+
+    return this.prisma.notification.update({
+      where: { id },
+      data: { readAt: new Date() },
+      select: { id: true, readAt: true },
+    });
+  }
+
+  async markAllNotificationsRead(actor: AuthenticatedUser) {
+    const result = await this.prisma.notification.updateMany({
+      where: { userId: actor.userId, readAt: null },
+      data: { readAt: new Date() },
+    });
+    return { updatedCount: result.count };
+  }
+
+  async sendDirectNotification(dto: CreateDirectNotificationDto, actor: AuthenticatedUser) {
+    const target = await this.prisma.user.findUnique({
+      where: { id: dto.userId },
+      include: { role: { select: { code: true } } },
+    });
+    if (!target) {
+      throw new AppException({
+        code: 'USER_NOT_FOUND',
+        title: 'User Not Found',
+        detail: 'Target user does not exist.',
+        status: HttpStatus.NOT_FOUND,
+      });
+    }
+
+    if (target.role.code === 'SUPER_ADMIN' && actor.roleCode !== 'SUPER_ADMIN') {
+      throw new ForbiddenException('Only SUPER_ADMIN can send direct requests to a SUPER_ADMIN.');
+    }
+
+    const defaultActionPath =
+      target.role.code === 'INSTRUCTOR' ? '/instructors/notifications' : '/clients/notifications';
+    const resolvedActionPath =
+      dto.kind === 'ACTION_REQUEST' ? dto.actionPath || defaultActionPath : null;
+
+    const created = await this.prisma.notification.create({
+      data: {
+        userId: target.id,
+        type: dto.type ?? NotificationType.SYSTEM,
+        titleAr: dto.titleAr,
+        titleEn: dto.titleEn,
+        bodyAr: dto.bodyAr,
+        bodyEn: dto.bodyEn,
+        actionPath: resolvedActionPath,
+      },
+      select: {
+        id: true,
+        userId: true,
+        type: true,
+        titleAr: true,
+        titleEn: true,
+        bodyAr: true,
+        bodyEn: true,
+        actionPath: true,
+        readAt: true,
+        createdAt: true,
+      },
+    });
+
+    await this.auditLog.record({
+      actorId: actor.userId,
+      actorRoleCode: actor.roleCode,
+      action: dto.kind === 'ACTION_REQUEST' ? 'ACTION_REQUEST_SENT' : 'NOTIFICATION_SENT',
+      entityType: 'notification',
+      entityId: created.id,
+      severity: dto.kind === 'ACTION_REQUEST' ? SecuritySeverity.MEDIUM : SecuritySeverity.LOW,
+      metadata: {
+        targetUserId: target.id,
+        type: created.type,
+        kind: dto.kind,
+        hasActionPath: Boolean(resolvedActionPath),
+      },
+    });
+
+    return {
+      ...created,
+      kind: created.actionPath ? 'ACTION_REQUEST' : 'NOTIFICATION',
+    };
+  }
+
+  async listUserNotificationsForAdmin(userId: string, actor: AuthenticatedUser) {
+    const target = await this.prisma.user.findUnique({
+      where: { id: userId },
+      include: { role: { select: { code: true } } },
+    });
+    if (!target) {
+      throw new AppException({
+        code: 'USER_NOT_FOUND',
+        title: 'User Not Found',
+        detail: 'Target user does not exist.',
+        status: HttpStatus.NOT_FOUND,
+      });
+    }
+
+    if (
+      actor.roleCode === 'SUPPORT_AGENT' &&
+      target.role.code !== 'STUDENT' &&
+      target.role.code !== 'INSTRUCTOR'
+    ) {
+      throw new ForbiddenException('Support agents cannot view staff notification history.');
+    }
+
+    const items = await this.prisma.notification.findMany({
+      where: { userId },
+      orderBy: { createdAt: 'desc' },
+      take: 50,
+      select: {
+        id: true,
+        type: true,
+        titleAr: true,
+        titleEn: true,
+        bodyAr: true,
+        bodyEn: true,
+        actionPath: true,
+        readAt: true,
+        createdAt: true,
+      },
+    });
+
+    return {
+      items: items.map((n) => ({
+        ...n,
+        kind: n.actionPath ? 'ACTION_REQUEST' : 'NOTIFICATION',
+      })),
+    };
+  }
 }
+

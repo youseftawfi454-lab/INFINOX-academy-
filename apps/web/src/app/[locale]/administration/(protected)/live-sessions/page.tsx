@@ -1,7 +1,9 @@
 'use client';
 
 import React, { useCallback, useEffect, useState, useTransition } from 'react';
+import Link from 'next/link';
 import { administrationApi } from '@/portals/administration/api';
+import { useLocale } from '@/lib/i18n/locale-context';
 import type {
   AccountTierCode,
   AdminInstructorRecord,
@@ -47,7 +49,7 @@ interface LiveSessionRow {
   instructorId?: string;
   instructor?: {
     id?: string;
-    user?: { fullName?: string; email?: string };
+    user?: { id?: string; fullName?: string; email?: string };
   } | null;
   recordingVideoAssetId?: string | null;
   recordingVideoAsset?: { id: string; title: string; status?: string } | null;
@@ -89,6 +91,7 @@ function formatSessionStatusAr(status?: string): string {
 }
 
 export default function AdminLiveSessionsPage() {
+  const { locale } = useLocale();
   const [sessions, setSessions] = useState<LiveSessionRow[]>([]);
   const [instructors, setInstructors] = useState<AdminInstructorRecord[]>([]);
   const [readyAssets, setReadyAssets] = useState<VideoAssetRecord[]>([]);
@@ -348,7 +351,19 @@ export default function AdminLiveSessionsPage() {
                       <StatusBadge status={badgeTone} label={formatSessionStatusAr(s.status)} />
                     </div>
                     <div className="grid grid-cols-2 gap-2 text-[11px] text-portal-secondary">
-                      <div>المحاضر: {s.instructor?.user?.fullName || 'غير محدد'}</div>
+                      <div>
+                        المحاضر:{' '}
+                        {s.instructor?.user?.id ? (
+                          <Link
+                            href={`/${locale}/administration/users/${s.instructor.user.id}`}
+                            className="font-semibold text-portal-ink hover:text-gold-cta hover:underline"
+                          >
+                            {s.instructor.user.fullName || 'غير محدد'}
+                          </Link>
+                        ) : (
+                          s.instructor?.user?.fullName || 'غير محدد'
+                        )}
+                      </div>
                       <div>
                         المقاعد:{' '}
                         <span dir="ltr" className="font-mono font-semibold text-gold-cta">
@@ -436,7 +451,16 @@ export default function AdminLiveSessionsPage() {
                         </div>
                       </td>
                       <td className="px-4 py-3 text-xs text-portal-secondary whitespace-nowrap">
-                        {s.instructor?.user?.fullName || 'غير محدد'}
+                        {s.instructor?.user?.id ? (
+                          <Link
+                            href={`/${locale}/administration/users/${s.instructor.user.id}`}
+                            className="font-semibold text-portal-ink hover:text-gold-cta hover:underline"
+                          >
+                            {s.instructor.user.fullName || 'غير محدد'}
+                          </Link>
+                        ) : (
+                          s.instructor?.user?.fullName || 'غير محدد'
+                        )}
                       </td>
                       <td className="px-4 py-3 text-xs text-portal-secondary whitespace-nowrap">
                         <div className="flex items-center gap-1">

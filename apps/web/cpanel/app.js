@@ -188,11 +188,11 @@ function createApiProxyHandler(upstreamBase) {
       typeof req.url === 'string' && req.url.startsWith('/') ? req.url : `/${req.url || ''}`;
     const normalizedUrl = normalizeApiProxyPath(rawUrl);
     const targetPath = `${basePath}${normalizedUrl}`;
-    const isVideoUploadRoute = /\/video-assets\/upload(\?|$)/i.test(normalizedUrl);
+    const isVideoUploadRoute = /\/video-assets\/upload\/?(\?|$)/i.test(normalizedUrl);
     const effectiveTimeoutMs = isVideoUploadRoute ? uploadTimeoutMs : timeoutMs;
     if (isVideoUploadRoute) {
-      if (typeof req.setTimeout === 'function') req.setTimeout(0);
-      if (typeof res.setTimeout === 'function') res.setTimeout(0);
+      if (typeof req.setTimeout === 'function') req.setTimeout(uploadTimeoutMs);
+      if (typeof res.setTimeout === 'function') res.setTimeout(uploadTimeoutMs);
     }
 
     const forwardHeaders = copyFilteredHeaders(req.headers, req.headers.connection);
@@ -282,6 +282,7 @@ function createApiProxyHandler(upstreamBase) {
     });
 
     upstreamReq.on('error', () => {
+      cleanupUpstream();
       sendProxyBadGateway(
         res,
         502,

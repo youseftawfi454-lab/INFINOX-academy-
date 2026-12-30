@@ -1,6 +1,7 @@
 'use client';
 
 import { use, useCallback, useEffect, useState } from 'react';
+import Link from 'next/link';
 import {
   FileCheck2,
   Lock,
@@ -201,7 +202,12 @@ export default function AdministrationKycPage({
       header: messages.admin.userCol,
       render: (row) => (
         <div className="space-y-0.5">
-          <p className="font-bold text-portal-ink">{row.user?.fullName ?? row.userId}</p>
+          <Link
+            href={`/${locale}/administration/users/${row.userId}`}
+            className="font-bold text-portal-ink hover:text-gold-cta hover:underline"
+          >
+            {row.user?.fullName ?? row.userId}
+          </Link>
           <p dir="ltr" className="ltr-code font-mono text-[10px] text-portal-accentInk">
             {row.user?.academyId ?? row.userId}
           </p>

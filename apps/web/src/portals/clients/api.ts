@@ -127,6 +127,45 @@ export const clientsApi = {
       `/engagement/loyalty/me${qs({ page: query?.page ?? 1, limit: query?.limit ?? 10 })}`,
     ),
 
+  listNotifications: (query?: {
+    filter?: 'ALL' | 'UNREAD' | 'ACTION_REQUEST' | 'NOTIFICATION';
+    page?: number;
+    limit?: number;
+  }) =>
+    clientHttpClient.request<{
+      items: Array<{
+        id: string;
+        kind: 'NOTIFICATION' | 'ACTION_REQUEST';
+        type: string;
+        titleAr: string;
+        titleEn: string;
+        bodyAr: string;
+        bodyEn: string;
+        actionPath: string | null;
+        readAt: string | null;
+        createdAt: string;
+      }>;
+      unreadCount: number;
+      pendingActionCount: number;
+    }>(
+      `/engagement/notifications/me${qs({
+        filter: query?.filter ?? 'ALL',
+        page: query?.page ?? 1,
+        limit: query?.limit ?? 30,
+      })}`,
+    ),
+
+  markNotificationRead: (id: string) =>
+    clientHttpClient.request<{ id: string; readAt: string }>(
+      `/engagement/notifications/${encodeURIComponent(id)}/read`,
+      { method: 'PATCH' },
+    ),
+
+  markAllNotificationsRead: () =>
+    clientHttpClient.request<{ updatedCount: number }>('/engagement/notifications/read-all', {
+      method: 'POST',
+    }),
+
   // Courses, Levels, Lessons, Progress & Notes
   listLevels: () => clientHttpClient.request<ClientCourseLevel[]>('/courses/levels'),
 
@@ -480,10 +519,13 @@ export const clientsApi = {
     }),
 
   changePassword: (payload: { currentPassword: string; newPassword: string }) =>
-    clientHttpClient.request<{ changed?: boolean; message?: string }>('/users/me/change-password', {
-      method: 'POST',
-      body: payload,
-    }),
+    clientHttpClient.request<{ changed: boolean; revokedOtherSessions: number }>(
+      '/auth/change-password',
+      {
+        method: 'POST',
+        body: payload,
+      },
+    ),
 
   setup2fa: () =>
     clientHttpClient.request<ClientMfaSetupResponse>('/auth/portals/clients/2fa/setup', {

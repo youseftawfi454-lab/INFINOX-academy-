@@ -1,7 +1,7 @@
 import { Injectable, InternalServerErrorException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { VideoEncryptionMode, VideoProvider } from '@prisma/client';
-import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHmac, hkdfSync, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { AppEnv } from '../../../config/env.schema';
 
 export interface SignedPlaybackManifest {
@@ -55,11 +55,23 @@ function assertNoRawVideoUrl(url: string): void {
 }
 
 export function resolveVideoSigningSecret(config: ConfigService<AppEnv, true>): string {
-  const dedicated = config.get('VIDEO_SIGNING_SECRET', { infer: true })?.trim();
+  const dedicated =
+    config.get('VIDEO_SIGNING_SECRET', { infer: true })?.trim() ||
+    process.env.VIDEO_SIGNING_SECRET?.trim() ||
+    '';
   if (dedicated) {
     return dedicated;
   }
-  return config.get('HASH_PEPPER_SECRET', { infer: true });
+  const pepperSecret = config.get('HASH_PEPPER_SECRET', { infer: true });
+  return Buffer.from(
+    hkdfSync(
+      'sha256',
+      Buffer.from(pepperSecret, 'utf8'),
+      Buffer.alloc(0),
+      Buffer.from('infinox:video-signing:v1', 'utf8'),
+      32,
+    ),
+  ).toString('hex');
 }
 
 export function signHlsPlaybackToken(
@@ -379,10 +391,10 @@ export function createStreamProviderAdapter(
   config: ConfigService<AppEnv, true>,
 ): StreamProviderAdapter {
   const mode = config.get('VIDEO_PROVIDER_MODE', { infer: true });
-  const pepperSecret = config.get('HASH_PEPPER_SECRET', { infer: true });
+  const derivedVideoSecret = resolveVideoSigningSecret(config);
 
   if (mode === 'sandbox_mock') {
-    return new MockStreamProviderAdapter(pepperSecret);
+    return new MockStreamProviderAdapter(derivedVideoSecret);
   }
 
   const cfCustomer = (
@@ -425,5 +437,5 @@ export function createStreamProviderAdapter(
     );
   }
 
-  return new MockStreamProviderAdapter(pepperSecret);
+  return new MockStreamProviderAdapter(derivedVideoSecret);
 }

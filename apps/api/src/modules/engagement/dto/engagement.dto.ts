@@ -1,13 +1,16 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { AccountTierCode, AnnouncementTarget } from '@prisma/client';
+import { AccountTierCode, AnnouncementTarget, NotificationType } from '@prisma/client';
+import { Transform } from 'class-transformer';
 import {
   IsBoolean,
   IsDateString,
   IsEnum,
+  IsIn,
   IsInt,
   IsOptional,
   IsString,
   IsUUID,
+  Matches,
   Max,
   MaxLength,
   Min,
@@ -213,3 +216,67 @@ export class AdminAdjustLoyaltyDto {
 }
 
 export class ListLoyaltyLedgerQueryDto extends PaginationQueryDto {}
+
+export class CreateDirectNotificationDto {
+  @ApiProperty()
+  @IsUUID('4')
+  userId!: string;
+
+  @ApiProperty({ enum: ['NOTIFICATION', 'ACTION_REQUEST'] })
+  @IsIn(['NOTIFICATION', 'ACTION_REQUEST'])
+  kind!: 'NOTIFICATION' | 'ACTION_REQUEST';
+
+  @ApiPropertyOptional({ enum: NotificationType, default: NotificationType.SYSTEM })
+  @IsOptional()
+  @IsEnum(NotificationType)
+  type?: NotificationType;
+
+  @ApiProperty({ minLength: 2, maxLength: 200 })
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @MinLength(2)
+  @MaxLength(200)
+  titleAr!: string;
+
+  @ApiProperty({ minLength: 2, maxLength: 200 })
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @MinLength(2)
+  @MaxLength(200)
+  titleEn!: string;
+
+  @ApiProperty({ minLength: 3, maxLength: 2000 })
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @MinLength(3)
+  @MaxLength(2000)
+  bodyAr!: string;
+
+  @ApiProperty({ minLength: 3, maxLength: 2000 })
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @MinLength(3)
+  @MaxLength(2000)
+  bodyEn!: string;
+
+  @ApiPropertyOptional({
+    description: 'Relative internal portal path for action requests (e.g. /clients/settings)',
+    nullable: true,
+  })
+  @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() || null : value))
+  @IsString()
+  @MaxLength(255)
+  @Matches(/^\/(?!\/)[a-zA-Z0-9/_-]{1,250}$/, {
+    message: 'actionPath must be a safe relative internal path starting with a single /.',
+  })
+  actionPath?: string | null;
+}
+
+export class ListNotificationsQueryDto extends PaginationQueryDto {
+  @ApiPropertyOptional({ enum: ['ALL', 'UNREAD', 'ACTION_REQUEST', 'NOTIFICATION'] })
+  @IsOptional()
+  @IsIn(['ALL', 'UNREAD', 'ACTION_REQUEST', 'NOTIFICATION'])
+  filter?: 'ALL' | 'UNREAD' | 'ACTION_REQUEST' | 'NOTIFICATION';
+}
+

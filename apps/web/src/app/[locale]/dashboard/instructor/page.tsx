@@ -11,6 +11,14 @@ import {
   Radio,
   ShieldCheck,
 } from 'lucide-react';
+import { motion, useReducedMotion } from 'framer-motion';
+import {
+  DASHBOARD_CARD_REST_SHADOW,
+  DASHBOARD_CARD_SPRING,
+  getDashboardCardHoverAnimation,
+  getDashboardCardTapAnimation,
+  getDashboardPanelEntranceMotionProps,
+} from '@/components/dashboard/card-motion';
 import { KpiCard } from '@/components/dashboard/DashboardKit';
 import { CardGridSkeleton, ProblemAlert } from '@/components/ui/StateBlocks';
 import { contentAdminApi } from '@/lib/api/dashboard-services';
@@ -27,6 +35,8 @@ export default function InstructorOverviewPage({
   const locale: SupportedLocale = raw === 'en' ? 'en' : 'ar';
   const { messages, dir } = useLocale();
   const ArrowIcon = dir === 'rtl' ? ArrowLeft : ArrowRight;
+  const shouldReduceMotion = Boolean(useReducedMotion());
+  const heroEntrance = getDashboardPanelEntranceMotionProps(0, shouldReduceMotion);
 
   const [coursesCount, setCoursesCount] = useState(0);
   const [booksCount, setBooksCount] = useState(0);
@@ -69,13 +79,18 @@ export default function InstructorOverviewPage({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-2 rounded-card border border-line-dark bg-gradient-to-br from-[#190c04] to-[#0e0e0e] p-6">
+      <motion.div
+        initial={heroEntrance.initial}
+        animate={heroEntrance.animate}
+        transition={heroEntrance.transition}
+        className="flex flex-col gap-2 rounded-card border border-line-dark bg-gradient-to-br from-[#190c04] to-[#0e0e0e] p-6 will-change-transform"
+      >
         <p className="text-xs font-semibold text-copper-amber">{messages.instructor.ownershipBadge}</p>
         <h2 className="text-xl font-bold text-white">{messages.instructor.dashboardTitle}</h2>
         <p className="max-w-2xl text-xs leading-relaxed text-ink-secondary">
           {messages.instructor.overviewSubtitle}
         </p>
-      </div>
+      </motion.div>
 
       {error ? <ProblemAlert error={error} onRetry={load} /> : null}
 
@@ -89,6 +104,8 @@ export default function InstructorOverviewPage({
             icon={GraduationCap}
             accent="copper"
             ltrValue
+            entranceIndex={0}
+            countUp
           />
           <KpiCard
             label={messages.instructor.kpiBooks}
@@ -96,6 +113,8 @@ export default function InstructorOverviewPage({
             icon={BookOpen}
             accent="gold"
             ltrValue
+            entranceIndex={1}
+            countUp
           />
           <KpiCard
             label={messages.instructor.kpiLive}
@@ -103,6 +122,8 @@ export default function InstructorOverviewPage({
             icon={Radio}
             accent="emerald"
             ltrValue
+            entranceIndex={2}
+            countUp
           />
           <KpiCard
             label={messages.instructor.kpiVideoAssets}
@@ -111,27 +132,47 @@ export default function InstructorOverviewPage({
             icon={ShieldCheck}
             accent="neutral"
             ltrValue
+            entranceIndex={3}
+            countUp
           />
         </div>
       )}
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {quickActions.map((item) => {
+        {quickActions.map((item, idx) => {
           const Icon = item.icon;
+          const entrance = getDashboardPanelEntranceMotionProps(idx, shouldReduceMotion);
           return (
-            <Link
+            <motion.div
               key={item.href}
-              href={item.href}
-              className="flex items-center justify-between rounded-card border border-line-dark bg-[#121212] p-4 transition-colors hover:border-gold-cta/70"
+              initial={entrance.initial}
+              animate={shouldReduceMotion ? entrance.animate : undefined}
+              whileInView={shouldReduceMotion ? undefined : entrance.animate}
+              viewport={shouldReduceMotion ? undefined : entrance.viewport}
+              transition={entrance.transition}
+              className="will-change-transform rounded-card"
             >
-              <div className="flex items-center gap-3">
-                <span className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-copper-core/50 bg-copper-deep/25 text-copper-amber">
-                  <Icon className="h-4 w-4" />
-                </span>
-                <span className="text-xs font-bold text-white">{item.label}</span>
-              </div>
-              <ArrowIcon className="h-4 w-4 text-gold-cta" />
-            </Link>
+              <motion.div
+                initial={{ boxShadow: DASHBOARD_CARD_REST_SHADOW }}
+                whileHover={getDashboardCardHoverAnimation('quicklink', 'gold', shouldReduceMotion)}
+                whileTap={getDashboardCardTapAnimation(shouldReduceMotion)}
+                transition={DASHBOARD_CARD_SPRING}
+                className="will-change-transform rounded-card"
+              >
+                <Link
+                  href={item.href}
+                  className="flex items-center justify-between rounded-card border border-line-dark bg-[#121212] p-4 transition-colors hover:border-gold-cta/70"
+                >
+                  <div className="flex items-center gap-3">
+                    <span className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-copper-core/50 bg-copper-deep/25 text-copper-amber">
+                      <Icon className="h-4 w-4" />
+                    </span>
+                    <span className="text-xs font-bold text-white">{item.label}</span>
+                  </div>
+                  <ArrowIcon className="h-4 w-4 text-gold-cta" />
+                </Link>
+              </motion.div>
+            </motion.div>
           );
         })}
       </div>

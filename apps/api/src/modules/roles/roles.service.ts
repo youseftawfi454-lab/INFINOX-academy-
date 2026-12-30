@@ -64,6 +64,8 @@ export class RolesService {
       });
     }
 
+    const uniqueCodes = Array.from(new Set(dto.permissionCodes));
+
     // Lockout protection: SUPER_ADMIN must retain core RBAC privileges and mandatory MFA.
     if (role.code === 'SUPER_ADMIN') {
       if (dto.requireMfa === false) {
@@ -74,7 +76,7 @@ export class RolesService {
           status: HttpStatus.CONFLICT,
         });
       }
-      if (!dto.permissionCodes.includes('rbac:write')) {
+      if (!uniqueCodes.includes('rbac:write')) {
         throw new AppException({
           code: 'SUPER_ADMIN_RBAC_LOCKED',
           title: 'Protected Policy',
@@ -85,12 +87,12 @@ export class RolesService {
     }
 
     const permissions = await this.prisma.permission.findMany({
-      where: { code: { in: dto.permissionCodes } },
+      where: { code: { in: uniqueCodes } },
     });
 
-    if (permissions.length !== dto.permissionCodes.length) {
+    if (permissions.length !== uniqueCodes.length) {
       const foundCodes = new Set(permissions.map((p) => p.code));
-      const missing = dto.permissionCodes.filter((c) => !foundCodes.has(c));
+      const missing = uniqueCodes.filter((c) => !foundCodes.has(c));
       throw new AppException({
         code: 'PERMISSION_NOT_FOUND',
         title: 'Invalid Permissions',
@@ -133,7 +135,7 @@ export class RolesService {
       metadata: {
         roleCode: role.code,
         previousPermissions,
-        nextPermissions: [...dto.permissionCodes].sort(),
+        nextPermissions: [...uniqueCodes].sort(),
       },
     });
 

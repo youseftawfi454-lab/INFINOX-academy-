@@ -102,7 +102,8 @@ package_web() {
   if [ -f "${web_dir}/.env.cpanel.example" ]; then
     cp "${web_dir}/.env.cpanel.example" "${out_dir}/.env.example"
   else
-    echo "[WARN] Missing ${web_dir}/.env.cpanel.example; skipping."
+    echo "[ERROR] Missing ${web_dir}/.env.cpanel.example; cannot package web environment template." >&2
+    exit 1
   fi
 
   # Defensive exclusion of secrets, source maps, caches, tests, unused three, and deprecated PNG
@@ -152,17 +153,18 @@ package_api() {
   if [ -f "${api_dir}/.env.cpanel.example" ]; then
     cp "${api_dir}/.env.cpanel.example" "${out_dir}/.env.example"
   else
-    echo "[WARN] Missing ${api_dir}/.env.cpanel.example; skipping."
+    echo "[ERROR] Missing ${api_dir}/.env.cpanel.example; cannot package API environment template." >&2
+    exit 1
   fi
 
   # Copy node_modules, prune devDependencies safely inside staging only,
   # then explicitly restore Prisma CLI, engines, and generated .prisma/client
   # so `scripts/cpanel-db-setup.sh` can run `prisma migrate deploy` without internet/npm.
   cp -a "${api_dir}/node_modules" "${app_out}/node_modules"
-  (
-    cd "${app_out}"
-    npm prune --omit=dev --ignore-scripts --no-audit --no-fund >/dev/null 2>&1 || true
-  )
+  if ! (cd "${app_out}" && npm prune --omit=dev --ignore-scripts --no-audit --no-fund); then
+    echo "[ERROR] npm prune --omit=dev failed inside ${app_out}; verify apps/api dependencies with npm ci before packaging." >&2
+    exit 1
+  fi
 
   # Ensure @prisma/client, .prisma/client, prisma CLI, and @prisma/engines remain intact.
   mkdir -p "${app_out}/node_modules/@prisma" "${app_out}/node_modules/.prisma" "${app_out}/node_modules/.bin"
@@ -207,6 +209,12 @@ package_api() {
     echo "[ERROR] Missing executable ${app_out}/node_modules/.bin/prisma after packaging" >&2
     exit 1
   fi
+  for required_pkg in "@nestjs/core" "@nestjs/common" "@prisma/client" "argon2" "ioredis" "zod"; do
+    if [ ! -d "${app_out}/node_modules/${required_pkg}" ]; then
+      echo "[ERROR] Missing required production dependency '${required_pkg}' in ${app_out}/node_modules" >&2
+      exit 1
+    fi
+  done
 
   echo "[OK] API package verified at ${out_dir} (entry: ${main_entry})"
 

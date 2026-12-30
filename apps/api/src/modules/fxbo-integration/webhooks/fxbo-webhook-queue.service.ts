@@ -85,7 +85,10 @@ export class FxboWebhookQueueService {
     return { jobId, queue: 'fxbo-webhooks' };
   }
 
-  async executeJob(job: FxboWebhookJob): Promise<'PROCESSED' | 'RETRYING' | 'DEAD_LETTER'> {
+  async executeJob(
+    job: FxboWebhookJob,
+    preClaimed = false,
+  ): Promise<'PROCESSED' | 'RETRYING' | 'DEAD_LETTER'> {
     if (!this.processor) {
       this.logger.error(
         { event: 'fxbo_queue_no_processor', webhookEventId: job.webhookEventId },
@@ -95,18 +98,20 @@ export class FxboWebhookQueueService {
       return 'RETRYING';
     }
 
-    const claimed = await this.prisma.webhookEvent.updateMany({
-      where: {
-        id: job.webhookEventId,
-        status: { in: [WebhookStatus.PENDING, WebhookStatus.RETRYING] },
-      },
-      data: {
-        status: WebhookStatus.PROCESSING,
-        retryCount: job.attempt - 1,
-      },
-    });
-    if (claimed.count === 0) {
-      return 'PROCESSED';
+    if (!preClaimed) {
+      const claimed = await this.prisma.webhookEvent.updateMany({
+        where: {
+          id: job.webhookEventId,
+          status: { in: [WebhookStatus.PENDING, WebhookStatus.RETRYING] },
+        },
+        data: {
+          status: WebhookStatus.PROCESSING,
+          retryCount: job.attempt - 1,
+        },
+      });
+      if (claimed.count === 0) {
+        return 'PROCESSED';
+      }
     }
 
     try {
@@ -196,26 +201,49 @@ export class FxboWebhookQueueService {
       return 0;
     }
 
+    const safeLimit = Math.max(1, Math.min(100, Math.floor(limit)));
     const staleCutoff = new Date(Date.now() - 15_000);
-    const candidates = await this.prisma.webhookEvent.findMany({
-      where: {
-        OR: [
-          { status: WebhookStatus.PENDING, receivedAt: { lt: staleCutoff } },
-          { status: WebhookStatus.RETRYING, updatedAt: { lt: staleCutoff } },
-        ],
-      },
-      orderBy: { receivedAt: 'asc' },
-      take: limit,
+    const candidates = await this.prisma.$transaction(async (tx) => {
+      const rows = await tx.$queryRaw<
+        Array<{ id: string; retry_count: number; received_at: Date }>
+      >`
+        SELECT id, retry_count, received_at
+        FROM webhook_events
+        WHERE (status = 'PENDING'::"WebhookStatus" AND received_at < ${staleCutoff})
+           OR (status = 'RETRYING'::"WebhookStatus" AND updated_at < ${staleCutoff})
+        ORDER BY received_at ASC
+        LIMIT ${safeLimit}
+        FOR UPDATE SKIP LOCKED
+      `;
+
+      if (rows.length === 0) {
+        return [];
+      }
+
+      await tx.webhookEvent.updateMany({
+        where: {
+          id: { in: rows.map((row) => row.id) },
+          status: { in: [WebhookStatus.PENDING, WebhookStatus.RETRYING] },
+        },
+        data: {
+          status: WebhookStatus.PROCESSING,
+        },
+      });
+
+      return rows;
     });
 
     let recovered = 0;
     for (const evt of candidates) {
-      const nextAttempt = Math.min(this.maxAttempts, evt.retryCount + 1);
-      await this.executeJob({
-        webhookEventId: evt.id,
-        attempt: nextAttempt,
-        enqueuedAtIso: evt.receivedAt.toISOString(),
-      });
+      const nextAttempt = Math.min(this.maxAttempts, evt.retry_count + 1);
+      await this.executeJob(
+        {
+          webhookEventId: evt.id,
+          attempt: nextAttempt,
+          enqueuedAtIso: new Date(evt.received_at).toISOString(),
+        },
+        true,
+      );
       recovered += 1;
     }
     return recovered;

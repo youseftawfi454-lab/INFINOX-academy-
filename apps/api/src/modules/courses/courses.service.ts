@@ -306,6 +306,89 @@ export class CoursesService {
     return course;
   }
 
+  private async assertVideoAssetOwnership(
+    videoAssetId: string,
+    courseId: string,
+    actor: AuthenticatedUser,
+  ) {
+    const asset = await this.prisma.videoAsset.findUnique({
+      where: { id: videoAssetId },
+      include: {
+        lessons: {
+          select: {
+            module: {
+              select: {
+                courseId: true,
+                course: {
+                  select: {
+                    instructor: { select: { userId: true } },
+                  },
+                },
+              },
+            },
+          },
+        },
+        recordedLiveSessions: {
+          select: {
+            instructor: { select: { userId: true } },
+          },
+        },
+      },
+    });
+
+    if (!asset) {
+      throw new AppException({
+        code: 'VIDEO_ASSET_NOT_FOUND',
+        title: 'Video Asset Not Found',
+        detail: 'The specified video asset does not exist.',
+        status: HttpStatus.NOT_FOUND,
+      });
+    }
+
+    if (actor.roleCode !== 'INSTRUCTOR') {
+      return;
+    }
+
+    const attachedToOtherInstructor = asset.lessons.some(
+      (entry) => entry.module.course.instructor.userId !== actor.userId,
+    );
+    if (attachedToOtherInstructor) {
+      throw new AppException({
+        code: 'IDOR_ACCESS_DENIED',
+        title: 'Access Denied',
+        detail: 'Instructors can only attach video assets belonging to their own courses.',
+        status: HttpStatus.FORBIDDEN,
+      });
+    }
+
+    const belongsToTargetCourse = asset.lessons.some((entry) => entry.module.courseId === courseId);
+    const belongsToInstructorRecording = asset.recordedLiveSessions.some(
+      (session) => session.instructor.userId === actor.userId,
+    );
+    if (belongsToTargetCourse || belongsToInstructorRecording) {
+      return;
+    }
+
+    const uploadAudit = await this.prisma.auditLog.findFirst({
+      where: {
+        actorId: actor.userId,
+        entityType: 'video_asset',
+        entityId: videoAssetId,
+        action: { in: ['VIDEO_UPLOAD_STARTED', 'VIDEO_ASSET_REGISTERED'] },
+      },
+      select: { id: true },
+    });
+
+    if (!uploadAudit) {
+      throw new AppException({
+        code: 'IDOR_ACCESS_DENIED',
+        title: 'Access Denied',
+        detail: 'Instructors can only attach video assets they own or uploaded for their courses.',
+        status: HttpStatus.FORBIDDEN,
+      });
+    }
+  }
+
   async createCourse(dto: CreateCourseDto, actor: AuthenticatedUser) {
     let instructorId = dto.instructorId;
     if (actor.roleCode === 'INSTRUCTOR') {
@@ -378,6 +461,15 @@ export class CoursesService {
           : null
         : null;
 
+    const canPublish =
+      actor.roleCode === 'SUPER_ADMIN' ||
+      actor.roleCode === 'ACADEMY_MANAGER' ||
+      actor.roleCode === 'CONTENT_EDITOR' ||
+      actor.permissions.includes('courses:publish');
+    const resolvedPublishStatus = canPublish
+      ? (dto.publishStatus ?? PublishStatus.DRAFT)
+      : PublishStatus.DRAFT;
+
     return this.prisma.course.create({
       data: {
         slug: uniqueSlug,
@@ -393,10 +485,10 @@ export class CoursesService {
         requiredTier: dto.requiredTier,
         isExclusive: dto.isExclusive ?? false,
         ...(dto.targetPlatforms ? { targetPlatforms: dto.targetPlatforms } : {}),
-        publishStatus: dto.publishStatus ?? PublishStatus.DRAFT,
+        publishStatus: resolvedPublishStatus,
         thumbnailKey: safeThumbnail,
         estimatedMinutes: dto.estimatedMinutes ?? 0,
-        publishedAt: dto.publishStatus === PublishStatus.PUBLISHED ? new Date() : null,
+        publishedAt: resolvedPublishStatus === PublishStatus.PUBLISHED ? new Date() : null,
       },
     });
   }
@@ -444,7 +536,24 @@ export class CoursesService {
       }
     }
     if (dto.levelId !== undefined) data.level = { connect: { id: dto.levelId } };
-    if (dto.instructorId !== undefined) data.instructor = { connect: { id: dto.instructorId } };
+    if (dto.instructorId !== undefined) {
+      if (actor.roleCode === 'INSTRUCTOR') {
+        const ownProfile = await this.prisma.instructor.findUnique({
+          where: { userId: actor.userId },
+          select: { id: true },
+        });
+        if (!ownProfile || dto.instructorId !== ownProfile.id) {
+          throw new AppException({
+            code: 'INSTRUCTOR_REASSIGNMENT_FORBIDDEN',
+            title: 'Access Denied',
+            detail: 'Instructors cannot reassign course ownership.',
+            status: HttpStatus.FORBIDDEN,
+          });
+        }
+      } else {
+        data.instructor = { connect: { id: dto.instructorId } };
+      }
+    }
     if (dto.estimatedMinutes !== undefined) data.estimatedMinutes = dto.estimatedMinutes;
     if (dto.requiredTier !== undefined) data.requiredTier = dto.requiredTier;
     if (dto.isExclusive !== undefined) data.isExclusive = dto.isExclusive;
@@ -540,6 +649,10 @@ export class CoursesService {
     }
     await this.assertCourseWriteOwnership(mod.courseId, actor);
 
+    if (dto.videoAssetId) {
+      await this.assertVideoAssetOwnership(dto.videoAssetId, mod.courseId, actor);
+    }
+
     const titleAr = dto.titleAr.trim();
     const titleEn = dto.titleEn?.trim() || titleAr;
 
@@ -574,6 +687,10 @@ export class CoursesService {
       });
     }
     await this.assertCourseWriteOwnership(lesson.module.courseId, actor);
+
+    if (dto.videoAssetId) {
+      await this.assertVideoAssetOwnership(dto.videoAssetId, lesson.module.courseId, actor);
+    }
 
     const updateData = {
       ...(dto.sortOrder !== undefined ? { sortOrder: dto.sortOrder } : {}),

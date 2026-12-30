@@ -233,6 +233,42 @@ export class RedisService implements OnModuleDestroy {
     }
   }
 
+  private getDelInMemoryString(key: string): string | null {
+    const value = this.getInMemoryString(key);
+    if (value !== null) {
+      this.memoryStrings.delete(key);
+    }
+    return value;
+  }
+
+  async getDel(key: string): Promise<string | null> {
+    if (!this.isReady) {
+      return this.getDelInMemoryString(key);
+    }
+    try {
+      try {
+        return await this.client.getdel(key);
+      } catch (innerErr) {
+        const message = innerErr instanceof Error ? innerErr.message : '';
+        if (/unknown command/i.test(message)) {
+          const results = await this.client.multi().get(key).del(key).exec();
+          if (!results || results[0]?.[0]) {
+            throw results?.[0]?.[0] ?? new Error('Redis getDel pipeline failed');
+          }
+          return (results[0]?.[1] as string | null) ?? null;
+        }
+        throw innerErr;
+      }
+    } catch (err) {
+      this.isReady = false;
+      this.warnThrottled(
+        'redis_kv_fallback',
+        err instanceof Error ? err.message : 'Redis error during getDel',
+      );
+      return this.getDelInMemoryString(key);
+    }
+  }
+
   async delKey(key: string): Promise<void> {
     this.memoryStrings.delete(key);
     if (!this.isReady) {

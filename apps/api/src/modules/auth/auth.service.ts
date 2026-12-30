@@ -25,6 +25,7 @@ import {
   MANDATORY_MFA_ENFORCEMENT_ENABLED,
 } from './constants/portal.constants';
 import type {
+  ChangePasswordDto,
   DisableMfaDto,
   LoginDto,
   RegisterDto,
@@ -737,19 +738,26 @@ export class AuthService {
       return authenticator.verify({ token: normalized, secret });
     }
 
-    // Recovery code check (single-use atomic removal).
+    // Recovery code check (single-use atomic removal with row lock).
     const candidateHash = this.crypto.hashToken(normalized);
-    const matchIndex = user.mfaRecoveryCodesHash.findIndex((hash) =>
-      this.crypto.constantTimeEqual(hash, candidateHash),
-    );
-    if (matchIndex === -1) return false;
 
-    const remaining = user.mfaRecoveryCodesHash.filter((_, idx) => idx !== matchIndex);
-    await this.prisma.user.update({
-      where: { id: user.id },
-      data: { mfaRecoveryCodesHash: remaining },
+    return this.prisma.$transaction(async (tx) => {
+      const lockedUsers = await tx.$queryRaw<Array<{ mfa_recovery_codes_hash: string[] }>>`
+        SELECT "mfa_recovery_codes_hash" FROM "users" WHERE id = ${user.id}::uuid FOR UPDATE
+      `;
+      const currentHashes = lockedUsers[0]?.mfa_recovery_codes_hash ?? [];
+      const matchIndex = currentHashes.findIndex((hash) =>
+        this.crypto.constantTimeEqual(hash, candidateHash),
+      );
+      if (matchIndex === -1) return false;
+
+      const remaining = currentHashes.filter((_, idx) => idx !== matchIndex);
+      await tx.user.update({
+        where: { id: user.id },
+        data: { mfaRecoveryCodesHash: remaining },
+      });
+      return true;
     });
-    return true;
   }
 
   async refresh(
@@ -893,29 +901,69 @@ export class AuthService {
     const nextTokenHash = this.crypto.hashToken(nextRawRefresh);
     const nextExpiresAt = new Date(Date.now() + ttlDays * 24 * 60 * 60 * 1000);
 
-    await this.prisma.$transaction(async (tx) => {
-      const nextToken = await tx.refreshToken.create({
-        data: {
-          userId: existing.userId,
-          portalType,
-          tokenHash: nextTokenHash,
-          familyId: existing.familyId,
-          deviceLabel: existing.deviceLabel,
+    const REUSE_RACE_ERR = 'REFRESH_TOKEN_CONCURRENT_REUSE';
+    try {
+      await this.prisma.$transaction(async (tx) => {
+        const nextToken = await tx.refreshToken.create({
+          data: {
+            userId: existing.userId,
+            portalType,
+            tokenHash: nextTokenHash,
+            familyId: existing.familyId,
+            deviceLabel: existing.deviceLabel,
+            ipHash: this.crypto.hashContext(meta.ip),
+            userAgentHash: this.crypto.hashContext(meta.userAgent),
+            expiresAt: nextExpiresAt,
+          },
+        });
+
+        const rotated = await tx.refreshToken.updateMany({
+          where: {
+            id: existing.id,
+            revokedAt: null,
+            replacedById: null,
+          },
+          data: {
+            revokedAt: new Date(),
+            revokedReason: 'ROTATED',
+            replacedById: nextToken.id,
+          },
+        });
+
+        if (rotated.count !== 1) {
+          throw new Error(REUSE_RACE_ERR);
+        }
+      });
+    } catch (error) {
+      if (error instanceof Error && error.message === REUSE_RACE_ERR) {
+        await this.prisma.refreshToken.updateMany({
+          where: { familyId: existing.familyId, revokedAt: null },
+          data: { revokedAt: new Date(), revokedReason: 'REUSE_DETECTED' },
+        });
+
+        await this.auditLog.record({
+          actorId: existing.userId,
+          actorRoleCode: existing.user.role.code,
+          action: 'AUTH_REFRESH_REUSE_DETECTED',
+          entityType: 'refresh_token_family',
+          entityId: existing.familyId,
+          severity: SecuritySeverity.CRITICAL,
+          reason: 'Concurrent refresh token rotation race detected; entire session family revoked.',
+          metadata: { portalType: existing.portalType },
           ipHash: this.crypto.hashContext(meta.ip),
           userAgentHash: this.crypto.hashContext(meta.userAgent),
-          expiresAt: nextExpiresAt,
-        },
-      });
+          requestId: meta.requestId,
+        });
 
-      await tx.refreshToken.update({
-        where: { id: existing.id },
-        data: {
-          revokedAt: new Date(),
-          revokedReason: 'ROTATED',
-          replacedById: nextToken.id,
-        },
-      });
-    });
+        throw new AppException({
+          code: 'AUTH_TOKEN_REUSE_DETECTED',
+          title: 'Session Security Alert',
+          detail: 'Suspicious token reuse detected. All sessions in this chain have been revoked.',
+          status: HttpStatus.UNAUTHORIZED,
+        });
+      }
+      throw error;
+    }
 
     const payload: AccessTokenPayload = {
       sub: existing.user.id,
@@ -1146,6 +1194,63 @@ export class AuthService {
     });
 
     return { reset: true };
+  }
+
+  async changePassword(user: AuthenticatedUser, dto: ChangePasswordDto, meta: RequestMeta) {
+    if (dto.newPassword === dto.currentPassword) {
+      throw new AppException({
+        code: 'AUTH_PASSWORD_SAME_AS_CURRENT',
+        title: 'Invalid New Password',
+        detail: 'New password must be different from your current password.',
+        status: HttpStatus.BAD_REQUEST,
+      });
+    }
+
+    const dbUser = await this.prisma.user.findUniqueOrThrow({ where: { id: user.userId } });
+    const currentValid = await this.crypto.verifyPassword(dbUser.passwordHash, dto.currentPassword);
+    if (!currentValid) {
+      throw new AppException({
+        code: 'AUTH_INVALID_CREDENTIALS',
+        title: 'Invalid Password',
+        detail: 'Current password is incorrect.',
+        status: HttpStatus.UNAUTHORIZED,
+      });
+    }
+
+    const newHash = await this.crypto.hashPassword(dto.newPassword);
+    const revoked = await this.prisma.$transaction(async (tx) => {
+      await tx.user.update({
+        where: { id: user.userId },
+        data: { passwordHash: newHash, failedLoginAttempts: 0, lockedUntil: null },
+      });
+
+      return tx.refreshToken.updateMany({
+        where: {
+          userId: user.userId,
+          revokedAt: null,
+          ...(user.sessionId ? { familyId: { not: user.sessionId } } : {}),
+        },
+        data: { revokedAt: new Date(), revokedReason: 'PASSWORD_CHANGED' },
+      });
+    });
+
+    await this.auditLog.record({
+      actorId: user.userId,
+      actorRoleCode: user.roleCode,
+      action: 'AUTH_PASSWORD_CHANGED',
+      entityType: 'user',
+      entityId: user.userId,
+      severity: SecuritySeverity.MEDIUM,
+      metadata: {
+        portalType: user.portalType,
+        revokedOtherSessions: revoked.count,
+      },
+      ipHash: this.crypto.hashContext(meta.ip),
+      userAgentHash: this.crypto.hashContext(meta.userAgent),
+      requestId: meta.requestId,
+    });
+
+    return { changed: true, revokedOtherSessions: revoked.count };
   }
 
   async setupMfa(user: AuthenticatedUser) {

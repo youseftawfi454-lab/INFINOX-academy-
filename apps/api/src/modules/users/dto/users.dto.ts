@@ -1,7 +1,8 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { CertificateDisplayMode, ThemeMode, UserStatus } from '@prisma/client';
+import { AccountTierCode, CertificateDisplayMode, ThemeMode, UserStatus } from '@prisma/client';
 import { Transform } from 'class-transformer';
 import {
+  IsDateString,
   IsEnum,
   IsIn,
   IsOptional,
@@ -106,3 +107,80 @@ export class ForceLogoutDto {
   @MaxLength(500)
   reason!: string;
 }
+
+export class AdminUpdateUserProfileDto {
+  @ApiPropertyOptional({ minLength: 2, maxLength: 160 })
+  @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @MinLength(2)
+  @MaxLength(160)
+  fullName?: string;
+
+  @ApiPropertyOptional({ maxLength: 32, nullable: true })
+  @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() || null : value))
+  @IsString()
+  @MaxLength(32)
+  @Matches(/^[0-9+*()\s-]{4,32}$/, {
+    message: 'phoneMasked may contain only digits, spaces, +, -, (, ), and *.',
+  })
+  phoneMasked?: string | null;
+
+  @ApiPropertyOptional({ enum: ['ar', 'en'] })
+  @IsOptional()
+  @IsIn(['ar', 'en'])
+  preferredLocale?: 'ar' | 'en';
+
+  @ApiPropertyOptional({ enum: CertificateDisplayMode })
+  @IsOptional()
+  @IsEnum(CertificateDisplayMode)
+  certificateDisplayMode?: CertificateDisplayMode;
+
+  @ApiPropertyOptional({ maxLength: 2000 })
+  @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @MaxLength(2000)
+  bioAr?: string;
+
+  @ApiPropertyOptional({ maxLength: 2000 })
+  @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @MaxLength(2000)
+  bioEn?: string;
+
+  @ApiPropertyOptional({ maxLength: 160 })
+  @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @MaxLength(160)
+  specialtyAr?: string;
+
+  @ApiPropertyOptional({ maxLength: 160 })
+  @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @MaxLength(160)
+  specialtyEn?: string;
+}
+
+export class AdminUpdateUserTierDto {
+  @ApiProperty({ enum: AccountTierCode })
+  @IsEnum(AccountTierCode)
+  tierCode!: AccountTierCode;
+
+  @ApiProperty({ description: 'Mandatory audit reason for tier change' })
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @MinLength(5)
+  @MaxLength(500)
+  reason!: string;
+
+  @ApiPropertyOptional({ description: 'Optional ISO expiry for manual tier override', nullable: true })
+  @IsOptional()
+  @IsDateString()
+  expiresAt?: string | null;
+}
+

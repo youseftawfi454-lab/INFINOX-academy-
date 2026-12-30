@@ -91,30 +91,42 @@ function sanitizeForwardedProto(rawProto: string | null, fallbackProtocol: strin
   return fallbackProtocol === 'https:' ? 'https' : 'http';
 }
 
+function parseAllowedSiteUrl(): URL | null {
+  const raw = process.env.NEXT_PUBLIC_SITE_URL?.trim();
+  if (!raw) return null;
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return parsed;
+    }
+  } catch {
+    // Ignore malformed NEXT_PUBLIC_SITE_URL and fall back to request.url origin.
+  }
+  return null;
+}
+
 function buildRedirectUrl(
   request: NextRequest,
   targetPath: string,
   extraParams?: Record<string, string>,
 ): URL {
+  const allowedSiteUrl = parseAllowedSiteUrl();
+  const allowedHosts = new Set<string>();
+  if (allowedSiteUrl) {
+    allowedHosts.add(allowedSiteUrl.host.toLowerCase());
+  }
+
   const forwardedHost = sanitizeForwardedHost(request.headers.get('x-forwarded-host'));
   const forwardedProto = sanitizeForwardedProto(
     request.headers.get('x-forwarded-proto'),
-    request.nextUrl.protocol,
+    allowedSiteUrl?.protocol ?? request.nextUrl.protocol,
   );
-  const siteUrlEnv = process.env.NEXT_PUBLIC_SITE_URL?.trim();
 
   let baseOrigin = '';
-  if (forwardedHost) {
+  if (forwardedHost && allowedHosts.has(forwardedHost)) {
     baseOrigin = `${forwardedProto}://${forwardedHost}`;
-  } else if (siteUrlEnv) {
-    try {
-      const parsed = new URL(siteUrlEnv);
-      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
-        baseOrigin = parsed.origin;
-      }
-    } catch {
-      baseOrigin = '';
-    }
+  } else if (allowedSiteUrl) {
+    baseOrigin = allowedSiteUrl.origin;
   }
 
   const url = baseOrigin ? new URL(targetPath, baseOrigin) : new URL(targetPath, request.url);

@@ -1,16 +1,24 @@
-'q-disable-ssr'
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { instructorsApi } from '@/portals/instructors/api';
+import { PortalInboxPanel } from '@/components/notifications/PortalInboxPanel';
 import { PortalCard, StatusBadge } from '@/components/ui/StateBlocks';
-import { GraduationCap, Users, ClipboardCheck, Star, Radio, BookOpen } from 'lucide-react';
+import { GraduationCap, Users, ClipboardCheck, Star, BookOpen } from 'lucide-react';
 import { useLocale } from '@/lib/i18n/locale-context';
 
 export default function InstructorOverviewPage() {
   const { locale } = useLocale();
   const [courses, setCourses] = useState<any[]>([]);
   const [pendingReviews, setPendingReviews] = useState<any[]>([]);
+
+  const fetchInbox = useCallback(
+    (filter: 'ALL' | 'UNREAD' | 'ACTION_REQUEST' | 'NOTIFICATION') =>
+      instructorsApi.listNotifications({ filter, page: 1, limit: 10 }),
+    [],
+  );
+  const markInboxRead = useCallback((id: string) => instructorsApi.markNotificationRead(id), []);
+  const markAllInboxRead = useCallback(() => instructorsApi.markAllNotificationsRead(), []);
 
   const fetchData = () => {
     Promise.all([
@@ -44,7 +52,7 @@ export default function InstructorOverviewPage() {
 
       {/* KPI Cards Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-        <PortalCard interactive accent="gold" className="p-5 space-y-2 border-amber-500/20">
+        <PortalCard interactive accent="gold" entranceIndex={0} className="p-5 space-y-2 border-amber-500/20">
           <div className="flex items-center justify-between text-portal-muted text-xs">
             <span>كورساتي النشطة</span>
             <BookOpen className="w-4 h-4 text-amber-500" />
@@ -52,7 +60,7 @@ export default function InstructorOverviewPage() {
           <div className="text-2xl font-bold text-portal-text ltr-code">{courses.length}</div>
         </PortalCard>
 
-        <PortalCard interactive accent="copper" className="p-5 space-y-2 border-amber-500/20">
+        <PortalCard interactive accent="copper" entranceIndex={1} className="p-5 space-y-2 border-amber-500/20">
           <div className="flex items-center justify-between text-portal-muted text-xs">
             <span>الاختبارات المعلقة للتصحيح</span>
             <ClipboardCheck className="w-4 h-4 text-amber-500" />
@@ -60,7 +68,7 @@ export default function InstructorOverviewPage() {
           <div className="text-2xl font-bold text-amber-400 ltr-code">{pendingReviews.length}</div>
         </PortalCard>
 
-        <PortalCard interactive accent="emerald" className="p-5 space-y-2 border-amber-500/20">
+        <PortalCard interactive accent="emerald" entranceIndex={2} className="p-5 space-y-2 border-amber-500/20">
           <div className="flex items-center justify-between text-portal-muted text-xs">
             <span>إجمالي الطلاب المسجلين</span>
             <Users className="w-4 h-4 text-amber-500" />
@@ -68,7 +76,7 @@ export default function InstructorOverviewPage() {
           <div className="text-2xl font-bold text-portal-text ltr-code">342</div>
         </PortalCard>
 
-        <PortalCard interactive accent="gold" className="p-5 space-y-2 border-amber-500/20">
+        <PortalCard interactive accent="gold" entranceIndex={3} className="p-5 space-y-2 border-amber-500/20">
           <div className="flex items-center justify-between text-portal-muted text-xs">
             <span>متوسط التقييم العام</span>
             <Star className="w-4 h-4 text-amber-500 fill-amber-500" />
@@ -79,7 +87,7 @@ export default function InstructorOverviewPage() {
 
       {/* Quick Action & Pending Reviews Summary */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <PortalCard className="p-6 space-y-4">
+        <PortalCard entranceIndex={1} className="p-6 space-y-4">
           <h2 className="text-lg font-bold text-portal-text flex items-center gap-2">
             <ClipboardCheck className="w-5 h-5 text-amber-500" />
             الاختبارات المقالية المعلقة بانتظار تصحيحك
@@ -106,7 +114,7 @@ export default function InstructorOverviewPage() {
           )}
         </PortalCard>
 
-        <PortalCard className="p-6 space-y-4">
+        <PortalCard entranceIndex={2} className="p-6 space-y-4">
           <h2 className="text-lg font-bold text-portal-text flex items-center gap-2">
             <BookOpen className="w-5 h-5 text-amber-500" />
             كورساتي الأكاديمية
@@ -124,6 +132,14 @@ export default function InstructorOverviewPage() {
           </div>
         </PortalCard>
       </div>
+
+      <PortalInboxPanel
+        compact
+        viewAllHref={`/${locale}/instructors/notifications`}
+        fetchNotifications={fetchInbox}
+        markRead={markInboxRead}
+        markAllRead={markAllInboxRead}
+      />
     </div>
   );
 }

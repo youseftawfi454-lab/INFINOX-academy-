@@ -45,6 +45,7 @@ export class BooksController {
 
   @Post()
   @ApiBearerAuth()
+  @AllowedPortals(PortalType.ADMINISTRATION)
   @Roles('SUPER_ADMIN', 'ACADEMY_MANAGER', 'CONTENT_EDITOR')
   @RequirePermissions('books:write')
   @ApiOperation({ summary: 'Upload and register PDF book after magic-bytes validation' })

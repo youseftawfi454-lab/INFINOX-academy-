@@ -22,6 +22,7 @@ import {
   DASHBOARD_CARD_SPRING,
   getDashboardCardHoverAnimation,
   getDashboardCardTapAnimation,
+  getDashboardPanelEntranceMotionProps,
   type DashboardCardAccent,
 } from '@/components/dashboard/card-motion';
 import {
@@ -319,45 +320,68 @@ export function PortalCard({
   className = '',
   interactive = false,
   accent = 'gold',
+  entranceIndex,
   ...rest
 }: {
   children: React.ReactNode;
   className?: string;
   interactive?: boolean;
   accent?: DashboardCardAccent;
+  entranceIndex?: number;
   [key: string]: unknown;
 }) {
-  const shouldReduceMotion = useReducedMotion();
+  const shouldReduceMotion = Boolean(useReducedMotion());
+  const entranceMotion =
+    entranceIndex !== undefined
+      ? getDashboardPanelEntranceMotionProps(entranceIndex, shouldReduceMotion)
+      : null;
 
+  let content: React.ReactNode;
   if (interactive) {
     const hoverAnimation = getDashboardCardHoverAnimation(
       'kpi',
       accent,
-      Boolean(shouldReduceMotion),
+      shouldReduceMotion,
     );
-    const tapAnimation = getDashboardCardTapAnimation(Boolean(shouldReduceMotion));
+    const tapAnimation = getDashboardCardTapAnimation(shouldReduceMotion);
 
-    return (
+    content = (
       <motion.div
         initial={{ boxShadow: DASHBOARD_CARD_REST_SHADOW }}
         whileHover={hoverAnimation}
         whileTap={tapAnimation}
         transition={DASHBOARD_CARD_SPRING}
-        className={`will-change-transform rounded-card border border-portal-border bg-portal-card transition-colors duration-200 hover:border-gold-cta/60 ${className}`}
+        className={`h-full will-change-transform rounded-card border border-portal-border bg-portal-card transition-colors duration-200 hover:border-gold-cta/60 ${className}`}
         {...(rest as Record<string, unknown>)}
       >
         {children}
       </motion.div>
     );
+  } else {
+    content = (
+      <div
+        className={`rounded-card border border-portal-border bg-portal-card transition-colors ${className}`}
+        {...rest}
+      >
+        {children}
+      </div>
+    );
   }
 
+  if (!entranceMotion) return content;
+
   return (
-    <div
-      className={`rounded-card border border-portal-border bg-portal-card transition-colors ${className}`}
-      {...rest}
+    <motion.div
+      initial={entranceMotion.initial}
+      animate={shouldReduceMotion ? entranceMotion.animate : undefined}
+      whileInView={shouldReduceMotion ? undefined : entranceMotion.animate}
+      viewport={shouldReduceMotion ? undefined : entranceMotion.viewport}
+      transition={entranceMotion.transition}
+      className="h-full will-change-transform"
+      data-portal-card-entrance={entranceIndex}
     >
-      {children}
-    </div>
+      {content}
+    </motion.div>
   );
 }
 

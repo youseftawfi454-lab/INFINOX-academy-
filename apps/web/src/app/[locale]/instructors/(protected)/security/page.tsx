@@ -16,10 +16,10 @@ import {
   PortalModal,
   QrCodeCanvas,
 } from '@/components/ui/StateBlocks';
+import { ChangePasswordCard } from '@/components/account/ChangePasswordCard';
 import {
   UserCog,
   ShieldCheck,
-  KeyRound,
   FileCheck,
   Laptop,
   CheckCircle2,
@@ -51,12 +51,6 @@ export default function InstructorSecurityPage() {
   const [bioAr, setBioAr] = useState('');
   const [bioEn, setBioEn] = useState('');
   const [isPendingProfile, startProfileTransition] = useTransition();
-
-  // Password Change State
-  const [currentPassword, setCurrentPassword] = useState('');
-  const [newPassword, setNewPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
-  const [isPendingPassword, startPasswordTransition] = useTransition();
 
   // 2FA Setup State
   const [mfaSetupModalOpen, setMfaSetupModalOpen] = useState(false);
@@ -106,33 +100,6 @@ export default function InstructorSecurityPage() {
         fetchSecurityData();
       } catch (err) {
         setError(err instanceof Error ? err.message : 'فشل تحديث الملف الشخصي.');
-      }
-    });
-  };
-
-  const handleChangePassword = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (newPassword.length < 8) {
-      setError('كلمة المرور الجديدة يجب أن تكون 8 أحرف على الأقل.');
-      return;
-    }
-    if (newPassword !== confirmPassword) {
-      setError('كلمة المرور الجديدة غير متطابقة مع تأكيد كلمة المرور.');
-      return;
-    }
-
-    startPasswordTransition(async () => {
-      try {
-        await instructorsApi.changeOwnPassword({
-          currentPassword,
-          newPassword,
-        });
-        setCurrentPassword('');
-        setNewPassword('');
-        setConfirmPassword('');
-        setSuccessMessage('تم تغيير كلمة المرور بنجاح. يرجى استخدامها في تسجيل الدخول القادم.');
-      } catch (err) {
-        setError(err instanceof Error ? err.message : 'فشل تغيير كلمة المرور.');
       }
     });
   };
@@ -314,65 +281,7 @@ export default function InstructorSecurityPage() {
         {/* 2. Password & 2FA Card */}
         <div className="space-y-6">
           {/* Change Password */}
-          <PortalCard className="p-6 space-y-4">
-            <div className="flex items-center justify-between border-b border-portal-border pb-3">
-              <h2 className="text-base font-bold text-portal-text flex items-center gap-2">
-                <KeyRound className="w-5 h-5 text-amber-500" />
-                تغيير كلمة المرور
-              </h2>
-            </div>
-
-            <form onSubmit={handleChangePassword} className="space-y-3">
-              <div>
-                <label className="block text-xs font-medium text-portal-muted mb-1">
-                  كلمة المرور الحالية
-                </label>
-                <PortalInput
-                  type="password"
-                  required
-                  value={currentPassword}
-                  onChange={(e) => setCurrentPassword(e.target.value)}
-                  placeholder="••••••••"
-                  className="ltr-code"
-                />
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-medium text-portal-muted mb-1">
-                    كلمة المرور الجديدة
-                  </label>
-                  <PortalInput
-                    type="password"
-                    required
-                    value={newPassword}
-                    onChange={(e) => setNewPassword(e.target.value)}
-                    placeholder="8 أحرف كحد أدنى"
-                    className="ltr-code"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-portal-muted mb-1">
-                    تأكيد كلمة المرور الجديدة
-                  </label>
-                  <PortalInput
-                    type="password"
-                    required
-                    value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
-                    placeholder="أعد إدخال كلمة المرور"
-                    className="ltr-code"
-                  />
-                </div>
-              </div>
-
-              <div className="flex justify-end pt-2">
-                <ActionButton variant="gold" type="submit" disabled={isPendingPassword}>
-                  {isPendingPassword ? 'جاري التحديث...' : 'تحديث كلمة المرور'}
-                </ActionButton>
-              </div>
-            </form>
-          </PortalCard>
+          <ChangePasswordCard onSubmit={(payload) => instructorsApi.changeOwnPassword(payload)} />
 
           {/* 2FA Card */}
           <PortalCard className="p-6 space-y-4">

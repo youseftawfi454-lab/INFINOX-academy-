@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import {
   Award,
+  Bell,
   BookOpen,
   Calculator,
   ClipboardCheck,
@@ -60,6 +61,11 @@ export function ClientShell({
       label: isAr ? 'نظرة عامة' : 'Overview',
       icon: LayoutDashboard,
       badgeCount: announcementsCount > 0 ? announcementsCount : undefined,
+    },
+    {
+      href: `${base}/notifications`,
+      label: isAr ? 'الإشعارات وطلبات الإجراء' : 'Inbox & Actions',
+      icon: Bell,
     },
     {
       href: `${base}/courses`,

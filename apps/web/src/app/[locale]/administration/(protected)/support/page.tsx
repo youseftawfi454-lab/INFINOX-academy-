@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useState, useTransition } from 'react';
+import Link from 'next/link';
 import {
   CheckCircle2,
   LifeBuoy,
@@ -10,6 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import { administrationApi } from '@/portals/administration/api';
+import { useLocale } from '@/lib/i18n/locale-context';
 import type { AdminSupportTicketRecord } from '@/portals/administration/types';
 import {
   ActionButton,
@@ -52,6 +54,7 @@ function sanitizeFilename(raw: string): string {
 }
 
 export default function AdminSupportPage() {
+  const { locale } = useLocale();
   const [tickets, setTickets] = useState<AdminSupportTicketRecord[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -236,7 +239,18 @@ export default function AdminSupportPage() {
                 {t.subject}
               </td>
               <td className="py-3 px-4 text-xs text-portal-text">
-                <div>{t.requester?.fullName}</div>
+                <div>
+                  {t.requester?.id ? (
+                    <Link
+                      href={`/${locale}/administration/users/${t.requester.id}`}
+                      className="font-semibold hover:text-gold-cta hover:underline"
+                    >
+                      {t.requester.fullName}
+                    </Link>
+                  ) : (
+                    t.requester?.fullName
+                  )}
+                </div>
                 <div className="text-portal-muted font-mono text-[11px]" dir="ltr">
                   {t.requester?.email}
                 </div>
@@ -286,7 +300,17 @@ export default function AdminSupportPage() {
             <div className="p-3 rounded-lg bg-portal-card border border-portal-border space-y-1.5">
               <div className="font-bold text-portal-text text-sm">{selectedTicket.subject}</div>
               <div className="text-portal-muted">
-                المرسل: {selectedTicket.requester?.fullName}{' '}
+                المرسل:{' '}
+                {selectedTicket.requester?.id ? (
+                  <Link
+                    href={`/${locale}/administration/users/${selectedTicket.requester.id}`}
+                    className="font-semibold text-portal-text hover:text-gold-cta hover:underline"
+                  >
+                    {selectedTicket.requester.fullName}
+                  </Link>
+                ) : (
+                  selectedTicket.requester?.fullName
+                )}{' '}
                 <span dir="ltr" className="font-mono">
                   ({selectedTicket.requester?.email})
                 </span>

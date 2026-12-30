@@ -296,6 +296,243 @@ export interface AdminLoyaltySettingsRecord {
   updatedAt?: string;
 }
 
+export interface AdminDirectNotificationRecord {
+  id: string;
+  kind: 'NOTIFICATION' | 'ACTION_REQUEST';
+  type: string;
+  titleAr: string;
+  titleEn: string;
+  bodyAr: string;
+  bodyEn: string;
+  actionPath: string | null;
+  readAt: string | null;
+  createdAt: string;
+}
+
+export interface AdminUserOverviewRecord {
+  user: {
+    id: string;
+    academyId: string;
+    email: string;
+    fullName: string;
+    shortName: string;
+    phoneMasked: string | null;
+    preferredLocale: 'ar' | 'en';
+    preferredTheme: 'DARK' | 'LIGHT';
+    status: UserStatusCode;
+    tierSource: string;
+    tierOverrideExpiresAt: string | null;
+    certificateDisplayMode: 'FULL_NAME' | 'FIRST_NAME_INITIAL';
+    emailVerifiedAt: string | null;
+    mfaEnabled: boolean;
+    lastLoginAt: string | null;
+    suspendedAt: string | null;
+    suspendReason: string | null;
+    createdAt: string;
+    updatedAt: string;
+    role: {
+      id: string;
+      code: UserRoleCode;
+      nameAr: string;
+      nameEn: string;
+      requireMfa: boolean;
+      recommendMfa: boolean;
+      permissions: string[];
+    };
+    accountTier: {
+      id: string;
+      code: AccountTierCode;
+      nameAr: string;
+      nameEn: string;
+      rank: number;
+      entitlement: {
+        maxCourseLevelOrder: number;
+        allowExclusiveCourses: boolean;
+        allowAllBooks: boolean;
+        monthlyLiveSessionsLimit: number | null;
+        allowPrivateVipSessions: boolean;
+        quizMaxAttempts: number | null;
+        quizCooldownHours: number;
+        maxConcurrentVideoDevices: number;
+        maxRegisteredDevices: number;
+        certificateEligible: boolean;
+        exclusiveCertificatesEligible: boolean;
+      } | null;
+    };
+  };
+  fxboLink: {
+    id: string;
+    fxboClientId: string | null;
+    accountType: string;
+    tradingAccountType: TradingAccountSubtype;
+    accountStatus: string;
+    kycSyncStatus: string | null;
+    lastSyncedAt: string | null;
+    syncErrorCount: number;
+    lastSyncErrorCode: string | null;
+  } | null;
+  kycRecord: {
+    id: string;
+    status: KycStatusCode;
+    providerName: string;
+    externalKycRef: string | null;
+    sanitizedRejectReason: string | null;
+    verifiedAt: string | null;
+    expiresAt: string | null;
+    updatedAt: string;
+  } | null;
+  availableTiers: Array<{
+    id: string;
+    code: AccountTierCode;
+    nameAr: string;
+    nameEn: string;
+    rank: number;
+  }>;
+  metrics: {
+    averageCourseCompletion: number;
+    enrolledCoursesCount: number;
+    completedCoursesCount: number;
+    monthlyBookedSessionsCount: number;
+    pendingEssayGradingsCount: number;
+    certificatesCount: number;
+    loyaltyBalance: number;
+    activeSessionsCount: number;
+    openVideoIncidentsCount: number;
+  };
+  enrollments: Array<{
+    id: string;
+    progressPercent: number;
+    enrolledAt: string;
+    lastAccessedAt: string | null;
+    completedAt: string | null;
+    course: { id: string; slug: string; titleAr: string; titleEn: string; requiredTier: AccountTierCode };
+  }>;
+  sessionBookings: Array<{
+    id: string;
+    status: string;
+    bookedAt: string;
+    attendedAt: string | null;
+    attendanceMinutes: number;
+    liveSession: {
+      id: string;
+      titleAr: string;
+      titleEn: string;
+      startAt: string;
+      endAt: string;
+      requiredTier: AccountTierCode;
+      status: string;
+    };
+  }>;
+  quizAttempts: Array<{
+    id: string;
+    attemptNumber: number;
+    status: string;
+    startedAt: string;
+    submittedAt: string | null;
+    earnedPoints: number;
+    totalPoints: number;
+    scorePercent: number | null;
+    passed: boolean | null;
+    quiz: {
+      id: string;
+      titleAr: string;
+      titleEn: string;
+      passScorePercent: number;
+      course: { id: string; titleAr: string; titleEn: string };
+    };
+  }>;
+  certificates: Array<{
+    id: string;
+    serialCode: string;
+    issuedAt: string;
+    revokedAt: string | null;
+    revokeReason: string | null;
+    course: { id: string; titleAr: string; titleEn: string };
+  }>;
+  loyalty: {
+    balance: number;
+    ledger: Array<{
+      id: string;
+      eventType: string;
+      pointsDelta: number;
+      balanceAfter: number;
+      badgeCode: string | null;
+      note: string | null;
+      createdAt: string;
+    }>;
+  };
+  security: {
+    activeRefreshSessions: Array<{
+      id: string;
+      familyId: string;
+      portalType: string;
+      deviceLabel: string | null;
+      createdAt: string;
+      expiresAt: string;
+    }>;
+    activeVideoSessions: Array<{
+      id: string;
+      platform: string;
+      lastHeartbeatAt: string;
+      expiresAt: string;
+      videoAsset: { id: string; title: string };
+    }>;
+    videoIncidents: Array<{
+      id: string;
+      incidentType: string;
+      severity: string;
+      status: string;
+      createdAt: string;
+      videoAsset: { id: string; title: string } | null;
+    }>;
+  };
+  notifications: AdminDirectNotificationRecord[];
+  instructor: {
+    profile: {
+      id: string;
+      bioAr: string;
+      bioEn: string;
+      specialtyAr: string;
+      specialtyEn: string;
+      isVerified: boolean;
+      isActive: boolean;
+      createdAt: string;
+    };
+    courses: Array<{
+      id: string;
+      slug: string;
+      titleAr: string;
+      titleEn: string;
+      publishStatus: string;
+      requiredTier: AccountTierCode;
+      studentsCount: number;
+    }>;
+    liveSessionsCount: number;
+    pendingEssayAttemptsCount: number;
+    pendingEssayAttempts: Array<{
+      id: string;
+      submittedAt: string | null;
+      quizTitleAr: string;
+      quizTitleEn: string;
+      studentId: string;
+      studentName: string;
+    }>;
+    ratingAvg: number | null;
+    ratingCount: number;
+  } | null;
+  auditActivity: Array<{
+    id: string;
+    actorId: string | null;
+    actorRoleCode: string | null;
+    action: string;
+    entityType: string;
+    entityId: string | null;
+    severity: string;
+    reason: string | null;
+    createdAt: string;
+  }>;
+}
+
 export type {
   AccountTierCode,
   AccountTierRecord,

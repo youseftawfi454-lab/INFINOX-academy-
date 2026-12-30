@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import {
@@ -18,12 +18,21 @@ import {
   Sparkles,
   Trophy,
 } from 'lucide-react';
+import { motion, useReducedMotion } from 'framer-motion';
+import {
+  DASHBOARD_CARD_REST_SHADOW,
+  DASHBOARD_CARD_SPRING,
+  getDashboardCardHoverAnimation,
+  getDashboardCardTapAnimation,
+  getDashboardPanelEntranceMotionProps,
+} from '@/components/dashboard/card-motion';
 import {
   DonutRingChart,
   KpiCard,
   PortalCardSkeleton,
   StatusBadge,
 } from '@/portals/shared/PortalLayoutPrimitives';
+import { PortalInboxPanel } from '@/components/notifications/PortalInboxPanel';
 import { ProblemAlert, TierBadge } from '@/components/ui/StateBlocks';
 import { clientsApi } from '@/portals/clients/api';
 import { useClientAuth } from '@/portals/clients/auth-context';
@@ -57,6 +66,16 @@ export default function ClientOverviewPage() {
   const isAr = locale === 'ar';
   const { dir } = useLocale();
   const { user } = useClientAuth();
+  const shouldReduceMotion = Boolean(useReducedMotion());
+  const heroEntrance = getDashboardPanelEntranceMotionProps(0, shouldReduceMotion);
+  const progressEntrance = getDashboardPanelEntranceMotionProps(0, shouldReduceMotion);
+  const certsEntrance = getDashboardPanelEntranceMotionProps(1, shouldReduceMotion);
+  const liveEntrance = getDashboardPanelEntranceMotionProps(1, shouldReduceMotion);
+  const kycEntrance = getDashboardPanelEntranceMotionProps(2, shouldReduceMotion);
+  const annEntrance = getDashboardPanelEntranceMotionProps(3, shouldReduceMotion);
+  const libEntrance = getDashboardPanelEntranceMotionProps(4, shouldReduceMotion);
+  const libHover = getDashboardCardHoverAnimation('quicklink', 'gold', shouldReduceMotion);
+  const libTap = getDashboardCardTapAnimation(shouldReduceMotion);
 
   const [courses, setCourses] = useState<ClientCourseListItem[]>([]);
   const [certs, setCerts] = useState<ClientCertificateRecord[]>([]);
@@ -70,6 +89,14 @@ export default function ClientOverviewPage() {
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   const ArrowIcon = dir === 'rtl' ? ArrowLeft : ArrowRight;
+
+  const fetchInbox = useCallback(
+    (filter: 'ALL' | 'UNREAD' | 'ACTION_REQUEST' | 'NOTIFICATION') =>
+      clientsApi.listNotifications({ filter, page: 1, limit: 10 }),
+    [],
+  );
+  const markInboxRead = useCallback((id: string) => clientsApi.markNotificationRead(id), []);
+  const markAllInboxRead = useCallback(() => clientsApi.markAllNotificationsRead(), []);
 
   useEffect(() => {
     const timer = window.setInterval(() => setNowMs(Date.now()), 30000);
@@ -139,7 +166,12 @@ export default function ClientOverviewPage() {
   return (
     <div className="space-y-6">
       {/* Hero Banner */}
-      <section className="relative overflow-hidden rounded-card border border-portal-border bg-portal-card p-6">
+      <motion.section
+        initial={heroEntrance.initial}
+        animate={heroEntrance.animate}
+        transition={heroEntrance.transition}
+        className="relative overflow-hidden rounded-card border border-portal-border bg-portal-card p-6 will-change-transform"
+      >
         <div className="pointer-events-none absolute -end-20 -top-20 h-60 w-60 rounded-full bg-copper-core/20 blur-3xl" />
         <div className="relative flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
           <div className="space-y-2">
@@ -200,7 +232,7 @@ export default function ClientOverviewPage() {
             </Link>
           </div>
         </div>
-      </section>
+      </motion.section>
 
       <ProblemAlert error={error} />
 
@@ -221,6 +253,8 @@ export default function ClientOverviewPage() {
               icon={GraduationCap}
               accent="gold"
               ltrValue
+              entranceIndex={0}
+              countUp
             />
             <KpiCard
               label={isAr ? 'الشهادات المعتمدة' : 'Issued Certificates'}
@@ -229,6 +263,8 @@ export default function ClientOverviewPage() {
               icon={Award}
               accent="copper"
               ltrValue
+              entranceIndex={1}
+              countUp
             />
             <KpiCard
               label={isAr ? 'جلساتك المباشرة القادمة' : 'Upcoming Booked Live'}
@@ -237,6 +273,8 @@ export default function ClientOverviewPage() {
               icon={CalendarClock}
               accent="emerald"
               ltrValue
+              entranceIndex={2}
+              countUp
             />
             {loyalty?.settings?.isEnabled ? (
               <KpiCard
@@ -254,6 +292,8 @@ export default function ClientOverviewPage() {
                 icon={Trophy}
                 accent="gold"
                 ltrValue
+                entranceIndex={3}
+                countUp
               />
             ) : (
               <KpiCard
@@ -263,6 +303,8 @@ export default function ClientOverviewPage() {
                 icon={Laptop}
                 accent="neutral"
                 ltrValue
+                entranceIndex={3}
+                countUp
               />
             )}
           </div>
@@ -270,7 +312,14 @@ export default function ClientOverviewPage() {
           <div className="grid gap-6 lg:grid-cols-3">
             {/* Progress + Continue Learning */}
             <div className="space-y-6 lg:col-span-2">
-              <section className="rounded-card border border-portal-border bg-portal-card p-5 space-y-5">
+              <motion.section
+                initial={progressEntrance.initial}
+                animate={shouldReduceMotion ? progressEntrance.animate : undefined}
+                whileInView={shouldReduceMotion ? undefined : progressEntrance.animate}
+                viewport={shouldReduceMotion ? undefined : progressEntrance.viewport}
+                transition={progressEntrance.transition}
+                className="rounded-card border border-portal-border bg-portal-card p-5 space-y-5 will-change-transform"
+              >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="text-sm font-bold text-portal-ink">
                     {isAr ? 'تقدّمك التعليمي' : 'Your Learning Progress'}
@@ -319,10 +368,17 @@ export default function ClientOverviewPage() {
                     </span>
                   </Link>
                 ) : null}
-              </section>
+              </motion.section>
 
               {/* Latest Certificates */}
-              <section className="rounded-card border border-portal-border bg-portal-card p-5 space-y-4">
+              <motion.section
+                initial={certsEntrance.initial}
+                animate={shouldReduceMotion ? certsEntrance.animate : undefined}
+                whileInView={shouldReduceMotion ? undefined : certsEntrance.animate}
+                viewport={shouldReduceMotion ? undefined : certsEntrance.viewport}
+                transition={certsEntrance.transition}
+                className="rounded-card border border-portal-border bg-portal-card p-5 space-y-4 will-change-transform"
+              >
                 <div className="flex items-center justify-between">
                   <h3 className="text-sm font-bold text-portal-ink flex items-center gap-2">
                     <Award className="h-4 w-4 text-gold-cta" />
@@ -364,13 +420,20 @@ export default function ClientOverviewPage() {
                     ))}
                   </div>
                 )}
-              </section>
+              </motion.section>
             </div>
 
             {/* Right Column: Live Sessions, KYC & Announcements */}
             <div className="space-y-6">
               {/* Upcoming Booked Live Sessions */}
-              <section className="rounded-card border border-portal-border bg-portal-card p-5 space-y-4">
+              <motion.section
+                initial={liveEntrance.initial}
+                animate={shouldReduceMotion ? liveEntrance.animate : undefined}
+                whileInView={shouldReduceMotion ? undefined : liveEntrance.animate}
+                viewport={shouldReduceMotion ? undefined : liveEntrance.viewport}
+                transition={liveEntrance.transition}
+                className="rounded-card border border-portal-border bg-portal-card p-5 space-y-4 will-change-transform"
+              >
                 <div className="flex items-center justify-between">
                   <h3 className="text-sm font-bold text-portal-ink flex items-center gap-2">
                     <Radio className="h-4 w-4 text-copper-amber" />
@@ -408,10 +471,17 @@ export default function ClientOverviewPage() {
                     ))}
                   </div>
                 )}
-              </section>
+              </motion.section>
 
               {/* Concise KYC Status */}
-              <section className="rounded-card border border-portal-border bg-portal-card p-5 space-y-3">
+              <motion.section
+                initial={kycEntrance.initial}
+                animate={shouldReduceMotion ? kycEntrance.animate : undefined}
+                whileInView={shouldReduceMotion ? undefined : kycEntrance.animate}
+                viewport={shouldReduceMotion ? undefined : kycEntrance.viewport}
+                transition={kycEntrance.transition}
+                className="rounded-card border border-portal-border bg-portal-card p-5 space-y-3 will-change-transform"
+              >
                 <div className="flex items-center justify-between">
                   <h3 className="text-sm font-bold text-portal-ink flex items-center gap-2">
                     <ShieldCheck className="h-4 w-4 text-gold-cta" />
@@ -428,10 +498,17 @@ export default function ClientOverviewPage() {
                       ? 'يتم التحقق من الهوية حصراً عبر بوابة FXBackOffice الآمنة — لا نطلب أو نخزن مستنداتك هنا.'
                       : 'Identity verification is handled securely in FXBackOffice — no raw KYC documents are stored here.'}
                 </p>
-              </section>
+              </motion.section>
 
               {/* Announcements */}
-              <section className="rounded-card border border-portal-border bg-portal-card p-5 space-y-3">
+              <motion.section
+                initial={annEntrance.initial}
+                animate={shouldReduceMotion ? annEntrance.animate : undefined}
+                whileInView={shouldReduceMotion ? undefined : annEntrance.animate}
+                viewport={shouldReduceMotion ? undefined : annEntrance.viewport}
+                transition={annEntrance.transition}
+                className="rounded-card border border-portal-border bg-portal-card p-5 space-y-3 will-change-transform"
+              >
                 <h3 className="text-sm font-bold text-portal-ink flex items-center gap-2">
                   <Bell className="h-4 w-4 text-copper-amber" />
                   <span>{isAr ? 'الإعلانات والتنبيهات' : 'Announcements'}</span>
@@ -457,23 +534,48 @@ export default function ClientOverviewPage() {
                     ))}
                   </ul>
                 )}
-              </section>
+              </motion.section>
 
               {/* Quick Library CTA */}
-              <Link
-                href={`${base}/library`}
-                className="flex items-center justify-between rounded-card border border-portal-border bg-portal-card p-4 transition-colors hover:border-gold-cta"
+              <motion.div
+                initial={libEntrance.initial}
+                animate={shouldReduceMotion ? libEntrance.animate : undefined}
+                whileInView={shouldReduceMotion ? undefined : libEntrance.animate}
+                viewport={shouldReduceMotion ? undefined : libEntrance.viewport}
+                transition={libEntrance.transition}
+                className="will-change-transform rounded-card"
               >
-                <div className="flex items-center gap-3">
-                  <BookOpen className="h-5 w-5 text-gold-cta" />
-                  <span className="text-xs font-bold text-portal-ink">
-                    {isAr ? 'استعراض الكتب والمراجع المحمية' : 'Browse Protected PDF Library'}
-                  </span>
-                </div>
-                <ArrowIcon className="h-4 w-4 text-gold-cta" />
-              </Link>
+                <motion.div
+                  initial={{ boxShadow: DASHBOARD_CARD_REST_SHADOW }}
+                  whileHover={libHover}
+                  whileTap={libTap}
+                  transition={DASHBOARD_CARD_SPRING}
+                  className="will-change-transform rounded-card"
+                >
+                  <Link
+                    href={`${base}/library`}
+                    className="flex items-center justify-between rounded-card border border-portal-border bg-portal-card p-4 transition-colors hover:border-gold-cta"
+                  >
+                    <div className="flex items-center gap-3">
+                      <BookOpen className="h-5 w-5 text-gold-cta" />
+                      <span className="text-xs font-bold text-portal-ink">
+                        {isAr ? 'استعراض الكتب والمراجع المحمية' : 'Browse Protected PDF Library'}
+                      </span>
+                    </div>
+                    <ArrowIcon className="h-4 w-4 text-gold-cta" />
+                  </Link>
+                </motion.div>
+              </motion.div>
             </div>
           </div>
+
+          <PortalInboxPanel
+            compact
+            viewAllHref={`${base}/notifications`}
+            fetchNotifications={fetchInbox}
+            markRead={markInboxRead}
+            markAllRead={markAllInboxRead}
+          />
         </>
       )}
     </div>

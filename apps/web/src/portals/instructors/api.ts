@@ -228,9 +228,51 @@ export const instructorsApi = {
     }),
 
   changeOwnPassword: (payload: { currentPassword: string; newPassword: string }) =>
-    instructorHttpClient.request<{ updated: boolean }>('/users/me/change-password', {
+    instructorHttpClient.request<{ changed: boolean; revokedOtherSessions: number }>(
+      '/auth/change-password',
+      {
+        method: 'POST',
+        body: payload,
+      },
+    ),
+
+  listNotifications: (query?: {
+    filter?: 'ALL' | 'UNREAD' | 'ACTION_REQUEST' | 'NOTIFICATION';
+    page?: number;
+    limit?: number;
+  }) =>
+    instructorHttpClient.request<{
+      items: Array<{
+        id: string;
+        kind: 'NOTIFICATION' | 'ACTION_REQUEST';
+        type: string;
+        titleAr: string;
+        titleEn: string;
+        bodyAr: string;
+        bodyEn: string;
+        actionPath: string | null;
+        readAt: string | null;
+        createdAt: string;
+      }>;
+      unreadCount: number;
+      pendingActionCount: number;
+    }>(
+      `/engagement/notifications/me${qs({
+        filter: query?.filter ?? 'ALL',
+        page: query?.page ?? 1,
+        limit: query?.limit ?? 30,
+      })}`,
+    ),
+
+  markNotificationRead: (id: string) =>
+    instructorHttpClient.request<{ id: string; readAt: string }>(
+      `/engagement/notifications/${encodeURIComponent(id)}/read`,
+      { method: 'PATCH' },
+    ),
+
+  markAllNotificationsRead: () =>
+    instructorHttpClient.request<{ updatedCount: number }>('/engagement/notifications/read-all', {
       method: 'POST',
-      body: payload,
     }),
 
   setup2fa: () =>

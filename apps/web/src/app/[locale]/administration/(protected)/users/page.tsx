@@ -1,6 +1,7 @@
 'use client';
 
 import { use, useCallback, useEffect, useState } from 'react';
+import Link from 'next/link';
 import { Lock, LogOut, ShieldAlert, UserCheck } from 'lucide-react';
 import { ProblemAlert } from '@/components/ui/StateBlocks';
 import { useLocale, type SupportedLocale } from '@/lib/i18n/locale-context';
@@ -131,7 +132,12 @@ export default function AdministrationUsersPage({
       header: messages.admin.userCol,
       render: (row) => (
         <div className="space-y-0.5">
-          <p className="font-bold text-portal-ink">{row.fullName}</p>
+          <Link
+            href={`/${locale}/administration/users/${row.id}`}
+            className="font-bold text-portal-ink hover:text-gold-cta hover:underline"
+          >
+            {row.fullName}
+          </Link>
           <p dir="ltr" className="ltr-code font-mono text-[11px] text-portal-muted">
             {row.email}
           </p>
@@ -198,13 +204,18 @@ export default function AdministrationUsersPage({
       header: messages.dashboard.actionsCol,
       render: (row) => {
         const isSelf = row.id === currentUser?.id;
+        const isProtectedSuperAdmin =
+          (row.role?.code ?? row.roleCode) === 'SUPER_ADMIN' &&
+          currentUser?.roleCode !== 'SUPER_ADMIN';
+        const actionDisabled = isSelf || isProtectedSuperAdmin;
         return (
           <div className="flex flex-wrap items-center gap-1.5">
             {row.status === 'ACTIVE' ? (
               <>
                 <button
                   type="button"
-                  disabled={isSelf}
+                  disabled={actionDisabled}
+                  title={isProtectedSuperAdmin ? 'SUPER_ADMIN protected' : undefined}
                   onClick={() => setConfirmState({ type: 'status', target: row, nextStatus: 'SUSPENDED' })}
                   className="inline-flex h-7 items-center gap-1 rounded border border-copper-glow/60 px-2 text-[10px] font-semibold text-portal-accentInk hover:bg-portal-accentSurface disabled:opacity-40"
                 >
@@ -213,7 +224,8 @@ export default function AdministrationUsersPage({
                 </button>
                 <button
                   type="button"
-                  disabled={isSelf}
+                  disabled={actionDisabled}
+                  title={isProtectedSuperAdmin ? 'SUPER_ADMIN protected' : undefined}
                   onClick={() => setConfirmState({ type: 'status', target: row, nextStatus: 'LOCKED' })}
                   className="inline-flex h-7 items-center gap-1 rounded border border-portal-border px-2 text-[10px] font-semibold text-portal-secondary hover:border-copper-glow hover:text-portal-ink disabled:opacity-40"
                 >
@@ -224,7 +236,8 @@ export default function AdministrationUsersPage({
             ) : (
               <button
                 type="button"
-                disabled={isSelf}
+                disabled={actionDisabled}
+                title={isProtectedSuperAdmin ? 'SUPER_ADMIN protected' : undefined}
                 onClick={() => setConfirmState({ type: 'status', target: row, nextStatus: 'ACTIVE' })}
                 className="inline-flex h-7 items-center gap-1 rounded border border-emerald-500/50 px-2 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300 disabled:opacity-40"
               >
@@ -234,8 +247,10 @@ export default function AdministrationUsersPage({
             )}
             <button
               type="button"
+              disabled={isProtectedSuperAdmin}
+              title={isProtectedSuperAdmin ? 'SUPER_ADMIN protected' : undefined}
               onClick={() => setConfirmState({ type: 'logout', target: row })}
-              className="inline-flex h-7 items-center gap-1 rounded border border-portal-border px-2 text-[10px] text-portal-secondary hover:border-gold-cta hover:text-portal-ink"
+              className="inline-flex h-7 items-center gap-1 rounded border border-portal-border px-2 text-[10px] text-portal-secondary hover:border-gold-cta hover:text-portal-ink disabled:opacity-40"
             >
               <LogOut className="h-3 w-3" />
               <span>{messages.admin.forceLogout}</span>
@@ -352,8 +367,10 @@ export default function AdministrationUsersPage({
           description={
             confirmState
               ? confirmState.type === 'role'
-                ? `${confirmState.target.email} → ${confirmState.nextRoleCode ?? ''}`
-                : `${confirmState.target.email}${confirmState.nextStatus ? ` (${confirmState.nextStatus})` : ''}`
+                ? `${confirmState.target.email}: ${confirmState.target.role?.code ?? confirmState.target.roleCode} → ${confirmState.nextRoleCode ?? ''}`
+                : confirmState.nextStatus
+                  ? `${confirmState.target.email}: ${confirmState.target.status} → ${confirmState.nextStatus}`
+                  : confirmState.target.email
               : ''
           }
           confirmLabel={messages.dashboard.confirmAction}

@@ -445,7 +445,7 @@ export class FxboIntegrationService implements OnModuleInit {
     const stateHash = this.crypto.hashToken(`fxbo-state:${dto.state}`);
     const redisKey = `fxbo:sso:${stateHash}`;
 
-    const storedRaw = await this.redis.getString(redisKey);
+    const storedRaw = await this.redis.getDel(redisKey);
     if (!storedRaw) {
       throw new AppException({
         code: 'FXBO_SSO_STATE_INVALID',
@@ -454,7 +454,6 @@ export class FxboIntegrationService implements OnModuleInit {
         status: HttpStatus.UNAUTHORIZED,
       });
     }
-    await this.redis.delKey(redisKey);
 
     const stored = JSON.parse(storedRaw) as {
       nonceHash: string;
