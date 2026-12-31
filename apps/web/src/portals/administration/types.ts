@@ -72,6 +72,28 @@ export type AdminExtendedAnalyticsOverview = AdminAnalyticsOverview & {
   instructorQuality?: {
     averageApprovedRating: number | null;
     totalApprovedRatings: number;
+    topInstructors?: Array<{
+      instructorId: string;
+      userId: string;
+      fullName: string;
+      specialtyAr: string;
+      specialtyEn: string;
+      coursesCount: number;
+      certificatesIssued: number;
+      certifiedStudentsCount: number;
+      avgCourseRating: number | null;
+      reviewsCount: number;
+    }>;
+    topRatedCourses?: Array<{
+      id: string;
+      slug: string;
+      titleAr: string;
+      titleEn: string;
+      avgRating: number | null;
+      reviewsCount: number;
+      enrollmentsCount: number;
+      certificatesCount: number;
+    }>;
   };
   backups?: {
     latestJob: {
@@ -156,11 +178,127 @@ export interface FxboDualStatusRecord {
   generatedAt?: string;
 }
 
+export interface Instructor360CourseMetric {
+  id: string;
+  slug: string;
+  titleAr: string;
+  titleEn: string;
+  publishStatus: string;
+  requiredTier: string;
+  lessonsCount: number;
+  readyVideosCount: number;
+  studentsCount: number;
+  completedStudentsCount: number;
+  completionPercent: number;
+  certificatesCount: number;
+  avgRating: number | null;
+  reviewsCount: number;
+}
+
+export interface Instructor360CertificatesByStudentRow {
+  userId: string;
+  studentName: string;
+  studentCode: string;
+  certificatesCount: number;
+  courseTitlesAr: string[];
+  courseTitlesEn: string[];
+  latestIssuedAt: string;
+}
+
+export interface Instructor360CertificateRecord {
+  id: string;
+  serialCode: string;
+  userId: string;
+  studentName: string;
+  studentCode: string;
+  courseId: string;
+  courseTitleAr: string;
+  courseTitleEn: string;
+  issuedAt: string;
+  revokedAt: string | null;
+  revokeReason: string | null;
+}
+
+export interface Instructor360ReviewItem {
+  id: string;
+  courseId: string;
+  courseTitleAr: string;
+  courseTitleEn: string;
+  studentName: string;
+  studentCode: string;
+  rating: number;
+  comment: string | null;
+  status: ReviewStatusCode;
+  createdAt: string;
+}
+
+export interface Instructor360Analytics {
+  attributionMode: 'COURSE_INSTRUCTOR';
+  profile: {
+    id: string;
+    userId: string;
+    fullName: string;
+    academyId: string;
+    bioAr: string;
+    bioEn: string;
+    specialtyAr: string;
+    specialtyEn: string;
+    avatarObjectKey: string | null;
+    isVerified: boolean;
+    isActive: boolean;
+    createdAt: string;
+    email?: string;
+    status?: string;
+    lastLoginAt?: string | null;
+  };
+  kpis: {
+    totalCourses: number;
+    publishedCourses: number;
+    draftCourses: number;
+    totalUniqueStudents: number;
+    totalEnrollments: number;
+    completedEnrollments: number;
+    averageCompletionPercent: number;
+    totalCertificatesIssued: number;
+    certifiedStudentsCount: number;
+    totalLiveSessions: number;
+    totalLiveBookings: number;
+    pendingEssayCount: number;
+    gradedEssayCount: number;
+    avgEssayTurnaroundMinutes: number | null;
+    avgCourseRating: number | null;
+    courseReviewsCount: number;
+    avgInstructorRating: number | null;
+    instructorRatingsCount: number;
+  };
+  courses: Instructor360CourseMetric[];
+  certificatesByStudent: Instructor360CertificatesByStudentRow[];
+  certificates: Instructor360CertificateRecord[];
+  courseReviews: Instructor360ReviewItem[];
+  ratingDistribution: Record<'1' | '2' | '3' | '4' | '5', number>;
+  pendingEssayAttempts: Array<{
+    id: string;
+    submittedAt: string | null;
+    quizTitleAr: string;
+    quizTitleEn: string;
+    studentId: string;
+    studentName: string;
+    studentCode: string;
+  }>;
+}
+
 export interface AdminInstructorRecord extends Omit<InstructorRecord, 'user'> {
   isVerified?: boolean;
   isActive?: boolean;
   avatarObjectKey?: string | null;
   createdAt?: string;
+  metrics?: {
+    studentsCount: number;
+    certificatesIssuedCount: number;
+    certifiedStudentsCount: number;
+    averageCourseRating: number | null;
+    courseReviewsCount: number;
+  };
   user: {
     id: string;
     fullName: string;
@@ -476,6 +614,8 @@ export interface AdminUserOverviewRecord {
     enrolledAt: string;
     lastAccessedAt: string | null;
     completedAt: string | null;
+    instructorId?: string | null;
+    instructorName?: string | null;
     course: { id: string; slug: string; titleAr: string; titleEn: string; requiredTier: AccountTierCode };
   }>;
   sessionBookings: Array<{
@@ -518,7 +658,27 @@ export interface AdminUserOverviewRecord {
     issuedAt: string;
     revokedAt: string | null;
     revokeReason: string | null;
+    instructorId?: string | null;
+    instructorName?: string | null;
     course: { id: string; titleAr: string; titleEn: string };
+  }>;
+  certificatesByInstructor?: Array<{
+    instructorId: string;
+    instructorName: string;
+    specialtyAr: string;
+    specialtyEn: string;
+    certificatesCount: number;
+    courseTitlesAr: string[];
+    courseTitlesEn: string[];
+  }>;
+  courseReviews?: Array<{
+    id: string;
+    rating: number;
+    comment: string | null;
+    status: ReviewStatusCode;
+    createdAt: string;
+    updatedAt: string;
+    course: { id: string; slug: string; titleAr: string; titleEn: string };
   }>;
   loyalty: {
     balance: number;
@@ -558,39 +718,12 @@ export interface AdminUserOverviewRecord {
     }>;
   };
   notifications: AdminDirectNotificationRecord[];
-  instructor: {
-    profile: {
-      id: string;
-      bioAr: string;
-      bioEn: string;
-      specialtyAr: string;
-      specialtyEn: string;
-      isVerified: boolean;
-      isActive: boolean;
-      createdAt: string;
-    };
-    courses: Array<{
-      id: string;
-      slug: string;
-      titleAr: string;
-      titleEn: string;
-      publishStatus: string;
-      requiredTier: AccountTierCode;
-      studentsCount: number;
-    }>;
-    liveSessionsCount: number;
-    pendingEssayAttemptsCount: number;
-    pendingEssayAttempts: Array<{
-      id: string;
-      submittedAt: string | null;
-      quizTitleAr: string;
-      quizTitleEn: string;
-      studentId: string;
-      studentName: string;
-    }>;
-    ratingAvg: number | null;
-    ratingCount: number;
-  } | null;
+  instructor: (Instructor360Analytics & {
+    liveSessionsCount?: number;
+    pendingEssayAttemptsCount?: number;
+    ratingAvg?: number | null;
+    ratingCount?: number;
+  }) | null;
   auditActivity: Array<{
     id: string;
     actorId: string | null;

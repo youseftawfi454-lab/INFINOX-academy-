@@ -1,9 +1,10 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
-import { Prisma, PublishStatus } from '@prisma/client';
+import { Prisma, PublishStatus, ReviewStatus } from '@prisma/client';
 import { buildPaginatedMeta } from '../../common/dto/pagination-query.dto';
 import { AppException } from '../../common/exceptions/app.exception';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import type { AuthenticatedUser } from '../auth/interfaces/auth-user.interface';
+import { getBatchedInstructorBadges } from '../instructors/instructor-analytics.helper';
 import type {
   CreateCourseDto,
   CreateLessonDto,
@@ -85,7 +86,41 @@ export class CoursesService {
       this.prisma.course.count({ where }),
     ]);
 
-    return { items, meta: buildPaginatedMeta(total, query.page, query.limit) };
+    const courseIds = items.map((c) => c.id);
+    const instructorIds = items.map((c) => c.instructor.id);
+    const [badgeMap, reviewGroups] = await Promise.all([
+      getBatchedInstructorBadges(this.prisma, instructorIds),
+      courseIds.length > 0
+        ? this.prisma.courseReview.groupBy({
+            by: ['courseId'],
+            where: { courseId: { in: courseIds }, status: ReviewStatus.APPROVED },
+            _avg: { rating: true },
+            _count: { _all: true },
+          })
+        : Promise.resolve([]),
+    ]);
+    const reviewMap = new Map(reviewGroups.map((r) => [r.courseId, r]));
+
+    return {
+      items: items.map((item) => {
+        const badge = badgeMap.get(item.instructor.id);
+        const rev = reviewMap.get(item.id);
+        return {
+          ...item,
+          instructor: {
+            ...item.instructor,
+            certificatesIssuedCount: badge?.certificatesIssuedCount ?? 0,
+            certifiedStudentsCount: badge?.certifiedStudentsCount ?? 0,
+          },
+          ratingSummary: {
+            averageRating:
+              rev && rev._avg.rating !== null ? Math.round(rev._avg.rating * 100) / 100 : null,
+            reviewsCount: rev?._count._all ?? 0,
+          },
+        };
+      }),
+      meta: buildPaginatedMeta(total, query.page, query.limit),
+    };
   }
 
   async listAdminCourses(query: ListCoursesQueryDto, actor: AuthenticatedUser) {
@@ -254,8 +289,28 @@ export class CoursesService {
       isEnrolled = Boolean(enrollment);
     }
 
+    const [badgeMap, reviewAgg] = await Promise.all([
+      getBatchedInstructorBadges(this.prisma, [course.instructor.id]),
+      this.prisma.courseReview.aggregate({
+        where: { courseId: course.id, status: ReviewStatus.APPROVED },
+        _avg: { rating: true },
+        _count: { _all: true },
+      }),
+    ]);
+    const badge = badgeMap.get(course.instructor.id);
+
     return {
       ...course,
+      instructor: {
+        ...course.instructor,
+        certificatesIssuedCount: badge?.certificatesIssuedCount ?? 0,
+        certifiedStudentsCount: badge?.certifiedStudentsCount ?? 0,
+      },
+      ratingSummary: {
+        averageRating:
+          reviewAgg._avg.rating !== null ? Math.round(reviewAgg._avg.rating * 100) / 100 : null,
+        reviewsCount: reviewAgg._count._all,
+      },
       isEnrolled,
       modules: course.modules.map((mod) => ({
         ...mod,

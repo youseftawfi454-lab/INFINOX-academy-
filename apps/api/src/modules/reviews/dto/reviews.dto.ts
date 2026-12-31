@@ -20,10 +20,10 @@ export class CreateCourseReviewDto {
   @Max(5)
   rating!: number;
 
-  @ApiPropertyOptional({ maxLength: 2000 })
+  @ApiPropertyOptional({ maxLength: 1000 })
   @IsOptional()
   @IsString()
-  @MaxLength(2000)
+  @MaxLength(1000)
   comment?: string;
 }
 

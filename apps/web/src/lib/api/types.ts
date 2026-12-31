@@ -349,15 +349,19 @@ export interface QuizSubmitResponse {
 }
 
 export interface CertificateVerifyResponse {
+  valid?: boolean;
   serialCode: string;
+  verificationCode?: string;
   status: 'VALID' | 'REVOKED';
   holderName: string;
+  recipientDisplayName?: string;
   displayMode: 'FULL_NAME' | 'FIRST_NAME_INITIAL';
   courseTitleAr: string;
   courseTitleEn: string;
+  instructorName?: string | null;
   issuedAt: string;
   revokedAt: string | null;
-  revokeReason: string | null;
+  revokeReason?: string | null;
   qrVerifyUrl: string;
   qrCodeDataUrl?: string;
 }

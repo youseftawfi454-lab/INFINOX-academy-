@@ -366,14 +366,32 @@ export default function ClientCoursesPage() {
                 </div>
 
                 <div className="mt-5 border-t border-portal-border pt-4 space-y-3">
-                  <div className="flex items-center justify-between text-[11px] text-portal-muted">
-                    <span>{course.instructor.user.fullName}</span>
-                    {course.estimatedMinutes ? (
-                      <span dir="ltr" className="inline-flex items-center gap-1 font-mono">
-                        <Clock className="h-3 w-3" />
-                        {Math.max(1, Math.round(course.estimatedMinutes / 60))}h
-                      </span>
-                    ) : null}
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-portal-muted">
+                    <div className="min-w-0">
+                      <span className="font-semibold text-portal-ink">{course.instructor.user.fullName}</span>
+                      {(course.instructor.certificatesIssuedCount ?? 0) > 0 ? (
+                        <span className="ms-1.5 text-gold-cta">
+                          •{' '}
+                          {isAr
+                            ? `منح ${course.instructor.certificatesIssuedCount} شهادة`
+                            : `${course.instructor.certificatesIssuedCount} certs`}
+                        </span>
+                      ) : null}
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      {course.ratingSummary?.averageRating !== null &&
+                      course.ratingSummary?.averageRating !== undefined ? (
+                        <span dir="ltr" className="font-mono font-semibold text-gold-cta">
+                          ★ {course.ratingSummary.averageRating} ({course.ratingSummary.reviewsCount})
+                        </span>
+                      ) : null}
+                      {course.estimatedMinutes ? (
+                        <span dir="ltr" className="inline-flex items-center gap-1 font-mono">
+                          <Clock className="h-3 w-3" />
+                          {Math.max(1, Math.round(course.estimatedMinutes / 60))}h
+                        </span>
+                      ) : null}
+                    </div>
                   </div>
 
                   {locked ? (

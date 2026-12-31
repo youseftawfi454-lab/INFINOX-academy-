@@ -313,6 +313,93 @@ export default function AdministrationExecutiveOverviewPage({
             </ChartContainer>
           ) : null}
 
+          <div className="grid gap-6 lg:grid-cols-2">
+            {analytics.instructorQuality?.topInstructors &&
+            analytics.instructorQuality.topInstructors.length > 0 ? (
+              <ChartContainer
+                title={locale === 'ar' ? 'أبرز المحاضرين (حسب الشهادات الممنوحة)' : 'Top Instructors (by Certificates)'}
+                subtitle={`${analytics.instructorQuality.topInstructors.length}`}
+                entranceIndex={4}
+              >
+                <div className="overflow-x-auto">
+                  <table className="w-full text-xs">
+                    <thead>
+                      <tr className="border-b border-portal-border text-portal-muted">
+                        <th className="py-2 text-start font-semibold">{locale === 'ar' ? 'المحاضر' : 'Instructor'}</th>
+                        <th className="py-2 text-center font-semibold">{locale === 'ar' ? 'الكورسات' : 'Courses'}</th>
+                        <th className="py-2 text-center font-semibold">{locale === 'ar' ? 'الشهادات' : 'Certs'}</th>
+                        <th className="py-2 text-end font-semibold">{locale === 'ar' ? 'التقييم' : 'Rating'}</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-portal-border/60">
+                      {analytics.instructorQuality.topInstructors.map((inst) => (
+                        <tr key={inst.instructorId}>
+                          <td className="py-2.5">
+                            <Link
+                              href={`/${locale}/administration/users/${encodeURIComponent(inst.userId)}`}
+                              className="font-semibold text-gold-cta hover:underline"
+                            >
+                              {inst.fullName}
+                            </Link>
+                          </td>
+                          <td dir="ltr" className="py-2.5 text-center font-mono text-portal-secondary">
+                            {inst.coursesCount}
+                          </td>
+                          <td dir="ltr" className="py-2.5 text-center font-mono font-bold text-gold-cta">
+                            {inst.certificatesIssued} ({inst.certifiedStudentsCount})
+                          </td>
+                          <td dir="ltr" className="py-2.5 text-end font-mono text-portal-ink">
+                            {inst.avgCourseRating !== null
+                              ? `★ ${inst.avgCourseRating} (${inst.reviewsCount})`
+                              : '—'}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </ChartContainer>
+            ) : null}
+
+            {analytics.instructorQuality?.topRatedCourses &&
+            analytics.instructorQuality.topRatedCourses.length > 0 ? (
+              <ChartContainer
+                title={locale === 'ar' ? 'أعلى الكورسات تقييمًا' : 'Top Rated Courses'}
+                subtitle={`${analytics.instructorQuality.topRatedCourses.length}`}
+                entranceIndex={5}
+              >
+                <div className="overflow-x-auto">
+                  <table className="w-full text-xs">
+                    <thead>
+                      <tr className="border-b border-portal-border text-portal-muted">
+                        <th className="py-2 text-start font-semibold">{messages.admin.navCourses}</th>
+                        <th className="py-2 text-center font-semibold">{locale === 'ar' ? 'التقييم' : 'Rating'}</th>
+                        <th className="py-2 text-end font-semibold">{locale === 'ar' ? 'الشهادات' : 'Certs'}</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-portal-border/60">
+                      {analytics.instructorQuality.topRatedCourses.map((course) => (
+                        <tr key={course.id}>
+                          <td className="py-2.5 font-semibold text-portal-ink">
+                            {locale === 'ar' ? course.titleAr : course.titleEn}
+                          </td>
+                          <td dir="ltr" className="py-2.5 text-center font-mono font-bold text-gold-cta">
+                            {course.avgRating !== null
+                              ? `★ ${course.avgRating} (${course.reviewsCount})`
+                              : '—'}
+                          </td>
+                          <td dir="ltr" className="py-2.5 text-end font-mono text-portal-secondary">
+                            {course.certificatesCount}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </ChartContainer>
+            ) : null}
+          </div>
+
           <div className="grid gap-6 lg:grid-cols-3">
             <ChartContainer
               title={messages.admin.chartCompletionTitle}

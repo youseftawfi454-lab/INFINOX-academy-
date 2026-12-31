@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
+import { motion, useReducedMotion } from 'framer-motion';
 import {
   AlertTriangle,
   ArrowRight,
@@ -14,6 +15,7 @@ import {
   Send,
   ShieldCheck,
 } from 'lucide-react';
+import { CertificateBadgeReveal, CERT_BADGE_SPRING } from '@/components/certificates/CertificateBadgeReveal';
 import { AnimatedCheckmark } from '@/components/ui/AnimatedCheckmark';
 import { ProblemAlert, StatusBadge } from '@/components/ui/StateBlocks';
 import { clientsApi } from '@/portals/clients/api';
@@ -41,6 +43,7 @@ export default function ClientQuizRunnerPage() {
   const quizId = params?.id ?? '';
   const isAr = locale === 'ar';
   const { dir } = useLocale();
+  const shouldReduceMotion = Boolean(useReducedMotion());
 
   const [attempt, setAttempt] = useState<ClientQuizStartResponse | null>(null);
   const [selectedOptions, setSelectedOptions] = useState<Record<string, string[]>>({});
@@ -257,20 +260,34 @@ export default function ClientQuizRunnerPage() {
             </div>
           ) : (
             <div className="text-center space-y-4">
-              <div
-                className={`mx-auto flex h-14 w-14 items-center justify-center rounded-full border ${
+              <motion.div
+                initial={shouldReduceMotion ? false : { opacity: 0, scale: 0.55 }}
+                animate={{ opacity: 1, scale: 1 }}
+                transition={shouldReduceMotion ? { duration: 0 } : CERT_BADGE_SPRING}
+                className={`relative mx-auto flex h-14 w-14 items-center justify-center rounded-full border ${
                   result.passed
                     ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-400'
                     : 'border-copper-glow/60 bg-portal-accentSurface text-copper-amber'
                 }`}
               >
+                {result.passed && !shouldReduceMotion ? (
+                  <motion.span
+                    aria-hidden="true"
+                    initial={{ scale: 0.85, opacity: 0.7 }}
+                    animate={{ scale: 1.85, opacity: 0 }}
+                    transition={{ duration: 0.7, delay: 0.1, ease: [0.16, 1, 0.3, 1] }}
+                    className="pointer-events-none absolute inset-0 rounded-full border border-emerald-400/70"
+                  />
+                ) : null}
                 {result.passed ? (
                   <Award className="h-7 w-7" />
                 ) : (
                   <AlertTriangle className="h-7 w-7" />
                 )}
-              </div>
-              <StatusBadge status={result.passed ? 'PASSED' : 'FAILED'} />
+              </motion.div>
+              <CertificateBadgeReveal sheen={Boolean(result.passed)}>
+                <StatusBadge status={result.passed ? 'PASSED' : 'FAILED'} />
+              </CertificateBadgeReveal>
               <h2 className="text-xl font-bold text-portal-ink">
                 {result.passed
                   ? isAr
@@ -285,7 +302,25 @@ export default function ClientQuizRunnerPage() {
               </p>
 
               {result.certificate ? (
-                <div className="mx-auto max-w-md rounded-lg border border-emerald-500/40 bg-emerald-500/10 p-4 text-xs space-y-2">
+                <motion.div
+                  initial={shouldReduceMotion ? false : { opacity: 0, y: 14, scale: 0.94 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  transition={
+                    shouldReduceMotion
+                      ? { duration: 0 }
+                      : { ...CERT_BADGE_SPRING, delay: 0.16 }
+                  }
+                  className="relative mx-auto max-w-md overflow-hidden rounded-lg border border-emerald-500/40 bg-emerald-500/10 p-4 text-xs space-y-2"
+                >
+                  {!shouldReduceMotion ? (
+                    <motion.span
+                      aria-hidden="true"
+                      initial={{ x: '-120%', opacity: 0 }}
+                      animate={{ x: '220%', opacity: [0, 0.5, 0] }}
+                      transition={{ duration: 0.9, delay: 0.32, ease: [0.16, 1, 0.3, 1] }}
+                      className="pointer-events-none absolute inset-y-0 w-1/2 -skew-x-12 bg-gradient-to-r from-transparent via-gold-cta/30 to-transparent"
+                    />
+                  ) : null}
                   <p className="font-bold text-emerald-400 flex items-center justify-center gap-1.5">
                     <AnimatedCheckmark completed pulse className="h-4 w-4" />
                     <span>{isAr ? 'تم إصدار شهادتك المعتمدة!' : 'Certificate Issued!'}</span>
@@ -295,11 +330,11 @@ export default function ClientQuizRunnerPage() {
                   </p>
                   <Link
                     href={`/${locale}/clients/certificates`}
-                    className="inline-flex h-9 items-center rounded-cta bg-gold-cta px-5 text-xs font-bold text-ink-onGold"
+                    className="inline-flex h-9 items-center rounded-cta bg-gold-cta px-5 text-xs font-bold text-ink-onGold hover:bg-gold-hover"
                   >
                     {isAr ? 'عرض وتحميل الشهادة' : 'View Certificate'}
                   </Link>
-                </div>
+                </motion.div>
               ) : null}
 
               {result.explanations && result.explanations.length > 0 ? (

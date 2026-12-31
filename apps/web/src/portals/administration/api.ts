@@ -23,6 +23,7 @@ import type {
   CmsSectionRecord,
   FxboDualStatusRecord,
   FxboWebhookEventRecord,
+  Instructor360Analytics,
   InstructorAttendanceReportResponse,
   InstructorComplianceCode,
   InstructorContractRecord,
@@ -276,6 +277,11 @@ export const administrationApi = {
   listInstructors: (search?: string) =>
     adminHttpClient.request<PaginatedResponse<AdminInstructorRecord>>(
       `/instructors${qs({ page: 1, limit: 40, search })}`,
+    ),
+
+  getInstructor360: (id: string, search?: string) =>
+    adminHttpClient.request<Instructor360Analytics>(
+      `/instructors/admin/${encodeURIComponent(id)}/360${qs({ search })}`,
     ),
 
   createInstructor: (payload: {

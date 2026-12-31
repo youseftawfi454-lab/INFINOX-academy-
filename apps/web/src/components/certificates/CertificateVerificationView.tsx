@@ -2,15 +2,17 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import {
   AlertTriangle,
   Award,
-  CheckCircle2,
   Loader2,
   Search,
   ShieldCheck,
   XCircle,
 } from 'lucide-react';
+import { CertificateBadgeReveal, CERT_BADGE_SPRING } from '@/components/certificates/CertificateBadgeReveal';
+import { AnimatedCheckmark } from '@/components/ui/AnimatedCheckmark';
 import type { CertificateVerifyResponse } from '@/lib/api/types';
 import { useLocale, type SupportedLocale } from '@/lib/i18n/locale-context';
 import { useTheme } from '@/lib/theme/theme-context';
@@ -26,6 +28,7 @@ export function CertificateVerificationView({
   const router = useRouter();
   const { messages } = useLocale();
   const { isDark } = useTheme();
+  const shouldReduceMotion = Boolean(useReducedMotion());
   const [codeInput, setCodeInput] = useState(initialCode ?? '');
   const [cert, setCert] = useState<CertificateVerifyResponse | null>(null);
   const [notFoundState, setNotFoundState] = useState(false);
@@ -123,59 +126,87 @@ export function CertificateVerificationView({
         <div className="h-64 animate-pulse rounded-card border border-portal-border bg-portal-card" />
       ) : null}
 
-      {!loading && notFoundState ? (
-        <div className="rounded-card border border-copper-glow/50 bg-portal-accentSurface p-8 text-center space-y-3">
-          <XCircle className="mx-auto h-12 w-12 text-copper-glow" />
-          <h2 className="text-lg font-bold text-portal-ink">{messages.verify.invalidTitle}</h2>
-          <p className="text-sm text-portal-secondary">{messages.verify.invalidDesc}</p>
-        </div>
-      ) : null}
+      <AnimatePresence mode="wait">
+        {!loading && notFoundState ? (
+          <motion.div
+            key="cert-not-found"
+            initial={shouldReduceMotion ? false : { opacity: 0, y: 12, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -8 }}
+            transition={{ duration: shouldReduceMotion ? 0 : 0.25 }}
+            className="rounded-card border border-copper-glow/50 bg-portal-accentSurface p-8 text-center space-y-3"
+          >
+            <XCircle className="mx-auto h-12 w-12 text-copper-glow" />
+            <h2 className="text-lg font-bold text-portal-ink">{messages.verify.invalidTitle}</h2>
+            <p className="text-sm text-portal-secondary">{messages.verify.invalidDesc}</p>
+          </motion.div>
+        ) : null}
 
-      {!loading && !notFoundState && error ? (
-        <ProblemAlert error={error} onRetry={() => void verifyCode(codeInput)} />
-      ) : null}
+        {!loading && !notFoundState && error ? (
+          <motion.div
+            key="cert-error"
+            initial={shouldReduceMotion ? false : { opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0 }}
+          >
+            <ProblemAlert error={error} onRetry={() => void verifyCode(codeInput)} />
+          </motion.div>
+        ) : null}
 
-      {!loading && cert ? (
-        <section
-          className={`rounded-card border p-6 sm:p-8 space-y-6 ${
-            cert.status === 'VALID'
-              ? isDark
-                ? 'border-gold-cta/50 bg-[linear-gradient(145deg,#1d1204_0%,#0b0b0b_55%,#0a0a0a_100%)]'
-                : 'border-gold-cta/60 bg-[linear-gradient(145deg,#fffbf2_0%,#ffffff_60%,#f8fafc_100%)]'
-              : isDark
-                ? 'border-copper-glow/60 bg-[linear-gradient(145deg,#220c05_0%,#0c0908_100%)]'
-                : 'border-copper-glow/60 bg-[linear-gradient(145deg,#fff5f0_0%,#ffffff_100%)]'
-          }`}
-        >
-          <div className="flex flex-wrap items-center justify-between gap-4 border-b border-portal-border pb-5">
-            <div className="flex items-center gap-3">
-              {cert.status === 'VALID' ? (
-                <CheckCircle2 className="h-10 w-10 text-emerald-400 shrink-0" />
-              ) : (
-                <AlertTriangle className="h-10 w-10 text-copper-glow shrink-0" />
-              )}
-              <div>
-                <h2 className="text-xl font-bold text-portal-ink">
-                  {cert.status === 'VALID' ? messages.verify.validTitle : messages.verify.revokedTitle}
-                </h2>
-                <p dir="ltr" className="font-mono text-xs text-copper-core">
-                  {cert.serialCode}
-                </p>
+        {!loading && cert ? (
+          <motion.section
+            key={`cert-${cert.serialCode}`}
+            initial={shouldReduceMotion ? false : { opacity: 0, y: 18, scale: 0.97 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -10 }}
+            transition={shouldReduceMotion ? { duration: 0 } : CERT_BADGE_SPRING}
+            className={`rounded-card border p-6 sm:p-8 space-y-6 ${
+              cert.status === 'VALID'
+                ? isDark
+                  ? 'border-gold-cta/50 bg-[linear-gradient(145deg,#1d1204_0%,#0b0b0b_55%,#0a0a0a_100%)]'
+                  : 'border-gold-cta/60 bg-[linear-gradient(145deg,#fffbf2_0%,#ffffff_60%,#f8fafc_100%)]'
+                : isDark
+                  ? 'border-copper-glow/60 bg-[linear-gradient(145deg,#220c05_0%,#0c0908_100%)]'
+                  : 'border-copper-glow/60 bg-[linear-gradient(145deg,#fff5f0_0%,#ffffff_100%)]'
+            }`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-4 border-b border-portal-border pb-5">
+              <div className="flex items-center gap-3">
+                {cert.status === 'VALID' ? (
+                  <AnimatedCheckmark
+                    completed
+                    pulse
+                    className="h-10 w-10 text-emerald-400 shrink-0"
+                    strokeWidth={2}
+                  />
+                ) : (
+                  <AlertTriangle className="h-10 w-10 text-copper-glow shrink-0" />
+                )}
+                <div>
+                  <h2 className="text-xl font-bold text-portal-ink">
+                    {cert.status === 'VALID' ? messages.verify.validTitle : messages.verify.revokedTitle}
+                  </h2>
+                  <p dir="ltr" className="font-mono text-xs text-copper-core">
+                    {cert.serialCode}
+                  </p>
+                </div>
               </div>
+
+              <CertificateBadgeReveal
+                sheen={cert.status === 'VALID'}
+                className={`rounded border px-3 py-1 text-xs font-bold ${
+                  cert.status === 'VALID'
+                    ? 'border-emerald-500/50 bg-emerald-950/30 text-emerald-400'
+                    : 'border-copper-glow/60 bg-portal-accentSurface text-copper-amber'
+                }`}
+              >
+                <span>
+                  {cert.status === 'VALID' ? messages.verify.statusValid : messages.verify.statusRevoked}
+                </span>
+              </CertificateBadgeReveal>
             </div>
 
-            <span
-              className={`rounded border px-3 py-1 text-xs font-bold ${
-                cert.status === 'VALID'
-                  ? 'border-emerald-500/50 bg-emerald-950/30 text-emerald-400'
-                  : 'border-copper-glow/60 bg-portal-accentSurface text-copper-amber'
-              }`}
-            >
-              {cert.status === 'VALID' ? messages.verify.statusValid : messages.verify.statusRevoked}
-            </span>
-          </div>
-
-          <div className="grid gap-6 sm:grid-cols-3">
+            <div className="grid gap-6 sm:grid-cols-3">
             <div className="space-y-4 sm:col-span-2">
               <div>
                 <p className="text-xs text-portal-muted">{messages.verify.holderLabel}</p>
@@ -194,6 +225,17 @@ export function CertificateVerificationView({
                   <span>{locale === 'ar' ? cert.courseTitleAr : cert.courseTitleEn}</span>
                 </p>
               </div>
+
+              {cert.instructorName ? (
+                <div>
+                  <p className="text-xs text-portal-muted">
+                    {locale === 'ar' ? 'المحاضر / الدكتور' : 'Instructor'}
+                  </p>
+                  <p className="mt-1 text-sm font-semibold text-portal-ink">
+                    {cert.instructorName}
+                  </p>
+                </div>
+              ) : null}
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
@@ -217,7 +259,16 @@ export function CertificateVerificationView({
               ) : null}
             </div>
 
-            <div className="flex flex-col items-center justify-center gap-2">
+            <motion.div
+              initial={shouldReduceMotion ? false : { opacity: 0, scale: 0.9 }}
+              animate={{ opacity: 1, scale: 1 }}
+              transition={
+                shouldReduceMotion
+                  ? { duration: 0 }
+                  : { ...CERT_BADGE_SPRING, delay: 0.14 }
+              }
+              className="flex flex-col items-center justify-center gap-2"
+            >
               {cert.qrCodeDataUrl ? (
                 <div className="inline-flex rounded-xl border border-gold-cta/40 bg-white p-2.5">
                   {/* Server-generated QR Code Data URL */}
@@ -233,10 +284,11 @@ export function CertificateVerificationView({
                 <QrCodeCanvas value={cert.qrVerifyUrl || cert.serialCode} size={168} alt={cert.serialCode} />
               )}
               <p className="text-center text-[11px] text-portal-muted">{messages.verify.qrCaption}</p>
-            </div>
+            </motion.div>
           </div>
-        </section>
-      ) : null}
+        </motion.section>
+        ) : null}
+      </AnimatePresence>
     </div>
   );
 }

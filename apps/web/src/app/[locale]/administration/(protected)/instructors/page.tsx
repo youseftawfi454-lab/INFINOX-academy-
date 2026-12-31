@@ -368,13 +368,30 @@ export default function AdministrationInstructorsPage({
     },
     {
       key: 'counts',
-      header: messages.instructor.navCourses,
+      header: locale === 'ar' ? 'الأداء والشهادات' : 'Performance & Certs',
       sortable: true,
-      sortValue: (row) => (row._count?.courses ?? 0) + (row._count?.liveSessions ?? 0),
+      sortValue: (row) => row.metrics?.certificatesIssuedCount ?? row._count?.courses ?? 0,
       render: (row) => (
-        <span dir="ltr" className="font-mono text-xs text-portal-ink">
-          {row._count?.courses ?? 0} / {row._count?.liveSessions ?? 0}
-        </span>
+        <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+          <span className="rounded border border-portal-border bg-portal-elevated px-2 py-0.5 font-semibold text-portal-ink">
+            {row._count?.courses ?? 0} {locale === 'ar' ? 'كورس' : 'courses'}
+          </span>
+          <span className="rounded border border-portal-border bg-portal-elevated px-2 py-0.5 text-portal-secondary">
+            {row.metrics?.studentsCount ?? 0} {locale === 'ar' ? 'طالب' : 'students'}
+          </span>
+          <span className="rounded border border-gold-cta/40 bg-gold-cta/10 px-2 py-0.5 font-semibold text-gold-cta">
+            {row.metrics?.certificatesIssuedCount ?? 0}{' '}
+            {locale === 'ar'
+              ? `شهادة (لـ ${row.metrics?.certifiedStudentsCount ?? 0} طالب)`
+              : `certs (${row.metrics?.certifiedStudentsCount ?? 0})`}
+          </span>
+          <span dir="ltr" className="font-mono text-gold-cta">
+            {row.metrics?.averageCourseRating !== null &&
+            row.metrics?.averageCourseRating !== undefined
+              ? `★ ${row.metrics.averageCourseRating} (${row.metrics.courseReviewsCount})`
+              : '—'}
+          </span>
+        </div>
       ),
     },
     {
@@ -395,6 +412,12 @@ export default function AdministrationInstructorsPage({
       header: messages.dashboard.actionsCol,
       render: (row) => (
         <div className="flex flex-wrap items-center gap-1.5">
+          <Link
+            href={`/${locale}/administration/users/${row.user.id}`}
+            className="inline-flex h-7 items-center gap-1 rounded border border-gold-cta/60 bg-gold-cta/10 px-2.5 text-[10px] font-bold text-gold-cta hover:bg-gold-cta hover:text-ink-onGold"
+          >
+            <span>{locale === 'ar' ? 'ملف 360°' : '360° Profile'}</span>
+          </Link>
           <button
             type="button"
             disabled={busy}

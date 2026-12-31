@@ -29,6 +29,11 @@ function qs(params: Record<string, string | number | boolean | undefined | null>
 export const instructorsApi = {
   getProfile: () => instructorHttpClient.request<InstructorProfileRecord>('/instructors/me/profile'),
 
+  getMySummary: (search?: string) =>
+    instructorHttpClient.request<import('@/portals/administration/types').Instructor360Analytics>(
+      `/instructors/me/summary${qs({ search })}`,
+    ),
+
   updateProfile: (payload: { specialtyAr?: string; specialtyEn?: string; bioAr?: string; bioEn?: string }) =>
     instructorHttpClient.request<InstructorProfileRecord>('/instructors/me/profile', {
       method: 'PATCH',

@@ -15,17 +15,23 @@ import {
   ClipboardCheck,
   Download,
   Edit3,
+  ExternalLink,
+  Eye,
+  EyeOff,
   FileText,
   KeyRound,
   Lock,
   LogOut,
   Printer,
+  RotateCcw,
   ShieldAlert,
   ShieldCheck,
+  Star,
   Trash2,
   UserCheck,
   X,
 } from 'lucide-react';
+import { InstructorCertificatesSection } from '@/components/admin/InstructorCertificatesSection';
 import {
   getTableRowTransitionProps,
   getTableSortLayoutTransition,
@@ -38,6 +44,7 @@ import { useAdminAuth } from '@/portals/administration/auth-context';
 import type {
   AccountTierCode,
   AdminUserOverviewRecord,
+  ReviewStatusCode,
   UserStatusCode,
 } from '@/portals/administration/types';
 import { PortalCardSkeleton, StatusBadge } from '@/portals/shared/PortalLayoutPrimitives';
@@ -49,6 +56,8 @@ type ProfileTab =
   | 'security'
   | 'notifications'
   | 'courses'
+  | 'certificates'
+  | 'reviews'
   | 'permissions'
   | 'audit';
 
@@ -189,10 +198,14 @@ export function AdminUser360View({ userId }: { userId: string }) {
     .join('')
     .toUpperCase();
 
+  const isAr = locale === 'ar';
+
   const availableTabs: Array<{ key: ProfileTab; label: string }> = isInstructor
     ? [
         { key: 'overview', label: t.tabOverview },
         { key: 'courses', label: t.tabCourses },
+        { key: 'certificates', label: isAr ? 'الشهادات' : 'Certificates' },
+        { key: 'reviews', label: isAr ? 'التقييمات' : 'Reviews' },
         { key: 'reports', label: t.tabReports },
         { key: 'notifications', label: t.tabNotifications },
         { key: 'security', label: t.tabSecurity },
@@ -207,6 +220,8 @@ export function AdminUser360View({ userId }: { userId: string }) {
       : [
           { key: 'overview', label: t.tabOverview },
           { key: 'subscriptions', label: t.tabSubscriptions },
+          { key: 'certificates', label: isAr ? 'الشهادات' : 'Certificates' },
+          { key: 'reviews', label: isAr ? 'التقييمات' : 'Reviews' },
           { key: 'reports', label: t.tabReports },
           { key: 'security', label: t.tabSecurity },
           { key: 'notifications', label: t.tabNotifications },
@@ -342,16 +357,60 @@ export function AdminUser360View({ userId }: { userId: string }) {
     }
   };
 
+  const handleModerateReview = async (reviewId: string, nextStatus: ReviewStatusCode) => {
+    if (!canEdit) return;
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await administrationApi.moderateCourseReview(
+        reviewId,
+        nextStatus,
+        `Admin 360 moderation: ${nextStatus}`,
+      );
+      setNotice(isAr ? 'تم تحديث حالة التقييم بنجاح.' : 'Review moderation status updated.');
+      await load();
+    } catch (err) {
+      setError(err);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleToggleCertificateStatus = async (certId: string, isRevoked: boolean) => {
+    if (!canEdit) return;
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      if (isRevoked) {
+        await administrationApi.reissueCertificate(certId);
+        setNotice(isAr ? 'تمت إعادة إصدار الشهادة.' : 'Certificate reissued.');
+      } else {
+        await administrationApi.revokeCertificate(certId, 'Revoked via Admin 360 profile');
+        setNotice(isAr ? 'تم إلغاء الشهادة.' : 'Certificate revoked.');
+      }
+      await load();
+    } catch (err) {
+      setError(err);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleExportCsv = () => {
     if (isInstructor && data.instructor) {
       downloadCsv(
         `instructor-report-${target.academyId}.csv`,
-        ['Course', 'Status', 'Required Tier', 'Students'],
+        ['Course', 'Status', 'Required Tier', 'Students', 'Completion %', 'Certificates', 'Avg Rating'],
         data.instructor.courses.map((c) => [
           locale === 'ar' ? c.titleAr : c.titleEn,
           c.publishStatus,
           c.requiredTier,
           c.studentsCount,
+          `${c.completionPercent}%`,
+          c.certificatesCount,
+          c.avgRating ?? '—',
         ]),
       );
       return;
@@ -586,18 +645,40 @@ export function AdminUser360View({ userId }: { userId: string }) {
         </div>
 
         {/* Summary KPI Strip */}
-        <div className="grid gap-3 border-t border-portal-border pt-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid gap-3 border-t border-portal-border pt-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
           {isInstructor && data.instructor ? (
             <>
-              <MiniStat label={t.tabCourses} value={`${data.instructor.courses.length}`} />
+              <MiniStat
+                label={t.tabCourses}
+                value={`${data.instructor.kpis.totalCourses} (${data.instructor.kpis.publishedCourses})`}
+              />
               <MiniStat
                 label={t.studentsCount}
-                value={`${data.instructor.courses.reduce((s, c) => s + c.studentsCount, 0)}`}
+                value={`${data.instructor.kpis.totalUniqueStudents}`}
               />
-              <MiniStat label={t.pendingEssays} value={`${data.instructor.pendingEssayAttemptsCount}`} />
+              <MiniStat
+                label={isAr ? 'الشهادات الممنوحة' : 'Certificates Issued'}
+                value={`${data.instructor.kpis.totalCertificatesIssued} (${data.instructor.kpis.certifiedStudentsCount})`}
+              />
               <MiniStat
                 label={t.avgRating}
-                value={data.instructor.ratingAvg !== null ? `${data.instructor.ratingAvg} / 5` : '—'}
+                value={
+                  data.instructor.kpis.avgCourseRating !== null
+                    ? `${data.instructor.kpis.avgCourseRating} / 5 (${data.instructor.kpis.courseReviewsCount})`
+                    : '—'
+                }
+              />
+              <MiniStat
+                label={t.pendingEssays}
+                value={`${data.instructor.kpis.pendingEssayCount}`}
+              />
+              <MiniStat
+                label={isAr ? 'متوسط التصحيح (دقيقة)' : 'Avg Grading (min)'}
+                value={
+                  data.instructor.kpis.avgEssayTurnaroundMinutes !== null
+                    ? `${data.instructor.kpis.avgEssayTurnaroundMinutes}m`
+                    : '—'
+                }
               />
             </>
           ) : isStaff ? (
@@ -610,9 +691,11 @@ export function AdminUser360View({ userId }: { userId: string }) {
           ) : (
             <>
               <MiniStat label={t.enrolledCourses} value={`${data.metrics.enrolledCoursesCount} (${data.metrics.averageCourseCompletion}%)`} />
+              <MiniStat label={isAr ? 'الكورسات المكتملة' : 'Completed Courses'} value={`${data.metrics.completedCoursesCount}`} />
               <MiniStat label={t.monthlyQuota} value={`${data.metrics.monthlyBookedSessionsCount} / ${target.accountTier.entitlement?.monthlyLiveSessionsLimit ?? '∞'}`} />
               <MiniStat label={t.certificates} value={`${data.metrics.certificatesCount}`} />
               <MiniStat label={t.loyalty} value={`${data.metrics.loyaltyBalance}`} />
+              <MiniStat label={isAr ? 'التقييمات المقدمة' : 'Reviews Submitted'} value={`${data.courseReviews?.length ?? 0}`} />
             </>
           )}
         </div>
@@ -825,10 +908,11 @@ export function AdminUser360View({ userId }: { userId: string }) {
                 <table className="w-full text-xs">
                   <thead>
                     <tr className="border-b border-portal-border text-portal-muted">
-                      <th className="py-2 text-start">Course</th>
-                      <th className="py-2 text-start">Tier</th>
-                      <th className="py-2 text-start">Progress</th>
-                      <th className="py-2 text-start">Status</th>
+                      <th className="py-2 text-start">{isAr ? 'الكورس' : 'Course'}</th>
+                      <th className="py-2 text-start">{isAr ? 'المحاضر' : 'Instructor'}</th>
+                      <th className="py-2 text-start">{isAr ? 'المستوى' : 'Tier'}</th>
+                      <th className="py-2 text-start">{isAr ? 'التقدم' : 'Progress'}</th>
+                      <th className="py-2 text-start">{isAr ? 'الحالة' : 'Status'}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -847,6 +931,9 @@ export function AdminUser360View({ userId }: { userId: string }) {
                           >
                             <td className="py-2.5 font-semibold text-portal-ink">
                               {locale === 'ar' ? e.course.titleAr : e.course.titleEn}
+                            </td>
+                            <td className="py-2.5 text-portal-secondary">
+                              {e.instructorName ?? '—'}
                             </td>
                             <td dir="ltr" className="py-2.5 font-mono text-portal-secondary">
                               {e.course.requiredTier}
@@ -922,7 +1009,14 @@ export function AdminUser360View({ userId }: { userId: string }) {
       {/* TAB: COURSES (Instructor) */}
       {tab === 'courses' && data.instructor && (
         <section className="rounded-card border border-portal-border bg-portal-card p-5 space-y-4">
-          <h3 className="text-sm font-bold text-portal-ink">{t.tabCourses}</h3>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-bold text-portal-ink">{t.tabCourses}</h3>
+            <span className="text-xs text-portal-muted">
+              {isAr
+                ? `المنشورة: ${data.instructor.kpis.publishedCourses} • المسودات: ${data.instructor.kpis.draftCourses}`
+                : `Published: ${data.instructor.kpis.publishedCourses} • Drafts: ${data.instructor.kpis.draftCourses}`}
+            </span>
+          </div>
           {data.instructor.courses.length === 0 ? (
             <p className="text-xs text-portal-muted">{t.noRecords}</p>
           ) : (
@@ -931,10 +1025,13 @@ export function AdminUser360View({ userId }: { userId: string }) {
               <table className="w-full text-xs">
                 <thead>
                   <tr className="border-b border-portal-border text-portal-muted">
-                    <th className="py-2 text-start">Course</th>
-                    <th className="py-2 text-start">Status</th>
-                    <th className="py-2 text-start">Tier</th>
-                    <th className="py-2 text-start">{t.studentsCount}</th>
+                    <th className="py-2 text-start">{isAr ? 'الكورس' : 'Course'}</th>
+                    <th className="py-2 text-start">{isAr ? 'الحالة' : 'Status'}</th>
+                    <th className="py-2 text-center">{isAr ? 'الدروس / الفيديو' : 'Lessons / Video'}</th>
+                    <th className="py-2 text-center">{t.studentsCount}</th>
+                    <th className="py-2 text-center">{isAr ? 'الإكمال' : 'Completion'}</th>
+                    <th className="py-2 text-center">{isAr ? 'الشهادات' : 'Certs'}</th>
+                    <th className="py-2 text-end">{isAr ? 'التقييم' : 'Rating'}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -951,17 +1048,31 @@ export function AdminUser360View({ userId }: { userId: string }) {
                           transition={{ ...rowMotion.transition, layout: sortLayoutTransition }}
                           className="border-b border-portal-border/50 will-change-transform transition-colors hover:bg-portal-elevated/40"
                         >
-                          <td className="py-2.5 font-semibold text-portal-ink">
-                            {locale === 'ar' ? c.titleAr : c.titleEn}
+                          <td className="py-2.5">
+                            <p className="font-semibold text-portal-ink">
+                              {locale === 'ar' ? c.titleAr : c.titleEn}
+                            </p>
+                            <span dir="ltr" className="font-mono text-[10px] text-portal-muted">
+                              {c.requiredTier}
+                            </span>
                           </td>
                           <td className="py-2.5">
                             <StatusBadge status={c.publishStatus} />
                           </td>
-                          <td dir="ltr" className="py-2.5 font-mono text-portal-secondary">
-                            {c.requiredTier}
+                          <td dir="ltr" className="py-2.5 text-center font-mono text-portal-secondary">
+                            {c.lessonsCount} / {c.readyVideosCount}
                           </td>
-                          <td dir="ltr" className="py-2.5 font-mono font-bold text-gold-cta">
+                          <td dir="ltr" className="py-2.5 text-center font-mono font-bold text-gold-cta">
                             {c.studentsCount}
+                          </td>
+                          <td dir="ltr" className="py-2.5 text-center font-mono text-portal-ink">
+                            {c.completionPercent}%
+                          </td>
+                          <td dir="ltr" className="py-2.5 text-center font-mono font-semibold text-emerald-400">
+                            {c.certificatesCount}
+                          </td>
+                          <td dir="ltr" className="py-2.5 text-end font-mono text-gold-cta">
+                            {c.avgRating !== null ? `★ ${c.avgRating} (${c.reviewsCount})` : '—'}
                           </td>
                         </motion.tr>
                       );
@@ -971,6 +1082,315 @@ export function AdminUser360View({ userId }: { userId: string }) {
               </table>
             </div>
             </LayoutGroup>
+          )}
+        </section>
+      )}
+
+      {/* TAB: CERTIFICATES */}
+      {tab === 'certificates' && (
+        <section className="rounded-card border border-portal-border bg-portal-card p-5 space-y-5">
+          {isInstructor && data.instructor ? (
+            <InstructorCertificatesSection
+              instructorName={target.fullName}
+              totalIssued={data.instructor.kpis.totalCertificatesIssued}
+              certifiedStudentsCount={data.instructor.kpis.certifiedStudentsCount}
+              certificatesByStudent={data.instructor.certificatesByStudent}
+              certificates={data.instructor.certificates}
+              locale={locale}
+              isAdminView
+            />
+          ) : (
+            <>
+              <div className="space-y-2">
+                <h3 className="flex items-center gap-2 text-sm font-bold text-portal-ink">
+                  <Award className="h-4 w-4 text-gold-cta" />
+                  <span>{isAr ? 'ملخص الشهادات حسب المحاضر' : 'Certificates by Instructor'}</span>
+                </h3>
+                {!data.certificatesByInstructor || data.certificatesByInstructor.length === 0 ? (
+                  <p className="text-xs text-portal-muted">
+                    {isAr ? 'لم تُمنَح شهادات بعد' : 'No certificates issued yet'}
+                  </p>
+                ) : (
+                  <div className="flex flex-wrap gap-2">
+                    {data.certificatesByInstructor.map((row) => (
+                      <div
+                        key={row.instructorId}
+                        className="rounded-cta border border-gold-cta/30 bg-gold-cta/10 px-3 py-2 text-xs"
+                      >
+                        <span className="font-bold text-portal-ink">{row.instructorName}</span>
+                        <span className="mx-1.5 text-portal-muted">•</span>
+                        <span className="font-bold text-gold-cta">
+                          {isAr
+                            ? `${row.certificatesCount} شهادة`
+                            : `${row.certificatesCount} certs`}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {data.certificates.length === 0 ? (
+                <p className="rounded-card border border-portal-border bg-portal-elevated py-8 text-center text-xs text-portal-muted">
+                  {isAr ? 'لم يحصل الطالب على شهادات بعد' : 'No certificates earned yet'}
+                </p>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-xs">
+                    <thead>
+                      <tr className="border-b border-portal-border text-portal-muted">
+                        <th className="py-2 text-start">{isAr ? 'الكورس' : 'Course'}</th>
+                        <th className="py-2 text-start">{isAr ? 'المحاضر المانح' : 'Instructor'}</th>
+                        <th className="py-2 text-start">{isAr ? 'رقم الشهادة' : 'Serial'}</th>
+                        <th className="py-2 text-center">{isAr ? 'الحالة' : 'Status'}</th>
+                        <th className="py-2 text-end">{isAr ? 'التاريخ' : 'Issued'}</th>
+                        <th className="py-2 text-end">{isAr ? 'إجراءات' : 'Actions'}</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-portal-border/50">
+                      {data.certificates.map((c) => (
+                        <tr key={c.id} className="hover:bg-portal-elevated/40">
+                          <td className="py-2.5 font-semibold text-portal-ink">
+                            {locale === 'ar' ? c.course.titleAr : c.course.titleEn}
+                          </td>
+                          <td className="py-2.5 text-portal-secondary">
+                            {c.instructorName ?? '—'}
+                          </td>
+                          <td dir="ltr" className="py-2.5 font-mono text-gold-cta">
+                            {c.serialCode}
+                          </td>
+                          <td className="py-2.5 text-center">
+                            <StatusBadge status={c.revokedAt ? 'REVOKED' : 'VALID'} />
+                          </td>
+                          <td dir="ltr" className="py-2.5 text-end font-mono text-portal-muted">
+                            {c.issuedAt.slice(0, 10)}
+                          </td>
+                          <td className="py-2.5 text-end">
+                            <div className="inline-flex items-center gap-1.5">
+                              <Link
+                                href={`/${locale}/verify/${encodeURIComponent(c.serialCode)}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex h-7 items-center gap-1 rounded border border-copper-core/50 px-2 text-[10px] font-semibold text-portal-accentInk hover:border-gold-cta"
+                              >
+                                <ExternalLink className="h-3 w-3" />
+                                <span>{isAr ? 'تحقق' : 'Verify'}</span>
+                              </Link>
+                              {canEdit ? (
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => void handleToggleCertificateStatus(c.id, Boolean(c.revokedAt))}
+                                  className={`inline-flex h-7 items-center gap-1 rounded border px-2 text-[10px] font-semibold disabled:opacity-40 ${
+                                    c.revokedAt
+                                      ? 'border-emerald-500/50 text-emerald-400 hover:bg-emerald-500/10'
+                                      : 'border-red-500/40 text-red-400 hover:bg-red-500/10'
+                                  }`}
+                                >
+                                  <RotateCcw className="h-3 w-3" />
+                                  <span>
+                                    {c.revokedAt
+                                      ? isAr
+                                        ? 'إعادة إصدار'
+                                        : 'Reissue'
+                                      : isAr
+                                        ? 'إلغاء'
+                                        : 'Revoke'}
+                                  </span>
+                                </button>
+                              ) : null}
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </>
+          )}
+        </section>
+      )}
+
+      {/* TAB: REVIEWS */}
+      {tab === 'reviews' && (
+        <section className="rounded-card border border-portal-border bg-portal-card p-5 space-y-5">
+          {isInstructor && data.instructor ? (
+            <>
+              <div className="grid gap-4 md:grid-cols-2">
+                <div className="rounded-card border border-portal-border bg-portal-elevated p-4 space-y-2">
+                  <p className="text-xs font-semibold text-portal-muted">
+                    {isAr ? 'متوسط تقييم الكورسات' : 'Average Course Rating'}
+                  </p>
+                  <div className="flex items-baseline gap-2">
+                    <span dir="ltr" className="font-mono text-2xl font-black text-gold-cta">
+                      {data.instructor.kpis.avgCourseRating !== null
+                        ? `${data.instructor.kpis.avgCourseRating}`
+                        : '—'}
+                    </span>
+                    <span className="text-xs text-portal-muted">
+                      / 5 ({data.instructor.kpis.courseReviewsCount}{' '}
+                      {isAr ? 'تقييم معتمد' : 'approved'})
+                    </span>
+                  </div>
+                </div>
+                <div className="rounded-card border border-portal-border bg-portal-elevated p-4 space-y-1.5">
+                  {(['5', '4', '3', '2', '1'] as const).map((star) => {
+                    const count = data.instructor!.ratingDistribution[star] ?? 0;
+                    const total = data.instructor!.kpis.courseReviewsCount || 1;
+                    const pct = data.instructor!.kpis.courseReviewsCount
+                      ? Math.round((count / total) * 100)
+                      : 0;
+                    return (
+                      <div key={star} className="flex items-center gap-2 text-[11px]">
+                        <span dir="ltr" className="w-7 font-mono font-bold text-gold-cta">
+                          {star}★
+                        </span>
+                        <div className="h-2 flex-1 overflow-hidden rounded-full bg-portal-border">
+                          <div
+                            className="h-full rounded-full bg-gold-cta"
+                            style={{ width: `${pct}%` }}
+                          />
+                        </div>
+                        <span dir="ltr" className="w-6 text-end font-mono text-portal-muted">
+                          {count}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {data.instructor.courseReviews.length === 0 ? (
+                <p className="rounded-card border border-portal-border bg-portal-elevated py-8 text-center text-xs text-portal-muted">
+                  {isAr ? 'لا توجد تقييمات بعد' : 'No reviews yet'}
+                </p>
+              ) : (
+                <ul className="space-y-3">
+                  {data.instructor.courseReviews.map((rev) => (
+                    <li
+                      key={rev.id}
+                      className="rounded-card border border-portal-border bg-portal-elevated p-4 space-y-2 text-xs"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="space-y-0.5">
+                          <p className="font-bold text-portal-ink">
+                            {isAr ? rev.courseTitleAr : rev.courseTitleEn}
+                          </p>
+                          <p className="text-[11px] text-portal-muted">
+                            {rev.studentName} •{' '}
+                            <span dir="ltr" className="font-mono text-gold-cta">
+                              <Star className="me-0.5 inline h-3 w-3 fill-gold-cta" />
+                              {rev.rating}/5
+                            </span>
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <StatusBadge
+                            status={
+                              rev.status === 'APPROVED'
+                                ? 'APPROVED'
+                                : rev.status === 'HIDDEN'
+                                  ? 'ARCHIVED'
+                                  : 'PENDING'
+                            }
+                            label={rev.status}
+                          />
+                          {canEdit ? (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() =>
+                                void handleModerateReview(
+                                  rev.id,
+                                  rev.status === 'APPROVED' ? 'HIDDEN' : 'APPROVED',
+                                )
+                              }
+                              className="inline-flex h-7 items-center gap-1 rounded border border-portal-border bg-portal-card px-2.5 text-[10px] font-semibold text-portal-ink hover:border-gold-cta disabled:opacity-40"
+                            >
+                              {rev.status === 'APPROVED' ? (
+                                <>
+                                  <EyeOff className="h-3 w-3" />
+                                  <span>{isAr ? 'إخفاء' : 'Hide'}</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Eye className="h-3 w-3" />
+                                  <span>{isAr ? 'نشر' : 'Publish'}</span>
+                                </>
+                              )}
+                            </button>
+                          ) : null}
+                        </div>
+                      </div>
+                      {rev.comment ? <p className="text-portal-secondary">{rev.comment}</p> : null}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </>
+          ) : !data.courseReviews || data.courseReviews.length === 0 ? (
+            <p className="rounded-card border border-portal-border bg-portal-elevated py-8 text-center text-xs text-portal-muted">
+              {isAr ? 'لا توجد تقييمات بعد' : 'No reviews submitted yet'}
+            </p>
+          ) : (
+            <ul className="space-y-3">
+              {data.courseReviews.map((rev) => (
+                <li
+                  key={rev.id}
+                  className="rounded-card border border-portal-border bg-portal-elevated p-4 space-y-2 text-xs"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p className="font-bold text-portal-ink">
+                        {isAr ? rev.course.titleAr : rev.course.titleEn}
+                      </p>
+                      <p dir="ltr" className="font-mono text-[11px] text-gold-cta">
+                        ★ {rev.rating}/5 • {rev.createdAt.slice(0, 10)}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <StatusBadge
+                        status={
+                          rev.status === 'APPROVED'
+                            ? 'APPROVED'
+                            : rev.status === 'HIDDEN'
+                              ? 'ARCHIVED'
+                              : 'PENDING'
+                        }
+                        label={rev.status}
+                      />
+                      {canEdit ? (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() =>
+                            void handleModerateReview(
+                              rev.id,
+                              rev.status === 'APPROVED' ? 'HIDDEN' : 'APPROVED',
+                            )
+                          }
+                          className="inline-flex h-7 items-center gap-1 rounded border border-portal-border bg-portal-card px-2.5 text-[10px] font-semibold text-portal-ink hover:border-gold-cta disabled:opacity-40"
+                        >
+                          {rev.status === 'APPROVED' ? (
+                            <>
+                              <EyeOff className="h-3 w-3" />
+                              <span>{isAr ? 'إخفاء' : 'Hide'}</span>
+                            </>
+                          ) : (
+                            <>
+                              <Eye className="h-3 w-3" />
+                              <span>{isAr ? 'نشر' : 'Publish'}</span>
+                            </>
+                          )}
+                        </button>
+                      ) : null}
+                    </div>
+                  </div>
+                  {rev.comment ? <p className="text-portal-secondary">{rev.comment}</p> : null}
+                </li>
+              ))}
+            </ul>
           )}
         </section>
       )}
@@ -1091,11 +1511,25 @@ export function AdminUser360View({ userId }: { userId: string }) {
                           <p className="font-bold text-portal-ink">
                             {locale === 'ar' ? c.course.titleAr : c.course.titleEn}
                           </p>
-                          <p dir="ltr" className="font-mono text-[11px] text-portal-accentInk">
-                            {c.serialCode}
+                          <p className="text-[11px] text-portal-secondary">
+                            {c.instructorName ? `${isAr ? 'المحاضر:' : 'Instructor:'} ${c.instructorName} • ` : ''}
+                            <span dir="ltr" className="font-mono text-portal-accentInk">
+                              {c.serialCode}
+                            </span>
                           </p>
                         </div>
-                        <StatusBadge status={c.revokedAt ? 'REVOKED' : 'VALID'} />
+                        <div className="flex items-center gap-2">
+                          <Link
+                            href={`/${locale}/verify/${encodeURIComponent(c.serialCode)}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex h-6 items-center gap-1 rounded border border-copper-core/50 px-2 text-[10px] font-semibold text-portal-accentInk"
+                          >
+                            <ExternalLink className="h-3 w-3" />
+                            <span>{isAr ? 'تحقق' : 'Verify'}</span>
+                          </Link>
+                          <StatusBadge status={c.revokedAt ? 'REVOKED' : 'VALID'} />
+                        </div>
                       </li>
                     ))}
                   </ul>

@@ -1,6 +1,7 @@
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import {
   CertificateDisplayMode,
+  NotificationType,
   PublishStatus,
   QuizAttemptStatus,
   SecuritySeverity,
@@ -180,6 +181,20 @@ export class CertificatesService {
       },
     });
 
+    await this.prisma.notification
+      .create({
+        data: {
+          userId: user.id,
+          type: NotificationType.CERTIFICATE,
+          titleAr: 'تهانينا! صدرت شهادتك الجديدة',
+          titleEn: 'Congratulations! Your certificate is ready',
+          bodyAr: `تم إصدار شهادة إتمام كورس «${course.titleAr}» برقم ${serialCode}.`,
+          bodyEn: `Your completion certificate for "${course.titleEn}" has been issued (${serialCode}).`,
+          actionPath: '/clients/certificates',
+        },
+      })
+      .catch(() => undefined);
+
     await this.auditLog.record({
       actorId: user.id,
       action: 'CERTIFICATE_ISSUED',
@@ -196,7 +211,20 @@ export class CertificatesService {
     const cert = await this.prisma.certificate.findUnique({
       where: { serialCode: serialCode.trim().toUpperCase() },
       include: {
-        course: { select: { titleAr: true, titleEn: true, slug: true } },
+        course: {
+          select: {
+            titleAr: true,
+            titleEn: true,
+            slug: true,
+            instructor: {
+              select: {
+                specialtyAr: true,
+                specialtyEn: true,
+                user: { select: { fullName: true } },
+              },
+            },
+          },
+        },
       },
     });
 
@@ -224,12 +252,16 @@ export class CertificatesService {
     const qrCodeDataUrl = await QRCode.toDataURL(qrVerifyUrl);
 
     return {
+      valid: !cert.revokedAt,
       serialCode: cert.serialCode,
+      verificationCode: cert.serialCode,
       status: cert.revokedAt ? 'REVOKED' : 'VALID',
       holderName: displayedHolderName,
+      recipientDisplayName: displayedHolderName,
       displayMode: cert.publicDisplayMode,
       courseTitleAr: cert.course.titleAr,
       courseTitleEn: cert.course.titleEn,
+      instructorName: cert.course.instructor?.user?.fullName ?? null,
       issuedAt: cert.issuedAt.toISOString(),
       revokedAt: cert.revokedAt?.toISOString() ?? null,
       qrVerifyUrl,
@@ -238,7 +270,7 @@ export class CertificatesService {
   }
 
   async listMyCertificates(actor: AuthenticatedUser) {
-    return this.prisma.certificate.findMany({
+    const rows = await this.prisma.certificate.findMany({
       where: { userId: actor.userId },
       select: {
         id: true,
@@ -246,10 +278,275 @@ export class CertificatesService {
         publicDisplayMode: true,
         issuedAt: true,
         revokedAt: true,
-        course: { select: { id: true, slug: true, titleAr: true, titleEn: true } },
+        course: {
+          select: {
+            id: true,
+            slug: true,
+            titleAr: true,
+            titleEn: true,
+            instructor: {
+              select: {
+                id: true,
+                specialtyAr: true,
+                specialtyEn: true,
+                user: { select: { fullName: true } },
+              },
+            },
+          },
+        },
       },
       orderBy: { issuedAt: 'desc' },
     });
+
+    return rows.map((row) => ({
+      ...row,
+      instructorId: row.course.instructor?.id ?? null,
+      instructorName: row.course.instructor?.user?.fullName ?? null,
+    }));
+  }
+
+  async getMyAchievements(actor: AuthenticatedUser) {
+    const userId = actor.userId;
+
+    const [enrollments, certificates, watchedLessonsCount, quizAgg, myReviews] = await Promise.all([
+      this.prisma.enrollment.findMany({
+        where: { userId },
+        orderBy: [{ completedAt: 'desc' }, { lastAccessedAt: 'desc' }, { enrolledAt: 'desc' }],
+        select: {
+          id: true,
+          courseId: true,
+          progressPercent: true,
+          enrolledAt: true,
+          lastAccessedAt: true,
+          completedAt: true,
+          course: {
+            select: {
+              id: true,
+              slug: true,
+              titleAr: true,
+              titleEn: true,
+              instructor: {
+                select: {
+                  id: true,
+                  specialtyAr: true,
+                  specialtyEn: true,
+                  user: { select: { fullName: true } },
+                },
+              },
+              modules: {
+                select: {
+                  lessons: { select: { id: true } },
+                },
+              },
+            },
+          },
+        },
+      }),
+      this.prisma.certificate.findMany({
+        where: { userId },
+        orderBy: { issuedAt: 'desc' },
+        select: {
+          id: true,
+          serialCode: true,
+          publicDisplayMode: true,
+          issuedAt: true,
+          revokedAt: true,
+          courseId: true,
+          course: {
+            select: {
+              id: true,
+              slug: true,
+              titleAr: true,
+              titleEn: true,
+              instructor: {
+                select: {
+                  id: true,
+                  specialtyAr: true,
+                  specialtyEn: true,
+                  user: { select: { fullName: true } },
+                },
+              },
+            },
+          },
+        },
+      }),
+      this.prisma.lessonProgress.count({
+        where: { userId, isCompleted: true },
+      }),
+      this.prisma.quizAttempt.findMany({
+        where: { userId, status: QuizAttemptStatus.SUBMITTED, scorePercent: { not: null } },
+        select: {
+          scorePercent: true,
+          quiz: { select: { courseId: true } },
+        },
+      }),
+      this.prisma.courseReview.findMany({
+        where: { studentUserId: userId },
+        select: {
+          id: true,
+          courseId: true,
+          rating: true,
+          comment: true,
+          status: true,
+          updatedAt: true,
+        },
+      }),
+    ]);
+
+    // Batched completed lesson counts per enrolled course
+    const lessonIdsByCourse = new Map<string, string[]>();
+    const allEnrolledLessonIds: string[] = [];
+    for (const enr of enrollments) {
+      const ids = enr.course.modules.flatMap((m) => m.lessons.map((l) => l.id));
+      lessonIdsByCourse.set(enr.courseId, ids);
+      allEnrolledLessonIds.push(...ids);
+    }
+
+    const completedLessonRows =
+      allEnrolledLessonIds.length > 0
+        ? await this.prisma.lessonProgress.findMany({
+            where: { userId, isCompleted: true, lessonId: { in: allEnrolledLessonIds } },
+            select: { lessonId: true },
+          })
+        : [];
+    const completedLessonSet = new Set(completedLessonRows.map((r) => r.lessonId));
+
+    const reviewByCourse = new Map(myReviews.map((r) => [r.courseId, r]));
+    const certByCourse = new Map(
+      certificates.filter((c) => !c.revokedAt).map((c) => [c.courseId, c]),
+    );
+
+    // Quiz average overall & per course
+    const quizByCourse = new Map<string, { sum: number; count: number }>();
+    let quizSumAll = 0;
+    let quizCountAll = 0;
+    for (const qa of quizAgg) {
+      const score = qa.scorePercent ?? 0;
+      quizSumAll += score;
+      quizCountAll += 1;
+      const cid = qa.quiz.courseId;
+      const b = quizByCourse.get(cid) ?? { sum: 0, count: 0 };
+      b.sum += score;
+      b.count += 1;
+      quizByCourse.set(cid, b);
+    }
+
+    // Group valid certificates by instructor
+    const byInstructorMap = new Map<
+      string,
+      {
+        instructorId: string;
+        instructorName: string;
+        specialtyAr: string;
+        specialtyEn: string;
+        certificatesCount: number;
+        courseTitlesAr: Set<string>;
+        courseTitlesEn: Set<string>;
+      }
+    >();
+
+    for (const cert of certificates) {
+      if (cert.revokedAt) continue;
+      const inst = cert.course.instructor;
+      if (!inst) continue;
+      const existing = byInstructorMap.get(inst.id);
+      if (!existing) {
+        byInstructorMap.set(inst.id, {
+          instructorId: inst.id,
+          instructorName: inst.user.fullName,
+          specialtyAr: inst.specialtyAr,
+          specialtyEn: inst.specialtyEn,
+          certificatesCount: 1,
+          courseTitlesAr: new Set([cert.course.titleAr]),
+          courseTitlesEn: new Set([cert.course.titleEn]),
+        });
+      } else {
+        existing.certificatesCount += 1;
+        existing.courseTitlesAr.add(cert.course.titleAr);
+        existing.courseTitlesEn.add(cert.course.titleEn);
+      }
+    }
+
+    const completedCourses = [];
+    const inProgressCourses = [];
+
+    for (const enr of enrollments) {
+      const courseLessonIds = lessonIdsByCourse.get(enr.courseId) ?? [];
+      const doneCount = courseLessonIds.filter((id) => completedLessonSet.has(id)).length;
+      const isCompleted = Boolean(enr.completedAt) || (enr.progressPercent ?? 0) >= 100;
+      const cert = certByCourse.get(enr.courseId) ?? null;
+      const rev = reviewByCourse.get(enr.courseId) ?? null;
+      const qBucket = quizByCourse.get(enr.courseId);
+      const entry = {
+        courseId: enr.courseId,
+        slug: enr.course.slug,
+        titleAr: enr.course.titleAr,
+        titleEn: enr.course.titleEn,
+        instructorId: enr.course.instructor?.id ?? null,
+        instructorName: enr.course.instructor?.user?.fullName ?? null,
+        progressPercent: Math.round(enr.progressPercent ?? 0),
+        completedLessonsCount: doneCount,
+        totalLessonsCount: courseLessonIds.length,
+        lastAccessedAt: enr.lastAccessedAt ? enr.lastAccessedAt.toISOString() : null,
+        completedAt: enr.completedAt ? enr.completedAt.toISOString() : null,
+        quizAveragePercent:
+          qBucket && qBucket.count > 0 ? Math.round(qBucket.sum / qBucket.count) : null,
+        certificateId: cert?.id ?? null,
+        certificateSerialCode: cert?.serialCode ?? null,
+        canReview: isCompleted || doneCount > 0,
+        myReview: rev
+          ? {
+              id: rev.id,
+              rating: rev.rating,
+              comment: rev.comment,
+              status: rev.status,
+              updatedAt: rev.updatedAt.toISOString(),
+            }
+          : null,
+      };
+
+      if (isCompleted) completedCourses.push(entry);
+      else inProgressCourses.push(entry);
+    }
+
+    return {
+      stats: {
+        completedCoursesCount: completedCourses.length,
+        inProgressCoursesCount: inProgressCourses.length,
+        certificatesCount: certificates.filter((c) => !c.revokedAt).length,
+        watchedLessonsCount,
+        averageQuizScorePercent:
+          quizCountAll > 0 ? Math.round((quizSumAll / quizCountAll) * 10) / 10 : null,
+      },
+      byInstructor: Array.from(byInstructorMap.values())
+        .sort((a, b) => b.certificatesCount - a.certificatesCount)
+        .map((r) => ({
+          instructorId: r.instructorId,
+          instructorName: r.instructorName,
+          specialtyAr: r.specialtyAr,
+          specialtyEn: r.specialtyEn,
+          certificatesCount: r.certificatesCount,
+          courseTitlesAr: Array.from(r.courseTitlesAr),
+          courseTitlesEn: Array.from(r.courseTitlesEn),
+        })),
+      completedCourses,
+      inProgressCourses,
+      certificates: certificates.map((c) => ({
+        id: c.id,
+        serialCode: c.serialCode,
+        publicDisplayMode: c.publicDisplayMode,
+        issuedAt: c.issuedAt.toISOString(),
+        revokedAt: c.revokedAt ? c.revokedAt.toISOString() : null,
+        course: {
+          id: c.course.id,
+          slug: c.course.slug,
+          titleAr: c.course.titleAr,
+          titleEn: c.course.titleEn,
+        },
+        instructorId: c.course.instructor?.id ?? null,
+        instructorName: c.course.instructor?.user?.fullName ?? null,
+      })),
+    };
   }
 
   async getSignedDownloadUrl(certificateId: string, actor: AuthenticatedUser) {

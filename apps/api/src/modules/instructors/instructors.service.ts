@@ -13,6 +13,10 @@ import { buildPaginatedMeta } from '../../common/dto/pagination-query.dto';
 import { AppException } from '../../common/exceptions/app.exception';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import type { AuthenticatedUser } from '../auth/interfaces/auth-user.interface';
+import {
+  buildInstructor360Analytics,
+  getBatchedInstructorBadges,
+} from './instructor-analytics.helper';
 import type {
   AnswerStudentQuestionDto,
   AskStudentQuestionDto,
@@ -83,7 +87,76 @@ export class InstructorsService {
       this.prisma.instructor.count({ where }),
     ]);
 
-    return { items, meta: buildPaginatedMeta(total, query.page, query.limit) };
+    const badgeMap = await getBatchedInstructorBadges(
+      this.prisma,
+      items.map((item) => item.id),
+    );
+
+    return {
+      items: items.map((item) => ({
+        ...item,
+        metrics: badgeMap.get(item.id) ?? {
+          studentsCount: 0,
+          certificatesIssuedCount: 0,
+          certifiedStudentsCount: 0,
+          averageCourseRating: null,
+          courseReviewsCount: 0,
+        },
+      })),
+      meta: buildPaginatedMeta(total, query.page, query.limit),
+    };
+  }
+
+  async getMySummary(actor: AuthenticatedUser, studentSearch?: string) {
+    const profile = await this.getInstructorByUserIdOrThrow(actor.userId);
+    const analytics = await buildInstructor360Analytics(this.prisma, profile.id, {
+      mode: 'self',
+      studentSearch,
+    });
+    if (!analytics) {
+      throw new AppException({
+        code: 'INSTRUCTOR_NOT_FOUND',
+        title: 'Instructor Profile Not Found',
+        detail: 'No active instructor profile is linked to your account.',
+        status: HttpStatus.NOT_FOUND,
+      });
+    }
+    return analytics;
+  }
+
+  async getAdminInstructor360(instructorOrUserId: string, studentSearch?: string) {
+    const existing =
+      (await this.prisma.instructor.findUnique({
+        where: { id: instructorOrUserId },
+        select: { id: true },
+      })) ??
+      (await this.prisma.instructor.findUnique({
+        where: { userId: instructorOrUserId },
+        select: { id: true },
+      }));
+
+    if (!existing) {
+      throw new AppException({
+        code: 'INSTRUCTOR_NOT_FOUND',
+        title: 'Instructor Not Found',
+        detail: 'The requested instructor profile does not exist.',
+        status: HttpStatus.NOT_FOUND,
+      });
+    }
+
+    const analytics = await buildInstructor360Analytics(this.prisma, existing.id, {
+      mode: 'admin',
+      studentSearch,
+    });
+    if (!analytics) {
+      throw new AppException({
+        code: 'INSTRUCTOR_NOT_FOUND',
+        title: 'Instructor Not Found',
+        detail: 'The requested instructor profile does not exist.',
+        status: HttpStatus.NOT_FOUND,
+      });
+    }
+    return analytics;
   }
 
   async getById(id: string) {

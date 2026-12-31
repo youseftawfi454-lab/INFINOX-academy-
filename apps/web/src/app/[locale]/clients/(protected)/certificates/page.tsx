@@ -1,58 +1,69 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import {
   Award,
-  Check,
+  BookOpen,
+  CheckCircle2,
+  Clock,
   Copy,
   Download,
   ExternalLink,
   ShieldCheck,
+  Star,
 } from 'lucide-react';
-import { PortalCardSkeleton, StatusBadge } from '@/portals/shared/PortalLayoutPrimitives';
+import { CertificateBadgeReveal } from '@/components/certificates/CertificateBadgeReveal';
+import { CourseReviewWidget } from '@/components/reviews/CourseReviewWidget';
+import { AnimatedCheckmark } from '@/components/ui/AnimatedCheckmark';
 import { EmptyState, ProblemAlert } from '@/components/ui/StateBlocks';
-import { clientsApi } from '@/portals/clients/api';
-import { useClientAuth } from '@/portals/clients/auth-context';
-import type { ClientCertificateRecord } from '@/portals/clients/types';
 import type { SupportedLocale } from '@/lib/i18n/locale-context';
 import { isSafeHttpUrl } from '@/lib/security/safe-text';
+import { clientsApi } from '@/portals/clients/api';
+import { useClientAuth } from '@/portals/clients/auth-context';
+import type { ClientAchievementsResponse } from '@/portals/clients/types';
+import { KpiCard, PortalCardSkeleton, StatusBadge } from '@/portals/shared/PortalLayoutPrimitives';
+
+type AchievementTab = 'certificates' | 'completed' | 'in_progress';
 
 export default function ClientCertificatesPage() {
   const params = useParams<{ locale: string }>();
   const locale: SupportedLocale = params?.locale === 'en' ? 'en' : 'ar';
   const isAr = locale === 'ar';
+  const shouldReduceMotion = Boolean(useReducedMotion());
   const { user, refreshSession } = useClientAuth();
 
-  const [certs, setCerts] = useState<ClientCertificateRecord[]>([]);
+  const [data, setData] = useState<ClientAchievementsResponse | null>(null);
+  const [tab, setTab] = useState<AchievementTab>('certificates');
   const [privacyModeOverride, setPrivacyModeOverride] = useState<'FULL_NAME' | 'FIRST_NAME_INITIAL' | null>(null);
   const [savingPrivacy, setSavingPrivacy] = useState(false);
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
+  const [openReviewCourseId, setOpenReviewCourseId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<unknown>(null);
 
   const privacyMode: 'FULL_NAME' | 'FIRST_NAME_INITIAL' =
     privacyModeOverride ?? user?.certificateDisplayMode ?? 'FULL_NAME';
 
-  useEffect(() => {
-    let active = true;
-    clientsApi
-      .listMyCertificates()
-      .then((list) => {
-        if (active) setCerts(Array.isArray(list) ? list : []);
-      })
-      .catch((err) => {
-        if (active) setError(err);
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
+  const loadAchievements = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await clientsApi.getMyAchievements();
+      setData(res);
+    } catch (err) {
+      setError(err);
+    } finally {
+      setLoading(false);
+    }
   }, []);
+
+  useEffect(() => {
+    void loadAchievements();
+  }, [loadAchievements]);
 
   const handlePrivacyToggle = async (mode: 'FULL_NAME' | 'FIRST_NAME_INITIAL') => {
     setSavingPrivacy(true);
@@ -101,19 +112,100 @@ export default function ClientCertificatesPage() {
     }
   };
 
+  const stats = data?.stats;
+  const certs = data?.certificates ?? [];
+  const byInstructor = data?.byInstructor ?? [];
+  const completedCourses = data?.completedCourses ?? [];
+  const inProgressCourses = data?.inProgressCourses ?? [];
+
   return (
     <div className="space-y-6">
       <div className="space-y-1">
         <h2 className="text-xl font-bold text-portal-ink flex items-center gap-2">
           <Award className="h-5 w-5 text-gold-cta" />
-          <span>{isAr ? 'الشهادات المعتمدة والتحقق العام' : 'Certified Credentials'}</span>
+          <span>{isAr ? 'إنجازاتي وشهاداتي' : 'My Achievements & Certificates'}</span>
         </h2>
         <p className="text-xs text-portal-secondary">
           {isAr
-            ? 'حمّل شهاداتك بصيغة PDF أو شارك رابط التحقق العام مع أصحاب العمل أو الجهات المهتمة.'
-            : 'Download your signed certificate PDFs or share your public QR verification URL.'}
+            ? 'تابع كورساتك المكتملة وقيد التقدم، واعرف عدد الشهادات التي حصلت عليها من كل محاضر، وشارك رابط التحقق العام.'
+            : 'Track completed and in-progress courses, see certificates awarded by each instructor, and share your public verification URL.'}
         </p>
       </div>
+
+      {/* Top KPI Strip */}
+      {stats ? (
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+          <KpiCard
+            label={isAr ? 'الكورسات المكتملة' : 'Completed Courses'}
+            value={stats.completedCoursesCount}
+            icon={CheckCircle2}
+            accent="emerald"
+            ltrValue
+          />
+          <KpiCard
+            label={isAr ? 'قيد التقدم' : 'In Progress'}
+            value={stats.inProgressCoursesCount}
+            icon={Clock}
+            accent="copper"
+            ltrValue
+          />
+          <KpiCard
+            label={isAr ? 'الشهادات الحاصل عليها' : 'Certificates Earned'}
+            value={stats.certificatesCount}
+            icon={Award}
+            accent="gold"
+            ltrValue
+          />
+          <KpiCard
+            label={isAr ? 'الدروس المشاهدة' : 'Lessons Watched'}
+            value={stats.watchedLessonsCount}
+            icon={BookOpen}
+            accent="neutral"
+            ltrValue
+          />
+          <KpiCard
+            label={isAr ? 'متوسط الاختبارات' : 'Avg Quiz Score'}
+            value={
+              stats.averageQuizScorePercent !== null
+                ? `${Math.round(stats.averageQuizScorePercent)}%`
+                : '—'
+            }
+            icon={Star}
+            accent="gold"
+            ltrValue
+          />
+        </div>
+      ) : null}
+
+      {/* Certificates by Instructor Strip */}
+      {byInstructor.length > 0 ? (
+        <section className="rounded-card border border-portal-border bg-portal-card p-5 space-y-3">
+          <h3 className="text-sm font-bold text-portal-ink">
+            {isAr ? 'الشهادات حسب المحاضر' : 'Certificates by Instructor'}
+          </h3>
+          <div className="flex flex-wrap gap-2.5">
+            {byInstructor.map((row, idx) => (
+              <CertificateBadgeReveal
+                key={row.instructorId}
+                index={idx}
+                sheen
+                className="rounded-cta border border-gold-cta/40 bg-gold-cta/10 px-3.5 py-2 text-xs"
+              >
+                <span className="inline-flex items-center gap-1.5">
+                  <Award className="h-3.5 w-3.5 text-gold-cta shrink-0" />
+                  <span className="font-bold text-portal-ink">{row.instructorName}</span>
+                  <span className="text-portal-muted">•</span>
+                  <span className="font-bold text-gold-cta">
+                    {isAr
+                      ? `${row.certificatesCount} شهادة`
+                      : `${row.certificatesCount} certificates`}
+                  </span>
+                </span>
+              </CertificateBadgeReveal>
+            ))}
+          </div>
+        </section>
+      ) : null}
 
       {/* Privacy Toggle Card */}
       <section className="rounded-card border border-portal-border bg-portal-card p-5 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
@@ -157,86 +249,367 @@ export default function ClientCertificatesPage() {
         </div>
       </section>
 
+      {/* Tabs */}
+      <div className="flex flex-wrap gap-2 border-b border-portal-border pb-3">
+        {[
+          {
+            key: 'certificates' as const,
+            label: isAr
+              ? `الشهادات الحاصل عليها (${certs.length})`
+              : `Earned Certificates (${certs.length})`,
+          },
+          {
+            key: 'completed' as const,
+            label: isAr
+              ? `الكورسات المكتملة 100% (${completedCourses.length})`
+              : `Completed Courses (${completedCourses.length})`,
+          },
+          {
+            key: 'in_progress' as const,
+            label: isAr
+              ? `الكورسات قيد التقدم (${inProgressCourses.length})`
+              : `In Progress (${inProgressCourses.length})`,
+          },
+        ].map((item) => (
+          <button
+            key={item.key}
+            type="button"
+            onClick={() => setTab(item.key)}
+            className={`inline-flex h-9 items-center rounded-cta border px-3.5 text-xs font-bold transition-colors ${
+              tab === item.key
+                ? 'border-gold-cta bg-gold-cta text-ink-onGold'
+                : 'border-portal-border bg-portal-card text-portal-secondary hover:text-portal-ink'
+            }`}
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
+
       <ProblemAlert error={error} />
 
       {loading ? (
-        <PortalCardSkeleton rows={2} />
-      ) : certs.length === 0 ? (
-        <EmptyState
-          title={isAr ? 'لا توجد شهادات مصدرة بعد' : 'No certificates issued yet'}
-          description={
-            isAr
-              ? 'أكمل دروس أي دورة واجتز اختبارها النهائي بنجاح لتصدر شهادتك المعتمدة تلقائياً هنا.'
-              : 'Complete a course and pass its final exam to receive your verified certificate here.'
-          }
-        />
+        <PortalCardSkeleton rows={3} />
       ) : (
-        <div className="grid gap-5 md:grid-cols-2">
-          {certs.map((cert) => {
-            const revoked = Boolean(cert.revokedAt) || cert.status === 'REVOKED';
-            const title = isAr
-              ? cert.course?.titleAr ?? cert.courseTitleAr ?? ''
-              : cert.course?.titleEn ?? cert.courseTitleEn ?? '';
+        <AnimatePresence mode="wait" initial={false}>
+          {tab === 'certificates' ? (
+            <motion.div
+              key="achievements-certificates"
+              initial={shouldReduceMotion ? false : { opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: -8 }}
+              transition={{ duration: shouldReduceMotion ? 0 : 0.22 }}
+            >
+              {certs.length === 0 ? (
+                <EmptyState
+                  title={isAr ? 'لا توجد شهادات مصدرة بعد' : 'No certificates issued yet'}
+                  description={
+                    isAr
+                      ? 'أكمل دروس أي كورس واجتز اختباره النهائي بنجاح لتصدر شهادتك المعتمدة تلقائيًا هنا.'
+                      : 'Complete a course and pass its final exam to receive your verified certificate here.'
+                  }
+                />
+              ) : (
+                <div className="grid gap-5 md:grid-cols-2">
+                  {certs.map((cert, idx) => {
+                    const revoked = Boolean(cert.revokedAt) || cert.status === 'REVOKED';
+                    const title = isAr
+                      ? cert.course?.titleAr ?? cert.courseTitleAr ?? ''
+                      : cert.course?.titleEn ?? cert.courseTitleEn ?? '';
+                    const instructorName =
+                      cert.instructorName ?? cert.course?.instructor?.user?.fullName ?? null;
 
-            return (
-              <article
-                key={cert.id}
-                className="flex flex-col justify-between rounded-card border border-portal-border bg-portal-card p-5 space-y-4"
-              >
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <span dir="ltr" className="font-mono text-xs font-bold text-gold-cta">
-                      {cert.serialCode}
-                    </span>
-                    <StatusBadge status={revoked ? 'REVOKED' : 'VALID'} />
-                  </div>
-                  <h3 className="text-base font-bold text-portal-ink">{title}</h3>
-                  <p dir="ltr" className="font-mono text-[11px] text-portal-muted">
-                    {new Date(cert.issuedAt).toLocaleDateString(isAr ? 'ar-AE' : 'en-US')}
-                  </p>
+                    return (
+                      <motion.article
+                        key={cert.id}
+                        initial={shouldReduceMotion ? false : { opacity: 0, y: 14, scale: 0.98 }}
+                        animate={{ opacity: 1, y: 0, scale: 1 }}
+                        transition={
+                          shouldReduceMotion
+                            ? { duration: 0 }
+                            : { type: 'spring', stiffness: 320, damping: 26, delay: Math.min(idx * 0.06, 0.36) }
+                        }
+                        className="flex flex-col justify-between rounded-card border border-portal-border bg-portal-card p-5 space-y-4 transition-colors hover:border-gold-cta/50"
+                      >
+                        <div className="space-y-2.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span dir="ltr" className="font-mono text-xs font-bold text-gold-cta">
+                              {cert.serialCode}
+                            </span>
+                            <CertificateBadgeReveal index={idx} sheen={!revoked}>
+                              <StatusBadge status={revoked ? 'REVOKED' : 'VALID'} />
+                            </CertificateBadgeReveal>
+                          </div>
+                          <h3 className="text-base font-bold text-portal-ink">{title}</h3>
+                          {instructorName ? (
+                            <p className="text-xs text-portal-secondary">
+                              {isAr ? 'المحاضر: ' : 'Instructor: '}
+                              <span className="font-semibold text-portal-ink">{instructorName}</span>
+                            </p>
+                          ) : null}
+                          <p dir="ltr" className="font-mono text-[11px] text-portal-muted">
+                            {new Date(cert.issuedAt).toLocaleDateString(isAr ? 'ar-AE' : 'en-US')}
+                          </p>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2 border-t border-portal-border pt-4">
+                          <button
+                            type="button"
+                            disabled={revoked || downloadingId === cert.id}
+                            onClick={() => void handleDownloadPdf(cert.id)}
+                            className="inline-flex h-9 items-center gap-1.5 rounded-cta bg-gold-cta px-4 text-xs font-bold text-ink-onGold hover:bg-gold-hover disabled:opacity-50"
+                          >
+                            <Download className="h-3.5 w-3.5" />
+                            <span>{isAr ? 'تحميل / معاينة PDF' : 'Download PDF'}</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => void handleCopyVerifyLink(cert.serialCode)}
+                            className="inline-flex h-9 items-center gap-1.5 rounded-cta border border-portal-border bg-portal-elevated px-3.5 text-xs font-semibold text-portal-ink hover:border-gold-cta"
+                          >
+                            <AnimatePresence mode="wait" initial={false}>
+                              {copiedCode === cert.serialCode ? (
+                                <motion.span
+                                  key="copied"
+                                  initial={shouldReduceMotion ? false : { opacity: 0, scale: 0.8 }}
+                                  animate={{ opacity: 1, scale: 1 }}
+                                  exit={{ opacity: 0, scale: 0.8 }}
+                                  transition={{ duration: 0.14 }}
+                                  className="inline-flex items-center gap-1.5 text-emerald-400"
+                                >
+                                  <AnimatedCheckmark completed pulse className="h-3.5 w-3.5" />
+                                  <span>{isAr ? 'تم النسخ' : 'Copied'}</span>
+                                </motion.span>
+                              ) : (
+                                <motion.span
+                                  key="copy"
+                                  initial={shouldReduceMotion ? false : { opacity: 0 }}
+                                  animate={{ opacity: 1 }}
+                                  exit={{ opacity: 0 }}
+                                  transition={{ duration: 0.12 }}
+                                  className="inline-flex items-center gap-1.5"
+                                >
+                                  <Copy className="h-3.5 w-3.5" />
+                                  <span>{isAr ? 'نسخ رابط التحقق' : 'Copy Verify Link'}</span>
+                                </motion.span>
+                              )}
+                            </AnimatePresence>
+                          </button>
+
+                          <Link
+                            href={`/${locale}/verify/${encodeURIComponent(cert.serialCode)}`}
+                            className="inline-flex h-9 items-center gap-1.5 rounded-cta border border-copper-core/50 px-3 text-xs font-semibold text-portal-accentInk hover:border-gold-cta"
+                          >
+                            <ExternalLink className="h-3.5 w-3.5" />
+                            <span>{isAr ? 'التحقق' : 'Verify'}</span>
+                          </Link>
+                        </div>
+                      </motion.article>
+                    );
+                  })}
                 </div>
+              )}
+            </motion.div>
+          ) : tab === 'completed' ? (
+            <motion.div
+              key="achievements-completed"
+              initial={shouldReduceMotion ? false : { opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: -8 }}
+              transition={{ duration: shouldReduceMotion ? 0 : 0.22 }}
+            >
+              {completedCourses.length === 0 ? (
+                <EmptyState
+                  title={isAr ? 'لم تُكمل أي كورس بعد' : 'No completed courses yet'}
+                  description={
+                    isAr
+                      ? 'واصل متابعة دروسك للوصول إلى نسبة 100% والحصول على شهادة معتمدة.'
+                      : 'Keep finishing your lessons to reach 100% and unlock your certificate.'
+                  }
+                />
+              ) : (
+                <div className="space-y-4">
+                  {completedCourses.map((course, idx) => {
+                    const reviewOpen = openReviewCourseId === course.courseId;
+                    return (
+                      <motion.article
+                        key={course.courseId}
+                        initial={shouldReduceMotion ? false : { opacity: 0, y: 12 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        transition={
+                          shouldReduceMotion
+                            ? { duration: 0 }
+                            : { duration: 0.28, delay: Math.min(idx * 0.05, 0.3) }
+                        }
+                        className="rounded-card border border-portal-border bg-portal-card p-5 space-y-4"
+                      >
+                        <div className="flex flex-wrap items-start justify-between gap-4">
+                          <div className="space-y-1.5">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <AnimatedCheckmark
+                                completed
+                                pulse={idx === 0}
+                                className="h-4 w-4 text-emerald-400"
+                              />
+                              <Link
+                                href={`/${locale}/clients/courses/${encodeURIComponent(course.slug)}`}
+                                className="text-base font-bold text-portal-ink hover:text-gold-cta hover:underline"
+                              >
+                                {isAr ? course.titleAr : course.titleEn}
+                              </Link>
+                              {course.certificateSerialCode ? (
+                                <CertificateBadgeReveal
+                                  index={idx}
+                                  sheen
+                                  className="inline-flex items-center gap-1 rounded border border-emerald-500/40 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold text-emerald-400"
+                                >
+                                  <Award className="h-3 w-3 shrink-0" />
+                                  <span>{isAr ? 'شهادة معتمدة' : 'Certified'}</span>
+                                </CertificateBadgeReveal>
+                              ) : null}
+                            </div>
+                            <p className="text-xs text-portal-secondary">
+                              {course.instructorName
+                                ? `${isAr ? 'المحاضر: ' : 'Instructor: '}${course.instructorName} • `
+                                : ''}
+                              {course.completedAt
+                                ? `${isAr ? 'تاريخ الإكمال: ' : 'Completed: '}${course.completedAt.slice(0, 10)}`
+                                : ''}
+                              {course.quizAveragePercent !== null
+                                ? ` • ${isAr ? 'متوسط الاختبار: ' : 'Quiz avg: '}${Math.round(course.quizAveragePercent)}%`
+                                : ''}
+                            </p>
+                          </div>
 
-                <div className="flex flex-wrap items-center gap-2 border-t border-portal-border pt-4">
-                  <button
-                    type="button"
-                    disabled={revoked || downloadingId === cert.id}
-                    onClick={() => void handleDownloadPdf(cert.id)}
-                    className="inline-flex h-9 items-center gap-1.5 rounded-cta bg-gold-cta px-4 text-xs font-bold text-ink-onGold hover:bg-gold-hover disabled:opacity-50"
-                  >
-                    <Download className="h-3.5 w-3.5" />
-                    <span>{isAr ? 'تحميل / معاينة PDF' : 'Download PDF'}</span>
-                  </button>
+                          <div className="flex flex-wrap items-center gap-2">
+                            {course.certificateSerialCode ? (
+                              <Link
+                                href={`/${locale}/verify/${encodeURIComponent(course.certificateSerialCode)}`}
+                                className="inline-flex h-8 items-center gap-1 rounded-cta border border-gold-cta/50 px-3 text-xs font-semibold text-gold-cta hover:bg-gold-cta hover:text-ink-onGold"
+                              >
+                                <ExternalLink className="h-3.5 w-3.5" />
+                                <span>{isAr ? 'عرض الشهادة' : 'Verify Cert'}</span>
+                              </Link>
+                            ) : null}
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setOpenReviewCourseId(reviewOpen ? null : course.courseId)
+                              }
+                              className="inline-flex h-8 items-center gap-1 rounded-cta border border-portal-border bg-portal-elevated px-3 text-xs font-semibold text-portal-ink hover:border-gold-cta"
+                            >
+                              <Star className={`h-3.5 w-3.5 ${course.myReview ? 'fill-gold-cta text-gold-cta' : ''}`} />
+                              <span>
+                                {course.myReview
+                                  ? isAr
+                                    ? `تقييمك (${course.myReview.rating}/5)`
+                                    : `Your Rating (${course.myReview.rating}/5)`
+                                  : isAr
+                                    ? 'قيّم الكورس'
+                                    : 'Rate Course'}
+                              </span>
+                            </button>
+                          </div>
+                        </div>
 
-                  <button
-                    type="button"
-                    onClick={() => void handleCopyVerifyLink(cert.serialCode)}
-                    className="inline-flex h-9 items-center gap-1.5 rounded-cta border border-portal-border bg-portal-elevated px-3.5 text-xs font-semibold text-portal-ink hover:border-gold-cta"
-                  >
-                    {copiedCode === cert.serialCode ? (
-                      <>
-                        <Check className="h-3.5 w-3.5 text-emerald-400" />
-                        <span>{isAr ? 'تم النسخ' : 'Copied'}</span>
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="h-3.5 w-3.5" />
-                        <span>{isAr ? 'نسخ رابط التحقق' : 'Copy Verify Link'}</span>
-                      </>
-                    )}
-                  </button>
-
-                  <Link
-                    href={`/${locale}/verify/${encodeURIComponent(cert.serialCode)}`}
-                    className="inline-flex h-9 items-center gap-1.5 rounded-cta border border-copper-core/50 px-3 text-xs font-semibold text-portal-accentInk hover:border-gold-cta"
-                  >
-                    <ExternalLink className="h-3.5 w-3.5" />
-                    <span>{isAr ? 'التحقق' : 'Verify'}</span>
-                  </Link>
+                        {reviewOpen ? (
+                          <CourseReviewWidget
+                            courseId={course.courseId}
+                            locale={locale}
+                            compact
+                            onSaved={() => {
+                              void loadAchievements();
+                            }}
+                          />
+                        ) : null}
+                      </motion.article>
+                    );
+                  })}
                 </div>
-              </article>
-            );
-          })}
-        </div>
+              )}
+            </motion.div>
+          ) : (
+            <motion.div
+              key="achievements-in-progress"
+              initial={shouldReduceMotion ? false : { opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, y: -8 }}
+              transition={{ duration: shouldReduceMotion ? 0 : 0.22 }}
+            >
+              {inProgressCourses.length === 0 ? (
+                <EmptyState
+                  title={isAr ? 'لا توجد كورسات قيد التقدم حاليًا' : 'No courses in progress'}
+                  description={
+                    isAr
+                      ? 'تصفّح الكورسات المتاحة وابدأ رحلتك التعليمية الآن.'
+                      : 'Explore the course catalog to start learning.'
+                  }
+                />
+              ) : (
+                <div className="grid gap-4 md:grid-cols-2">
+                  {inProgressCourses.map((course, idx) => {
+                    const pct = Math.max(0, Math.min(100, Math.round(course.progressPercent)));
+                    return (
+                      <motion.article
+                        key={course.courseId}
+                        initial={shouldReduceMotion ? false : { opacity: 0, y: 12 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        transition={
+                          shouldReduceMotion
+                            ? { duration: 0 }
+                            : { duration: 0.28, delay: Math.min(idx * 0.05, 0.3) }
+                        }
+                        className="flex flex-col justify-between rounded-card border border-portal-border bg-portal-card p-5 space-y-4"
+                      >
+                        <div className="space-y-2">
+                          <div className="flex items-start justify-between gap-2">
+                            <h3 className="text-sm font-bold text-portal-ink">
+                              {isAr ? course.titleAr : course.titleEn}
+                            </h3>
+                            <span dir="ltr" className="font-mono text-xs font-bold text-gold-cta">
+                              {pct}%
+                            </span>
+                          </div>
+                          {course.instructorName ? (
+                            <p className="text-xs text-portal-secondary">
+                              {isAr ? 'المحاضر: ' : 'Instructor: '}
+                              <span className="font-semibold text-portal-ink">{course.instructorName}</span>
+                            </p>
+                          ) : null}
+                          <div className="h-2 w-full overflow-hidden rounded-full bg-portal-border">
+                            <motion.div
+                              initial={shouldReduceMotion ? false : { width: 0 }}
+                              animate={{ width: `${pct}%` }}
+                              transition={
+                                shouldReduceMotion
+                                  ? { duration: 0 }
+                                  : { duration: 0.55, delay: Math.min(idx * 0.06, 0.25), ease: [0.16, 1, 0.3, 1] }
+                              }
+                              className="h-full rounded-full bg-gold-cta"
+                            />
+                          </div>
+                          <p className="text-[11px] text-portal-muted">
+                            {isAr
+                              ? `${course.completedLessonsCount} من ${course.totalLessonsCount} درس مكتمل`
+                              : `${course.completedLessonsCount} of ${course.totalLessonsCount} lessons completed`}
+                          </p>
+                        </div>
+
+                        <Link
+                          href={`/${locale}/clients/courses/${encodeURIComponent(course.slug)}`}
+                          className="inline-flex h-9 items-center justify-center rounded-cta bg-gold-cta px-4 text-xs font-bold text-ink-onGold hover:bg-gold-hover"
+                        >
+                          {isAr ? 'متابعة التعلم' : 'Continue Learning'}
+                        </Link>
+                      </motion.article>
+                    );
+                  })}
+                </div>
+              )}
+            </motion.div>
+          )}
+        </AnimatePresence>
       )}
     </div>
   );

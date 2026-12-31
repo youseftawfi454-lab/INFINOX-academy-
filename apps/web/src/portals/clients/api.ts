@@ -4,6 +4,7 @@ import type {
   ActiveVideoSessionItem,
   BookListItem,
   BookSignedAccessResponse,
+  ClientAchievementsResponse,
   ClientAnnouncementRecord,
   ClientCertificateDownloadResponse,
   ClientCertificateRecord,
@@ -11,6 +12,7 @@ import type {
   ClientCourseLevel,
   ClientCourseListItem,
   ClientCourseReviewRecord,
+  ClientCourseReviewState,
   ClientFxboSsoCallbackResponse,
   ClientFxboStatusResponse,
   ClientFxboUpgradeResponse,
@@ -310,6 +312,9 @@ export const clientsApi = {
       `/certificates/${encodeURIComponent(certificateId)}/download`,
     ),
 
+  getMyAchievements: () =>
+    clientHttpClient.request<ClientAchievementsResponse>('/certificates/me/achievements'),
+
   updateCertificateDisplayMode: (mode: 'FULL_NAME' | 'FIRST_NAME_INITIAL') =>
     clientHttpClient.request<{ certificateDisplayMode: 'FULL_NAME' | 'FIRST_NAME_INITIAL' }>(
       '/users/me',
@@ -445,6 +450,17 @@ export const clientsApi = {
     clientHttpClient.request<ClientCourseReviewRecord>(
       `/reviews/courses/${encodeURIComponent(courseId)}`,
       { method: 'POST', body: payload },
+    ),
+
+  getMyCourseReview: (courseId: string) =>
+    clientHttpClient.request<ClientCourseReviewState>(
+      `/reviews/courses/${encodeURIComponent(courseId)}/me`,
+    ),
+
+  upsertMyCourseReview: (courseId: string, payload: { rating: number; comment?: string }) =>
+    clientHttpClient.request<{ id: string; rating: number; comment: string | null; status: 'PENDING' | 'APPROVED' | 'HIDDEN' }>(
+      `/reviews/courses/${encodeURIComponent(courseId)}/me`,
+      { method: 'PUT', body: payload },
     ),
 
   createInstructorRating: (

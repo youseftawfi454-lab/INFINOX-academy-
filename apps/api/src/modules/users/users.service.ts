@@ -14,6 +14,10 @@ import { buildPaginatedMeta } from '../../common/dto/pagination-query.dto';
 import { AppException } from '../../common/exceptions/app.exception';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import type { AuthenticatedUser } from '../auth/interfaces/auth-user.interface';
+import {
+  buildInstructor360Analytics,
+  type Instructor360Analytics,
+} from '../instructors/instructor-analytics.helper';
 import type {
   AdminAssignRoleDto,
   AdminListUsersQueryDto,
@@ -472,6 +476,7 @@ export class UsersService {
       videoIncidents,
       sentNotifications,
       auditActivity,
+      courseReviews,
     ] = await Promise.all([
       this.prisma.accountTier.findMany({
         where: { isActive: true },
@@ -489,7 +494,19 @@ export class UsersService {
           lastAccessedAt: true,
           completedAt: true,
           course: {
-            select: { id: true, slug: true, titleAr: true, titleEn: true, requiredTier: true },
+            select: {
+              id: true,
+              slug: true,
+              titleAr: true,
+              titleEn: true,
+              requiredTier: true,
+              instructor: {
+                select: {
+                  id: true,
+                  user: { select: { fullName: true } },
+                },
+              },
+            },
           },
         },
       }),
@@ -558,7 +575,21 @@ export class UsersService {
           issuedAt: true,
           revokedAt: true,
           revokeReason: true,
-          course: { select: { id: true, titleAr: true, titleEn: true } },
+          course: {
+            select: {
+              id: true,
+              titleAr: true,
+              titleEn: true,
+              instructor: {
+                select: {
+                  id: true,
+                  specialtyAr: true,
+                  specialtyEn: true,
+                  user: { select: { fullName: true } },
+                },
+              },
+            },
+          },
         },
       }),
       this.prisma.loyaltyPointLedger.aggregate({
@@ -651,96 +682,76 @@ export class UsersService {
           createdAt: true,
         },
       }),
+      this.prisma.courseReview.findMany({
+        where: { studentUserId: targetId },
+        orderBy: { createdAt: 'desc' },
+        take: 50,
+        select: {
+          id: true,
+          rating: true,
+          comment: true,
+          status: true,
+          createdAt: true,
+          updatedAt: true,
+          course: { select: { id: true, slug: true, titleAr: true, titleEn: true } },
+        },
+      }),
     ]);
 
-    let instructorSummary: {
-      profile: NonNullable<typeof user.instructorProfile>;
-      courses: Array<{
-        id: string;
-        slug: string;
-        titleAr: string;
-        titleEn: string;
-        publishStatus: string;
-        requiredTier: string;
-        studentsCount: number;
-      }>;
-      liveSessionsCount: number;
-      pendingEssayAttemptsCount: number;
-      pendingEssayAttempts: Array<{
-        id: string;
-        submittedAt: Date | null;
-        quizTitleAr: string;
-        quizTitleEn: string;
-        studentId: string;
-        studentName: string;
-      }>;
-      ratingAvg: number | null;
-      ratingCount: number;
-    } | null = null;
+    let instructorSummary: Instructor360Analytics | null = null;
 
     if (user.instructorProfile) {
-      const instructorId = user.instructorProfile.id;
-      const [courses, liveSessionsCount, pendingEssays, ratingAgg] = await Promise.all([
-        this.prisma.course.findMany({
-          where: { instructorId },
-          orderBy: { createdAt: 'desc' },
-          select: {
-            id: true,
-            slug: true,
-            titleAr: true,
-            titleEn: true,
-            publishStatus: true,
-            requiredTier: true,
-            _count: { select: { enrollments: true } },
-          },
-        }),
-        this.prisma.liveSession.count({ where: { instructorId } }),
-        this.prisma.quizAttempt.findMany({
-          where: {
-            status: QuizAttemptStatus.PENDING_MANUAL_REVIEW,
-            quiz: { course: { instructorId } },
-          },
-          orderBy: { submittedAt: 'asc' },
-          take: 25,
-          select: {
-            id: true,
-            submittedAt: true,
-            quiz: { select: { titleAr: true, titleEn: true } },
-            user: { select: { id: true, fullName: true } },
-          },
-        }),
-        this.prisma.instructorRating.aggregate({
-          where: { instructorId },
-          _avg: { rating: true },
-          _count: { rating: true },
-        }),
-      ]);
-
-      instructorSummary = {
-        profile: user.instructorProfile,
-        courses: courses.map((c) => ({
-          id: c.id,
-          slug: c.slug,
-          titleAr: c.titleAr,
-          titleEn: c.titleEn,
-          publishStatus: c.publishStatus,
-          requiredTier: c.requiredTier,
-          studentsCount: c._count.enrollments,
-        })),
-        liveSessionsCount,
-        pendingEssayAttemptsCount: pendingEssays.length,
-        pendingEssayAttempts: pendingEssays.map((a) => ({
-          id: a.id,
-          submittedAt: a.submittedAt,
-          quizTitleAr: a.quiz.titleAr,
-          quizTitleEn: a.quiz.titleEn,
-          studentId: a.user.id,
-          studentName: a.user.fullName,
-        })),
-        ratingAvg: ratingAgg._avg.rating ? Number(ratingAgg._avg.rating.toFixed(2)) : null,
-        ratingCount: ratingAgg._count.rating,
-      };
+      instructorSummary = await buildInstructor360Analytics(
+        this.prisma,
+        user.instructorProfile.id,
+        { mode: 'admin' },
+      );
     }
+
+    const certificatesByInstructorMap = new Map<
+      string,
+      {
+        instructorId: string;
+        instructorName: string;
+        specialtyAr: string;
+        specialtyEn: string;
+        certificatesCount: number;
+        courseTitlesAr: Set<string>;
+        courseTitlesEn: Set<string>;
+      }
+    >();
+    for (const cert of certificates) {
+      if (cert.revokedAt) continue;
+      const inst = cert.course.instructor;
+      if (!inst) continue;
+      const existing = certificatesByInstructorMap.get(inst.id);
+      if (!existing) {
+        certificatesByInstructorMap.set(inst.id, {
+          instructorId: inst.id,
+          instructorName: inst.user.fullName,
+          specialtyAr: inst.specialtyAr,
+          specialtyEn: inst.specialtyEn,
+          certificatesCount: 1,
+          courseTitlesAr: new Set([cert.course.titleAr]),
+          courseTitlesEn: new Set([cert.course.titleEn]),
+        });
+      } else {
+        existing.certificatesCount += 1;
+        existing.courseTitlesAr.add(cert.course.titleAr);
+        existing.courseTitlesEn.add(cert.course.titleEn);
+      }
+    }
+    const certificatesByInstructor = Array.from(certificatesByInstructorMap.values())
+      .sort((a, b) => b.certificatesCount - a.certificatesCount)
+      .map((r) => ({
+        instructorId: r.instructorId,
+        instructorName: r.instructorName,
+        specialtyAr: r.specialtyAr,
+        specialtyEn: r.specialtyEn,
+        certificatesCount: r.certificatesCount,
+        courseTitlesAr: Array.from(r.courseTitlesAr),
+        courseTitlesEn: Array.from(r.courseTitlesEn),
+      }));
 
     const avgCompletion =
       enrollments.length > 0
@@ -797,10 +808,20 @@ export class UsersService {
         activeSessionsCount: activeRefreshSessions.length,
         openVideoIncidentsCount: videoIncidents.filter((i) => i.status === 'OPEN').length,
       },
-      enrollments,
+      enrollments: enrollments.map((e) => ({
+        ...e,
+        instructorId: e.course.instructor?.id ?? null,
+        instructorName: e.course.instructor?.user?.fullName ?? null,
+      })),
       sessionBookings,
       quizAttempts,
-      certificates,
+      certificates: certificates.map((c) => ({
+        ...c,
+        instructorId: c.course.instructor?.id ?? null,
+        instructorName: c.course.instructor?.user?.fullName ?? null,
+      })),
+      certificatesByInstructor,
+      courseReviews,
       loyalty: {
         balance: Math.max(0, loyaltyAgg._sum.pointsDelta ?? 0),
         ledger: loyaltyLedger,

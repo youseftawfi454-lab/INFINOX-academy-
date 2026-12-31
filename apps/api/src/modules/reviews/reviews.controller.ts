@@ -6,10 +6,12 @@ import {
   ParseUUIDPipe,
   Patch,
   Post,
+  Put,
   Query,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { PortalType } from '@prisma/client';
+import { RateLimit } from '../../common/throttler/redis-throttler.guard';
 import {
   AllowedPortals,
   CurrentUser,
@@ -51,10 +53,39 @@ export class ReviewsController {
     return this.reviewsService.listPublicInstructorRatings(instructorId, query);
   }
 
+  @Get('courses/:courseId/me')
+  @ApiBearerAuth()
+  @AllowedPortals(PortalType.CLIENTS)
+  @ApiOperation({ summary: 'Check review eligibility and fetch own course review' })
+  getMyCourseReview(
+    @Param('courseId', new ParseUUIDPipe({ version: '4' })) courseId: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.reviewsService.getMyCourseReview(courseId, user);
+  }
+
+  @Put('courses/:courseId/me')
+  @ApiBearerAuth()
+  @AllowedPortals(PortalType.CLIENTS)
+  @RateLimit({ limit: 10, windowSeconds: 60, scope: 'user' })
+  @ApiOperation({
+    summary: 'Create or update own 1-5 star course review (enrolled with progress only)',
+  })
+  upsertMyCourseReview(
+    @Param('courseId', new ParseUUIDPipe({ version: '4' })) courseId: string,
+    @Body() dto: CreateCourseReviewDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.reviewsService.upsertMyCourseReview(courseId, dto, user);
+  }
+
   @Post('courses/:courseId')
   @ApiBearerAuth()
   @AllowedPortals(PortalType.CLIENTS)
-  @ApiOperation({ summary: 'Submit a 1-5 star course review (enrolled students only, no duplicates)' })
+  @RateLimit({ limit: 10, windowSeconds: 60, scope: 'user' })
+  @ApiOperation({
+    summary: 'Submit a 1-5 star course review (enrolled students with progress only, no duplicates)',
+  })
   createCourseReview(
     @Param('courseId', new ParseUUIDPipe({ version: '4' })) courseId: string,
     @Body() dto: CreateCourseReviewDto,

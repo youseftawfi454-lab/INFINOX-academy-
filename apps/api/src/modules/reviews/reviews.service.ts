@@ -19,10 +19,10 @@ export class ReviewsService {
     private readonly auditLog: AuditLogService,
   ) {}
 
-  async createCourseReview(courseId: string, dto: CreateCourseReviewDto, actor: AuthenticatedUser) {
+  private async assertEligibleForCourseReview(courseId: string, userId: string) {
     const enrollment = await this.prisma.enrollment.findUnique({
-      where: { userId_courseId: { userId: actor.userId, courseId } },
-      select: { id: true },
+      where: { userId_courseId: { userId, courseId } },
+      select: { id: true, completedAt: true, progressPercent: true },
     });
     if (!enrollment) {
       throw new AppException({
@@ -32,6 +32,68 @@ export class ReviewsService {
         status: HttpStatus.FORBIDDEN,
       });
     }
+
+    const completedLessons = await this.prisma.lessonProgress.count({
+      where: {
+        userId,
+        isCompleted: true,
+        lesson: { module: { courseId } },
+      },
+    });
+    const hasProgress =
+      Boolean(enrollment.completedAt) ||
+      (enrollment.progressPercent ?? 0) >= 100 ||
+      completedLessons > 0;
+
+    if (!hasProgress) {
+      throw new AppException({
+        code: 'COURSE_PROGRESS_REQUIRED',
+        title: 'Progress Required',
+        detail: 'Complete at least one lesson in this course before submitting a review.',
+        status: HttpStatus.FORBIDDEN,
+      });
+    }
+  }
+
+  async getMyCourseReview(courseId: string, actor: AuthenticatedUser) {
+    const [review, enrollment, completedLessons] = await Promise.all([
+      this.prisma.courseReview.findUnique({
+        where: { courseId_studentUserId: { courseId, studentUserId: actor.userId } },
+        select: {
+          id: true,
+          courseId: true,
+          rating: true,
+          comment: true,
+          status: true,
+          createdAt: true,
+          updatedAt: true,
+        },
+      }),
+      this.prisma.enrollment.findUnique({
+        where: { userId_courseId: { userId: actor.userId, courseId } },
+        select: { id: true, completedAt: true, progressPercent: true },
+      }),
+      this.prisma.lessonProgress.count({
+        where: {
+          userId: actor.userId,
+          isCompleted: true,
+          lesson: { module: { courseId } },
+        },
+      }),
+    ]);
+
+    const eligible = Boolean(
+      enrollment &&
+        (Boolean(enrollment.completedAt) ||
+          (enrollment.progressPercent ?? 0) >= 100 ||
+          completedLessons > 0),
+    );
+
+    return { eligible, review };
+  }
+
+  async createCourseReview(courseId: string, dto: CreateCourseReviewDto, actor: AuthenticatedUser) {
+    await this.assertEligibleForCourseReview(courseId, actor.userId);
 
     const existing = await this.prisma.courseReview.findUnique({
       where: { courseId_studentUserId: { courseId, studentUserId: actor.userId } },
@@ -51,8 +113,46 @@ export class ReviewsService {
         courseId,
         studentUserId: actor.userId,
         rating: dto.rating,
-        comment: dto.comment?.trim() ?? null,
+        comment: dto.comment?.trim() || null,
         status: ReviewStatus.PENDING,
+      },
+    });
+  }
+
+  async upsertMyCourseReview(
+    courseId: string,
+    dto: CreateCourseReviewDto,
+    actor: AuthenticatedUser,
+  ) {
+    await this.assertEligibleForCourseReview(courseId, actor.userId);
+
+    const existing = await this.prisma.courseReview.findUnique({
+      where: { courseId_studentUserId: { courseId, studentUserId: actor.userId } },
+      select: { id: true, status: true },
+    });
+
+    if (!existing) {
+      return this.prisma.courseReview.create({
+        data: {
+          courseId,
+          studentUserId: actor.userId,
+          rating: dto.rating,
+          comment: dto.comment?.trim() || null,
+          status: ReviewStatus.PENDING,
+        },
+      });
+    }
+
+    // Prevent a student from self-unhiding a review moderated as HIDDEN.
+    const nextStatus =
+      existing.status === ReviewStatus.HIDDEN ? ReviewStatus.HIDDEN : ReviewStatus.PENDING;
+
+    return this.prisma.courseReview.update({
+      where: { id: existing.id },
+      data: {
+        rating: dto.rating,
+        comment: dto.comment?.trim() || null,
+        status: nextStatus,
       },
     });
   }

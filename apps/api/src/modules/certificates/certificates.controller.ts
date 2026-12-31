@@ -42,6 +42,17 @@ export class CertificatesController {
     return this.certsService.listMyCertificates(user);
   }
 
+  @Get('me/achievements')
+  @ApiBearerAuth()
+  @AllowedPortals(PortalType.CLIENTS)
+  @ApiOperation({
+    summary:
+      'Student achievements summary: completed/in-progress courses, certificates by instructor, and KPIs',
+  })
+  getMyAchievements(@CurrentUser() user: AuthenticatedUser) {
+    return this.certsService.getMyAchievements(user);
+  }
+
   @Get(':id/download')
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Issue signed expiring URL for own certificate PDF' })

@@ -47,6 +47,20 @@ export class InstructorsController {
 
   // ---------- Instructor Self Portal Endpoints (ordered before :id) ----------
 
+  @Get('me/summary')
+  @ApiBearerAuth()
+  @AllowedPortals(PortalType.INSTRUCTORS)
+  @Roles('INSTRUCTOR')
+  @ApiOperation({
+    summary: 'Self-scoped instructor performance summary, certificates by student, and approved reviews',
+  })
+  getMySummary(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query('search') search?: string,
+  ) {
+    return this.instructorsService.getMySummary(user, search);
+  }
+
   @Get('me/contracts')
   @ApiBearerAuth()
   @AllowedPortals(PortalType.INSTRUCTORS)
@@ -137,6 +151,21 @@ export class InstructorsController {
   @ApiOperation({ summary: 'Instructor attendance & punctuality compliance report (Admin Portal)' })
   getAttendanceReport(@Query() query: ListInstructorAttendanceQueryDto) {
     return this.instructorsService.getAdminAttendanceReport(query);
+  }
+
+  @Get('admin/:id/360')
+  @ApiBearerAuth()
+  @AllowedPortals(PortalType.ADMINISTRATION)
+  @Roles('SUPER_ADMIN', 'ACADEMY_MANAGER', 'SUPPORT_AGENT')
+  @ApiOperation({
+    summary:
+      'Full Instructor 360 profile: courses, KPIs, certificates by student, individual certs, and reviews',
+  })
+  getAdminInstructor360(
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Query('search') search?: string,
+  ) {
+    return this.instructorsService.getAdminInstructor360(id, search);
   }
 
   @Get('admin/questions')

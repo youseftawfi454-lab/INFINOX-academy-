@@ -249,6 +249,7 @@ jobs:
               --exclude='uploads/' \
               --exclude='backups/' \
               --exclude='video-storage/' \
+              --exclude='private-storage/' \
               --exclude='/node_modules' \
               dist-cpanel/api/ "${CPANEL_USER}@${CPANEL_HOST}:${API_DIR}/"
 
@@ -260,7 +261,8 @@ jobs:
             ssh "${SSH_OPTS_ARR[@]}" "${CPANEL_USER}@${CPANEL_HOST}" "
               set -e
               cd '${API_DIR}'
-              mkdir -p tmp
+              mkdir -p tmp private-storage
+              chmod 700 private-storage
               touch tmp/restart.txt
               if command -v pm2 >/dev/null 2>&1 && pm2 describe infinox-api >/dev/null 2>&1; then
                 echo '[INFO] Reloading PM2 process infinox-api...'
@@ -294,6 +296,7 @@ jobs:
               --exclude='uploads/' \
               --exclude='backups/' \
               --exclude='video-storage/' \
+              --exclude='private-storage/' \
               dist-cpanel/web/ "${CPANEL_USER}@${CPANEL_HOST}:${WEB_DIR}/"
             ssh "${SSH_OPTS_ARR[@]}" "${CPANEL_USER}@${CPANEL_HOST}" \
               "cd '${WEB_DIR}' && mkdir -p tmp && touch tmp/restart.txt"

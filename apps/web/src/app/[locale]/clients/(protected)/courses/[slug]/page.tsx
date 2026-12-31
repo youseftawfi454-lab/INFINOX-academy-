@@ -16,6 +16,7 @@ import {
   Play,
   Send,
   ShieldCheck,
+  Star,
   Trash2,
 } from 'lucide-react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
@@ -23,6 +24,7 @@ import {
   getTabIndicatorTransition,
   getTabPanelTransitionProps,
 } from '@/components/layout/view-transition-motion';
+import { CourseReviewWidget } from '@/components/reviews/CourseReviewWidget';
 import { AnimatedCheckmark } from '@/components/ui/AnimatedCheckmark';
 import { ProtectedVideoPlayer } from '@/components/video/ProtectedVideoPlayer';
 import { ProblemAlert, StatusBadge, TierBadge } from '@/components/ui/StateBlocks';
@@ -121,7 +123,7 @@ export default function ClientCoursePlayerPage() {
   const [questions, setQuestions] = useState<ClientStudentQuestionRecord[]>([]);
   const [questionText, setQuestionText] = useState('');
   const [questionSaving, setQuestionSaving] = useState(false);
-  const [activeTab, setActiveTab] = useState<'notes' | 'qa'>('notes');
+  const [activeTab, setActiveTab] = useState<'notes' | 'qa' | 'review'>('notes');
   const shouldReduceMotion = Boolean(useReducedMotion());
   const tabPanelMotion = getTabPanelTransitionProps(shouldReduceMotion);
   const tabIndicatorTransition = getTabIndicatorTransition(shouldReduceMotion);
@@ -462,6 +464,27 @@ export default function ClientCoursePlayerPage() {
                 {isAr ? course.descriptionAr : course.descriptionEn}
               </p>
 
+              <div className="flex flex-wrap items-center gap-3 pt-1 text-xs text-portal-secondary">
+                <span>
+                  {isAr ? 'المحاضر: ' : 'Instructor: '}
+                  <strong className="text-portal-ink">{course.instructor.user.fullName}</strong>
+                </span>
+                {(course.instructor.certificatesIssuedCount ?? 0) > 0 ? (
+                  <span className="rounded border border-gold-cta/40 bg-gold-cta/10 px-2 py-0.5 text-[11px] font-semibold text-gold-cta">
+                    {isAr
+                      ? `منح ${course.instructor.certificatesIssuedCount} شهادة`
+                      : `${course.instructor.certificatesIssuedCount} certs awarded`}
+                  </span>
+                ) : null}
+                {course.ratingSummary?.averageRating !== null &&
+                course.ratingSummary?.averageRating !== undefined ? (
+                  <span dir="ltr" className="inline-flex items-center gap-1 font-mono text-[11px] font-semibold text-gold-cta">
+                    <Star className="h-3.5 w-3.5 fill-gold-cta" />
+                    {course.ratingSummary.averageRating} ({course.ratingSummary.reviewsCount})
+                  </span>
+                ) : null}
+              </div>
+
               {!course.isEnrolled ? (
                 <div className="flex flex-wrap items-center gap-3 pt-2">
                   {tierLocked ? (
@@ -626,6 +649,26 @@ export default function ClientCoursePlayerPage() {
                     <MessageSquarePlus className="relative z-10 h-3.5 w-3.5" />
                     <span className="relative z-10">{isAr ? `اسأل المحاضر (${questions.length})` : `Ask Instructor (${questions.length})`}</span>
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('review')}
+                    className={`relative inline-flex items-center gap-1.5 rounded-cta px-3.5 py-2 text-xs font-bold transition-colors ${
+                      activeTab === 'review'
+                        ? 'text-ink-onGold'
+                        : 'text-portal-secondary hover:bg-portal-hover'
+                    }`}
+                  >
+                    {activeTab === 'review' ? (
+                      <motion.span
+                        layoutId="course-detail-tab-pill"
+                        transition={tabIndicatorTransition}
+                        aria-hidden="true"
+                        className="absolute inset-0 rounded-cta bg-gold-cta"
+                      />
+                    ) : null}
+                    <Star className="relative z-10 h-3.5 w-3.5" />
+                    <span className="relative z-10">{isAr ? 'تقييم الكورس' : 'Rate Course'}</span>
+                  </button>
                 </div>
 
                 <AnimatePresence mode="wait" initial={false}>
@@ -696,7 +739,7 @@ export default function ClientCoursePlayerPage() {
                       </ul>
                     )}
                   </motion.div>
-                ) : (
+                ) : activeTab === 'qa' ? (
                   <motion.div
                     key="course-qa-tab"
                     initial={tabPanelMotion.initial}
@@ -764,7 +807,23 @@ export default function ClientCoursePlayerPage() {
                       </ul>
                     )}
                   </motion.div>
-                )}
+                ) : activeTab === 'review' ? (
+                  <motion.div
+                    key="course-review-tab"
+                    initial={tabPanelMotion.initial}
+                    animate={tabPanelMotion.animate}
+                    exit={tabPanelMotion.exit}
+                    transition={tabPanelMotion.transition}
+                  >
+                    <CourseReviewWidget
+                      courseId={course.id}
+                      locale={locale}
+                      onSaved={() => {
+                        void loadCourse();
+                      }}
+                    />
+                  </motion.div>
+                ) : null}
                 </AnimatePresence>
               </section>
             ) : null}

@@ -23,10 +23,26 @@ export interface ClientCourseListItem extends CourseListItem {
   targetPlatforms?: ClientTradingPlatform[];
   progressPercent?: number;
   isEnrolled?: boolean;
+  instructor: CourseListItem['instructor'] & {
+    certificatesIssuedCount?: number;
+    certifiedStudentsCount?: number;
+  };
+  ratingSummary?: {
+    averageRating: number | null;
+    reviewsCount: number;
+  };
 }
 
 export interface ClientCourseDetail extends CourseDetail {
   targetPlatforms?: ClientTradingPlatform[];
+  instructor: CourseDetail['instructor'] & {
+    certificatesIssuedCount?: number;
+    certifiedStudentsCount?: number;
+  };
+  ratingSummary?: {
+    averageRating: number | null;
+    reviewsCount: number;
+  };
 }
 
 export interface ClientCourseLevel extends CourseLevel {
@@ -98,14 +114,82 @@ export interface ClientCertificateRecord {
   issuedAt: string;
   revokedAt?: string | null;
   revokeReason?: string | null;
+  instructorId?: string | null;
+  instructorName?: string | null;
   course?: {
     id: string;
     slug?: string;
     titleAr: string;
     titleEn: string;
+    instructor?: {
+      id: string;
+      specialtyAr?: string;
+      specialtyEn?: string;
+      user?: { fullName: string };
+    } | null;
   };
   courseTitleAr?: string;
   courseTitleEn?: string;
+}
+
+export interface ClientCourseReviewState {
+  eligible: boolean;
+  review: {
+    id: string;
+    courseId: string;
+    rating: number;
+    comment: string | null;
+    status: 'PENDING' | 'APPROVED' | 'HIDDEN';
+    createdAt: string;
+    updatedAt: string;
+  } | null;
+}
+
+export interface ClientAchievementCourseItem {
+  courseId: string;
+  slug: string;
+  titleAr: string;
+  titleEn: string;
+  instructorId: string | null;
+  instructorName: string | null;
+  progressPercent: number;
+  completedLessonsCount: number;
+  totalLessonsCount: number;
+  lastAccessedAt: string | null;
+  completedAt: string | null;
+  quizAveragePercent: number | null;
+  certificateId: string | null;
+  certificateSerialCode: string | null;
+  canReview: boolean;
+  myReview: {
+    id: string;
+    rating: number;
+    comment: string | null;
+    status: 'PENDING' | 'APPROVED' | 'HIDDEN';
+    updatedAt: string;
+  } | null;
+}
+
+export interface ClientAchievementsResponse {
+  stats: {
+    completedCoursesCount: number;
+    inProgressCoursesCount: number;
+    certificatesCount: number;
+    watchedLessonsCount: number;
+    averageQuizScorePercent: number | null;
+  };
+  byInstructor: Array<{
+    instructorId: string;
+    instructorName: string;
+    specialtyAr: string;
+    specialtyEn: string;
+    certificatesCount: number;
+    courseTitlesAr: string[];
+    courseTitlesEn: string[];
+  }>;
+  completedCourses: ClientAchievementCourseItem[];
+  inProgressCourses: ClientAchievementCourseItem[];
+  certificates: ClientCertificateRecord[];
 }
 
 export interface ClientCertificateDownloadResponse {
