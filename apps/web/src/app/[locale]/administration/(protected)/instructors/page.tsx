@@ -337,6 +337,8 @@ export default function AdministrationInstructorsPage({
     {
       key: 'name',
       header: messages.admin.userCol,
+      sortable: true,
+      sortValue: (row) => row.user.fullName,
       render: (row) => (
         <div>
           <Link
@@ -356,6 +358,8 @@ export default function AdministrationInstructorsPage({
     {
       key: 'specialty',
       header: messages.admin.specialtyCol,
+      sortable: true,
+      sortValue: (row) => (locale === 'ar' ? row.specialtyAr : row.specialtyEn),
       render: (row) => (
         <span className="text-xs text-portal-secondary">
           {locale === 'ar' ? row.specialtyAr : row.specialtyEn}
@@ -365,6 +369,8 @@ export default function AdministrationInstructorsPage({
     {
       key: 'counts',
       header: messages.instructor.navCourses,
+      sortable: true,
+      sortValue: (row) => (row._count?.courses ?? 0) + (row._count?.liveSessions ?? 0),
       render: (row) => (
         <span dir="ltr" className="font-mono text-xs text-portal-ink">
           {row._count?.courses ?? 0} / {row._count?.liveSessions ?? 0}
@@ -634,12 +640,13 @@ export default function AdministrationInstructorsPage({
               searchPlaceholder={messages.dashboard.searchPlaceholder}
             />
 
-            {loading ? (
+            {loading && instructors.length === 0 ? (
               <PortalCardSkeleton rows={4} />
             ) : (
               <ResponsiveDataTable
                 rows={instructors}
                 columns={instructorColumns}
+                isUpdating={loading}
                 emptyTitle={messages.admin.emptyInstructorsTitle}
                 emptyDescription={messages.admin.emptyInstructorsDesc}
               />
@@ -788,12 +795,13 @@ export default function AdministrationInstructorsPage({
               </select>
             </div>
 
-            {loading ? (
+            {loading && attendanceItems.length === 0 ? (
               <PortalCardSkeleton rows={4} />
             ) : (
               <ResponsiveDataTable
                 rows={attendanceItems}
                 columns={attendanceColumns}
+                isUpdating={loading}
                 emptyTitle={messages.portalFeatures.attendanceTitle}
                 emptyDescription={messages.portalFeatures.attendanceSubtitle}
               />

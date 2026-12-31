@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import Link from 'next/link';
+import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from 'framer-motion';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -25,6 +26,10 @@ import {
   UserCheck,
   X,
 } from 'lucide-react';
+import {
+  getTableRowTransitionProps,
+  getTableSortLayoutTransition,
+} from '@/components/dashboard/table-motion';
 import { ProblemAlert, TierBadge } from '@/components/ui/StateBlocks';
 import { useLocale } from '@/lib/i18n/locale-context';
 import { downloadCsv } from '@/lib/security/csv-export';
@@ -50,6 +55,8 @@ type ProfileTab =
 export function AdminUser360View({ userId }: { userId: string }) {
   const { locale, dir, messages } = useLocale();
   const { user: currentUser } = useAdminAuth();
+  const shouldReduceMotion = Boolean(useReducedMotion());
+  const sortLayoutTransition = getTableSortLayoutTransition(shouldReduceMotion);
   const t = messages.user360;
 
   const [data, setData] = useState<AdminUserOverviewRecord | null>(null);
@@ -813,6 +820,7 @@ export function AdminUser360View({ userId }: { userId: string }) {
             {data.enrollments.length === 0 ? (
               <p className="text-xs text-portal-muted">{t.noRecords}</p>
             ) : (
+              <LayoutGroup id="user360-enrollments">
               <div className="overflow-x-auto">
                 <table className="w-full text-xs">
                   <thead>
@@ -824,25 +832,39 @@ export function AdminUser360View({ userId }: { userId: string }) {
                     </tr>
                   </thead>
                   <tbody>
-                    {data.enrollments.map((e) => (
-                      <tr key={e.id} className="border-b border-portal-border/50">
-                        <td className="py-2.5 font-semibold text-portal-ink">
-                          {locale === 'ar' ? e.course.titleAr : e.course.titleEn}
-                        </td>
-                        <td dir="ltr" className="py-2.5 font-mono text-portal-secondary">
-                          {e.course.requiredTier}
-                        </td>
-                        <td dir="ltr" className="py-2.5 font-mono font-bold text-gold-cta">
-                          {Math.round(e.progressPercent)}%
-                        </td>
-                        <td className="py-2.5">
-                          <StatusBadge status={e.completedAt ? 'ACTIVE' : 'PENDING'} />
-                        </td>
-                      </tr>
-                    ))}
+                    <AnimatePresence initial={true}>
+                      {data.enrollments.map((e, idx) => {
+                        const rowMotion = getTableRowTransitionProps(idx, 'filter', shouldReduceMotion);
+                        return (
+                          <motion.tr
+                            key={e.id}
+                            layout="position"
+                            initial={rowMotion.initial}
+                            animate={rowMotion.animate}
+                            exit={rowMotion.exit}
+                            transition={{ ...rowMotion.transition, layout: sortLayoutTransition }}
+                            className="border-b border-portal-border/50 will-change-transform transition-colors hover:bg-portal-elevated/40"
+                          >
+                            <td className="py-2.5 font-semibold text-portal-ink">
+                              {locale === 'ar' ? e.course.titleAr : e.course.titleEn}
+                            </td>
+                            <td dir="ltr" className="py-2.5 font-mono text-portal-secondary">
+                              {e.course.requiredTier}
+                            </td>
+                            <td dir="ltr" className="py-2.5 font-mono font-bold text-gold-cta">
+                              {Math.round(e.progressPercent)}%
+                            </td>
+                            <td className="py-2.5">
+                              <StatusBadge status={e.completedAt ? 'ACTIVE' : 'PENDING'} />
+                            </td>
+                          </motion.tr>
+                        );
+                      })}
+                    </AnimatePresence>
                   </tbody>
                 </table>
               </div>
+              </LayoutGroup>
             )}
           </section>
 
@@ -851,6 +873,7 @@ export function AdminUser360View({ userId }: { userId: string }) {
             {data.sessionBookings.length === 0 ? (
               <p className="text-xs text-portal-muted">{t.noRecords}</p>
             ) : (
+              <LayoutGroup id="user360-bookings">
               <div className="overflow-x-auto">
                 <table className="w-full text-xs">
                   <thead>
@@ -861,22 +884,36 @@ export function AdminUser360View({ userId }: { userId: string }) {
                     </tr>
                   </thead>
                   <tbody>
-                    {data.sessionBookings.map((b) => (
-                      <tr key={b.id} className="border-b border-portal-border/50">
-                        <td className="py-2.5 font-semibold text-portal-ink">
-                          {locale === 'ar' ? b.liveSession.titleAr : b.liveSession.titleEn}
-                        </td>
-                        <td dir="ltr" className="py-2.5 font-mono text-portal-muted">
-                          {new Date(b.liveSession.startAt).toLocaleString(locale === 'ar' ? 'ar-AE' : 'en-US')}
-                        </td>
-                        <td className="py-2.5">
-                          <StatusBadge status={b.status} />
-                        </td>
-                      </tr>
-                    ))}
+                    <AnimatePresence initial={true}>
+                      {data.sessionBookings.map((b, idx) => {
+                        const rowMotion = getTableRowTransitionProps(idx, 'filter', shouldReduceMotion);
+                        return (
+                          <motion.tr
+                            key={b.id}
+                            layout="position"
+                            initial={rowMotion.initial}
+                            animate={rowMotion.animate}
+                            exit={rowMotion.exit}
+                            transition={{ ...rowMotion.transition, layout: sortLayoutTransition }}
+                            className="border-b border-portal-border/50 will-change-transform transition-colors hover:bg-portal-elevated/40"
+                          >
+                            <td className="py-2.5 font-semibold text-portal-ink">
+                              {locale === 'ar' ? b.liveSession.titleAr : b.liveSession.titleEn}
+                            </td>
+                            <td dir="ltr" className="py-2.5 font-mono text-portal-muted">
+                              {new Date(b.liveSession.startAt).toLocaleString(locale === 'ar' ? 'ar-AE' : 'en-US')}
+                            </td>
+                            <td className="py-2.5">
+                              <StatusBadge status={b.status} />
+                            </td>
+                          </motion.tr>
+                        );
+                      })}
+                    </AnimatePresence>
                   </tbody>
                 </table>
               </div>
+              </LayoutGroup>
             )}
           </section>
         </div>
@@ -889,6 +926,7 @@ export function AdminUser360View({ userId }: { userId: string }) {
           {data.instructor.courses.length === 0 ? (
             <p className="text-xs text-portal-muted">{t.noRecords}</p>
           ) : (
+            <LayoutGroup id="user360-courses">
             <div className="overflow-x-auto">
               <table className="w-full text-xs">
                 <thead>
@@ -900,25 +938,39 @@ export function AdminUser360View({ userId }: { userId: string }) {
                   </tr>
                 </thead>
                 <tbody>
-                  {data.instructor.courses.map((c) => (
-                    <tr key={c.id} className="border-b border-portal-border/50">
-                      <td className="py-2.5 font-semibold text-portal-ink">
-                        {locale === 'ar' ? c.titleAr : c.titleEn}
-                      </td>
-                      <td className="py-2.5">
-                        <StatusBadge status={c.publishStatus} />
-                      </td>
-                      <td dir="ltr" className="py-2.5 font-mono text-portal-secondary">
-                        {c.requiredTier}
-                      </td>
-                      <td dir="ltr" className="py-2.5 font-mono font-bold text-gold-cta">
-                        {c.studentsCount}
-                      </td>
-                    </tr>
-                  ))}
+                  <AnimatePresence initial={true}>
+                    {data.instructor.courses.map((c, idx) => {
+                      const rowMotion = getTableRowTransitionProps(idx, 'filter', shouldReduceMotion);
+                      return (
+                        <motion.tr
+                          key={c.id}
+                          layout="position"
+                          initial={rowMotion.initial}
+                          animate={rowMotion.animate}
+                          exit={rowMotion.exit}
+                          transition={{ ...rowMotion.transition, layout: sortLayoutTransition }}
+                          className="border-b border-portal-border/50 will-change-transform transition-colors hover:bg-portal-elevated/40"
+                        >
+                          <td className="py-2.5 font-semibold text-portal-ink">
+                            {locale === 'ar' ? c.titleAr : c.titleEn}
+                          </td>
+                          <td className="py-2.5">
+                            <StatusBadge status={c.publishStatus} />
+                          </td>
+                          <td dir="ltr" className="py-2.5 font-mono text-portal-secondary">
+                            {c.requiredTier}
+                          </td>
+                          <td dir="ltr" className="py-2.5 font-mono font-bold text-gold-cta">
+                            {c.studentsCount}
+                          </td>
+                        </motion.tr>
+                      );
+                    })}
+                  </AnimatePresence>
                 </tbody>
               </table>
             </div>
+            </LayoutGroup>
           )}
         </section>
       )}
@@ -973,6 +1025,7 @@ export function AdminUser360View({ userId }: { userId: string }) {
                 {data.quizAttempts.length === 0 ? (
                   <p className="text-xs text-portal-muted">{t.noRecords}</p>
                 ) : (
+                  <LayoutGroup id="user360-quizzes">
                   <div className="overflow-x-auto">
                     <table className="w-full text-xs">
                       <thead>
@@ -984,25 +1037,39 @@ export function AdminUser360View({ userId }: { userId: string }) {
                         </tr>
                       </thead>
                       <tbody>
-                        {data.quizAttempts.map((q) => (
-                          <tr key={q.id} className="border-b border-portal-border/50">
-                            <td className="py-2.5 font-semibold text-portal-ink">
-                              {locale === 'ar' ? q.quiz.titleAr : q.quiz.titleEn}
-                            </td>
-                            <td className="py-2.5">
-                              <StatusBadge status={q.status} />
-                            </td>
-                            <td dir="ltr" className="py-2.5 font-mono font-bold text-gold-cta">
-                              {q.scorePercent !== null ? `${Math.round(q.scorePercent)}%` : '—'}
-                            </td>
-                            <td dir="ltr" className="py-2.5 font-mono text-portal-muted">
-                              {new Date(q.submittedAt ?? q.startedAt).toLocaleDateString('en-US')}
-                            </td>
-                          </tr>
-                        ))}
+                        <AnimatePresence initial={true}>
+                          {data.quizAttempts.map((q, idx) => {
+                            const rowMotion = getTableRowTransitionProps(idx, 'filter', shouldReduceMotion);
+                            return (
+                              <motion.tr
+                                key={q.id}
+                                layout="position"
+                                initial={rowMotion.initial}
+                                animate={rowMotion.animate}
+                                exit={rowMotion.exit}
+                                transition={{ ...rowMotion.transition, layout: sortLayoutTransition }}
+                                className="border-b border-portal-border/50 will-change-transform transition-colors hover:bg-portal-elevated/40"
+                              >
+                                <td className="py-2.5 font-semibold text-portal-ink">
+                                  {locale === 'ar' ? q.quiz.titleAr : q.quiz.titleEn}
+                                </td>
+                                <td className="py-2.5">
+                                  <StatusBadge status={q.status} />
+                                </td>
+                                <td dir="ltr" className="py-2.5 font-mono font-bold text-gold-cta">
+                                  {q.scorePercent !== null ? `${Math.round(q.scorePercent)}%` : '—'}
+                                </td>
+                                <td dir="ltr" className="py-2.5 font-mono text-portal-muted">
+                                  {new Date(q.submittedAt ?? q.startedAt).toLocaleDateString('en-US')}
+                                </td>
+                              </motion.tr>
+                            );
+                          })}
+                        </AnimatePresence>
                       </tbody>
                     </table>
                   </div>
+                  </LayoutGroup>
                 )}
               </section>
 
@@ -1212,6 +1279,7 @@ export function AdminUser360View({ userId }: { userId: string }) {
           {data.auditActivity.length === 0 ? (
             <p className="text-xs text-portal-muted">{t.noRecords}</p>
           ) : (
+            <LayoutGroup id="user360-audit">
             <div className="overflow-x-auto">
               <table className="w-full text-xs">
                 <thead>
@@ -1223,23 +1291,37 @@ export function AdminUser360View({ userId }: { userId: string }) {
                   </tr>
                 </thead>
                 <tbody>
-                  {data.auditActivity.map((a) => (
-                    <tr key={a.id} className="border-b border-portal-border/50">
-                      <td dir="ltr" className="py-2.5 font-mono text-[11px] text-portal-muted">
-                        {new Date(a.createdAt).toLocaleString('en-US')}
-                      </td>
-                      <td dir="ltr" className="py-2.5 font-mono font-bold text-portal-ink">
-                        {a.action}
-                      </td>
-                      <td className="py-2.5">
-                        <StatusBadge status={a.severity} />
-                      </td>
-                      <td className="py-2.5 text-portal-secondary">{a.reason ?? '—'}</td>
-                    </tr>
-                  ))}
+                  <AnimatePresence initial={true}>
+                    {data.auditActivity.map((a, idx) => {
+                      const rowMotion = getTableRowTransitionProps(idx, 'filter', shouldReduceMotion);
+                      return (
+                        <motion.tr
+                          key={a.id}
+                          layout="position"
+                          initial={rowMotion.initial}
+                          animate={rowMotion.animate}
+                          exit={rowMotion.exit}
+                          transition={{ ...rowMotion.transition, layout: sortLayoutTransition }}
+                          className="border-b border-portal-border/50 will-change-transform transition-colors hover:bg-portal-elevated/40"
+                        >
+                          <td dir="ltr" className="py-2.5 font-mono text-[11px] text-portal-muted">
+                            {new Date(a.createdAt).toLocaleString('en-US')}
+                          </td>
+                          <td dir="ltr" className="py-2.5 font-mono font-bold text-portal-ink">
+                            {a.action}
+                          </td>
+                          <td className="py-2.5">
+                            <StatusBadge status={a.severity} />
+                          </td>
+                          <td className="py-2.5 text-portal-secondary">{a.reason ?? '—'}</td>
+                        </motion.tr>
+                      );
+                    })}
+                  </AnimatePresence>
                 </tbody>
               </table>
             </div>
+            </LayoutGroup>
           )}
         </section>
       )}

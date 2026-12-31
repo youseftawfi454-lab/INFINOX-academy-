@@ -412,6 +412,10 @@
     "muteLabel": "Toggle mute",
     "volumeLabel": "Volume",
     "qualityLabel": "Stream quality",
+    "qualityAuto": "Auto",
+    "skipBackLabel": "Rewind 10 seconds",
+    "skipForwardLabel": "Forward 10 seconds",
+    "bufferingLabel": "Buffering...",
     "fullscreenLabel": "Toggle fullscreen",
     "hlsUnsupported": "Your current browser does not support protected video playback. Please update your browser or use a supported browser such as Google Chrome to watch this lesson."
   },

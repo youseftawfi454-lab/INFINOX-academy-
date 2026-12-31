@@ -1,10 +1,12 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from 'framer-motion';
 import {
   AlertTriangle,
+  ArrowUp,
+  ArrowUpDown,
   Loader2,
   Search,
   ShieldAlert,
@@ -30,9 +32,15 @@ import { AnimatedKpiValue } from '@/components/dashboard/AnimatedKpiValue';
 import {
   getTableContainerMotionProps,
   getTableEmptyStateMotionProps,
-  getTableMobileCardMotionProps,
-  getTableRowLayoutTransition,
-  getTableRowMotionProps,
+  getTableMobileCardTransitionProps,
+  getTableRowTransitionProps,
+  getTableSortChevronRotation,
+  getTableSortLayoutTransition,
+  getTableUpdatingBarMotionProps,
+  sortTableRows,
+  type TableSortDirection,
+  type TableSortValue,
+  type TableTransitionMode,
 } from '@/components/dashboard/table-motion';
 
 export function KpiCard({
@@ -220,6 +228,8 @@ export interface DataColumn<T> {
   header: string;
   render: (row: T) => React.ReactNode;
   hideOnMobileLabel?: boolean;
+  sortable?: boolean;
+  sortValue?: (row: T) => TableSortValue;
 }
 
 export function ResponsiveDataTable<T extends { id?: string }>({
@@ -228,114 +238,252 @@ export function ResponsiveDataTable<T extends { id?: string }>({
   emptyTitle,
   emptyDescription,
   keyExtractor,
+  isUpdating = false,
+  sortKey: controlledSortKey,
+  sortDirection: controlledSortDirection,
+  onSortChange,
 }: {
   rows: T[];
   columns: DataColumn<T>[];
   emptyTitle: string;
   emptyDescription: string;
   keyExtractor?: (row: T, idx: number) => string;
+  isUpdating?: boolean;
+  sortKey?: string | null;
+  sortDirection?: TableSortDirection;
+  onSortChange?: (key: string, direction: TableSortDirection) => void;
 }) {
   const shouldReduceMotion = Boolean(useReducedMotion());
+  const tableLayoutId = useId();
+  const [hasMounted, setHasMounted] = useState(false);
+  const [internalSort, setInternalSort] = useState<{
+    key: string | null;
+    direction: TableSortDirection;
+  }>({ key: null, direction: 'asc' });
+
+  useEffect(() => {
+    setHasMounted(true);
+  }, []);
+
+  const activeSortKey =
+    controlledSortKey !== undefined ? controlledSortKey : internalSort.key;
+  const activeSortDirection =
+    controlledSortDirection !== undefined
+      ? controlledSortDirection
+      : internalSort.direction;
+
   const containerMotion = getTableContainerMotionProps(shouldReduceMotion);
   const emptyMotion = getTableEmptyStateMotionProps(shouldReduceMotion);
-  const rowLayoutTransition = getTableRowLayoutTransition(shouldReduceMotion);
+  const sortLayoutTransition = getTableSortLayoutTransition(shouldReduceMotion);
+  const updatingBarMotion = getTableUpdatingBarMotionProps(shouldReduceMotion);
+
+  const displayedRows = useMemo(() => {
+    if (!activeSortKey || onSortChange) return rows;
+    const col = columns.find((c) => c.key === activeSortKey);
+    if (!col?.sortValue) return rows;
+    return sortTableRows(rows, col.sortValue, activeSortDirection);
+  }, [rows, columns, activeSortKey, activeSortDirection, onSortChange]);
+
+  const transitionMode: TableTransitionMode = !hasMounted
+    ? 'initial'
+    : activeSortKey
+      ? 'sort'
+      : 'filter';
 
   const getKey = (row: T, idx: number) => keyExtractor?.(row, idx) ?? row.id ?? String(idx);
 
-  return (
-    <AnimatePresence mode="wait">
-      {rows.length === 0 ? (
-        <motion.div
-          key="table-empty"
-          initial={emptyMotion.initial}
-          animate={emptyMotion.animate}
-          exit={emptyMotion.exit}
-          transition={emptyMotion.transition}
-          className="rounded-card border border-line-dark bg-[#121212] px-6 py-12 text-center"
-        >
-          <p className="text-sm font-semibold text-white">{emptyTitle}</p>
-          <p className="mt-1 text-xs text-ink-secondary">{emptyDescription}</p>
-        </motion.div>
-      ) : (
-        <motion.div
-          key="table-populated"
-          initial={containerMotion.initial}
-          animate={containerMotion.animate}
-          exit={containerMotion.exit}
-          transition={containerMotion.transition}
-        >
-          {/* Desktop Table */}
-          <div className="hidden overflow-x-auto rounded-card border border-line-dark bg-[#121212] md:block">
-            <table className="w-full text-start text-xs">
-              <thead className="border-b border-line-dark bg-[#0d0d0d] text-ink-secondary">
-                <tr>
-                  {columns.map((col) => (
-                    <th key={col.key} className="whitespace-nowrap px-4 py-3 text-start font-semibold">
-                      {col.header}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-line-dark">
-                <AnimatePresence>
-                  {rows.map((row, idx) => {
-                    const rowMotion = getTableRowMotionProps(idx, shouldReduceMotion);
-                    return (
-                      <motion.tr
-                        key={getKey(row, idx)}
-                        layout="position"
-                        initial={rowMotion.initial}
-                        animate={rowMotion.animate}
-                        exit={rowMotion.exit}
-                        transition={{ ...rowMotion.transition, layout: rowLayoutTransition }}
-                        className="transition-colors hover:bg-[#181818]"
-                      >
-                        {columns.map((col) => (
-                          <td key={col.key} className="px-4 py-3.5 align-middle text-white/90">
-                            {col.render(row)}
-                          </td>
-                        ))}
-                      </motion.tr>
-                    );
-                  })}
-                </AnimatePresence>
-              </tbody>
-            </table>
-          </div>
+  const handleSortClick = (col: DataColumn<T>) => {
+    if (!col.sortable && !col.sortValue) return;
+    const nextDirection: TableSortDirection =
+      activeSortKey === col.key && activeSortDirection === 'asc' ? 'desc' : 'asc';
+    if (onSortChange) {
+      onSortChange(col.key, nextDirection);
+    } else {
+      setInternalSort({ key: col.key, direction: nextDirection });
+    }
+  };
 
-          {/* Mobile Cards */}
-          <div className="grid gap-3 md:hidden">
-            <AnimatePresence>
-              {rows.map((row, idx) => {
-                const cardMotion = getTableMobileCardMotionProps(idx, shouldReduceMotion);
-                return (
-                  <motion.div
-                    key={getKey(row, idx)}
-                    layout="position"
-                    initial={cardMotion.initial}
-                    animate={cardMotion.animate}
-                    exit={cardMotion.exit}
-                    transition={{ ...cardMotion.transition, layout: rowLayoutTransition }}
-                    className="rounded-card border border-line-dark bg-[#121212] p-4 space-y-2.5"
+  return (
+    <LayoutGroup id={tableLayoutId}>
+      <AnimatePresence mode="wait">
+        {displayedRows.length === 0 ? (
+          <motion.div
+            key="table-empty"
+            initial={emptyMotion.initial}
+            animate={emptyMotion.animate}
+            exit={emptyMotion.exit}
+            transition={emptyMotion.transition}
+            className="rounded-card border border-line-dark bg-[#121212] px-6 py-12 text-center"
+          >
+            <p className="text-sm font-semibold text-white">{emptyTitle}</p>
+            <p className="mt-1 text-xs text-ink-secondary">{emptyDescription}</p>
+          </motion.div>
+        ) : (
+          <motion.div
+            key="table-populated"
+            initial={containerMotion.initial}
+            animate={containerMotion.animate}
+            exit={containerMotion.exit}
+            transition={containerMotion.transition}
+          >
+            {/* Desktop Table */}
+            <div className="relative hidden overflow-x-auto rounded-card border border-line-dark bg-[#121212] md:block">
+              <AnimatePresence>
+                {isUpdating ? (
+                  <div
+                    key="table-updating-track"
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-x-0 top-0 z-10 h-0.5 overflow-hidden bg-gold-cta/10"
                   >
-                    {columns.map((col) => (
-                      <div key={col.key} className="flex items-start justify-between gap-3 text-xs">
-                        {!col.hideOnMobileLabel ? (
-                          <span className="shrink-0 font-medium text-ink-muted">{col.header}</span>
-                        ) : null}
-                        <div className={col.hideOnMobileLabel ? 'w-full' : 'text-end text-white/90'}>
-                          {col.render(row)}
+                    <motion.div
+                      initial={updatingBarMotion.initial}
+                      animate={updatingBarMotion.animate}
+                      exit={updatingBarMotion.exit}
+                      transition={updatingBarMotion.transition}
+                      className="h-full w-1/2 bg-gradient-to-r from-transparent via-gold-cta to-copper-glow"
+                    />
+                  </div>
+                ) : null}
+              </AnimatePresence>
+              <table className="w-full text-start text-xs">
+                <thead className="border-b border-line-dark bg-[#0d0d0d] text-ink-secondary">
+                  <tr>
+                    {columns.map((col) => {
+                      const isSortable = Boolean(col.sortable || col.sortValue);
+                      const isActive = activeSortKey === col.key;
+                      const ariaSort = isSortable
+                        ? isActive
+                          ? activeSortDirection === 'asc'
+                            ? 'ascending'
+                            : 'descending'
+                          : 'none'
+                        : undefined;
+                      return (
+                        <th
+                          key={col.key}
+                          aria-sort={ariaSort}
+                          className="whitespace-nowrap px-4 py-3 text-start font-semibold"
+                        >
+                          {isSortable ? (
+                            <button
+                              type="button"
+                              onClick={() => handleSortClick(col)}
+                              className={`group inline-flex items-center gap-1.5 rounded transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-gold-cta ${
+                                isActive
+                                  ? 'text-gold-cta'
+                                  : 'text-ink-secondary hover:text-white'
+                              }`}
+                            >
+                              <span>{col.header}</span>
+                              {isActive ? (
+                                <motion.span
+                                  aria-hidden="true"
+                                  animate={{
+                                    rotate: getTableSortChevronRotation(activeSortDirection),
+                                  }}
+                                  transition={sortLayoutTransition}
+                                  className="inline-flex"
+                                >
+                                  <ArrowUp className="h-3.5 w-3.5 text-gold-cta" />
+                                </motion.span>
+                              ) : (
+                                <ArrowUpDown
+                                  aria-hidden="true"
+                                  className="h-3 w-3 opacity-45 transition-opacity group-hover:opacity-90"
+                                />
+                              )}
+                            </button>
+                          ) : (
+                            col.header
+                          )}
+                        </th>
+                      );
+                    })}
+                  </tr>
+                </thead>
+                <tbody
+                  className={`divide-y divide-line-dark transition-opacity duration-200 ${
+                    isUpdating ? 'opacity-65' : 'opacity-100'
+                  }`}
+                >
+                  <AnimatePresence initial={true}>
+                    {displayedRows.map((row, idx) => {
+                      const rowMotion = getTableRowTransitionProps(
+                        idx,
+                        transitionMode,
+                        shouldReduceMotion,
+                      );
+                      return (
+                        <motion.tr
+                          key={getKey(row, idx)}
+                          layout="position"
+                          initial={rowMotion.initial}
+                          animate={rowMotion.animate}
+                          exit={rowMotion.exit}
+                          transition={{
+                            ...rowMotion.transition,
+                            layout: sortLayoutTransition,
+                          }}
+                          className="will-change-transform transition-colors hover:bg-[#181818]"
+                        >
+                          {columns.map((col) => (
+                            <td key={col.key} className="px-4 py-3.5 align-middle text-white/90">
+                              {col.render(row)}
+                            </td>
+                          ))}
+                        </motion.tr>
+                      );
+                    })}
+                  </AnimatePresence>
+                </tbody>
+              </table>
+            </div>
+
+            {/* Mobile Cards */}
+            <div
+              className={`relative grid gap-3 transition-opacity duration-200 md:hidden ${
+                isUpdating ? 'opacity-65' : 'opacity-100'
+              }`}
+            >
+              <AnimatePresence initial={true}>
+                {displayedRows.map((row, idx) => {
+                  const cardMotion = getTableMobileCardTransitionProps(
+                    idx,
+                    transitionMode,
+                    shouldReduceMotion,
+                  );
+                  return (
+                    <motion.div
+                      key={getKey(row, idx)}
+                      layout="position"
+                      initial={cardMotion.initial}
+                      animate={cardMotion.animate}
+                      exit={cardMotion.exit}
+                      transition={{
+                        ...cardMotion.transition,
+                        layout: sortLayoutTransition,
+                      }}
+                      className="will-change-transform space-y-2.5 rounded-card border border-line-dark bg-[#121212] p-4"
+                    >
+                      {columns.map((col) => (
+                        <div key={col.key} className="flex items-start justify-between gap-3 text-xs">
+                          {!col.hideOnMobileLabel ? (
+                            <span className="shrink-0 font-medium text-ink-muted">{col.header}</span>
+                          ) : null}
+                          <div className={col.hideOnMobileLabel ? 'w-full' : 'text-end text-white/90'}>
+                            {col.render(row)}
+                          </div>
                         </div>
-                      </div>
-                    ))}
-                  </motion.div>
-                );
-              })}
-            </AnimatePresence>
-          </div>
-        </motion.div>
-      )}
-    </AnimatePresence>
+                      ))}
+                    </motion.div>
+                  );
+                })}
+              </AnimatePresence>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </LayoutGroup>
   );
 }
 

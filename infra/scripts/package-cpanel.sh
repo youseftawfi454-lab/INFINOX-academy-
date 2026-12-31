@@ -101,8 +101,11 @@ package_web() {
 
   if [ -f "${web_dir}/.env.cpanel.example" ]; then
     cp "${web_dir}/.env.cpanel.example" "${out_dir}/.env.example"
+  elif [ -f "${web_dir}/.env.example" ]; then
+    echo "[WARN] Missing ${web_dir}/.env.cpanel.example; falling back to ${web_dir}/.env.example." >&2
+    cp "${web_dir}/.env.example" "${out_dir}/.env.example"
   else
-    echo "[ERROR] Missing ${web_dir}/.env.cpanel.example; cannot package web environment template." >&2
+    echo "[ERROR] Missing ${web_dir}/.env.cpanel.example and ${web_dir}/.env.example; cannot package web environment template." >&2
     exit 1
   fi
 
@@ -152,8 +155,11 @@ package_api() {
   chmod +x "${out_dir}/scripts/cpanel-db-setup.sh"
   if [ -f "${api_dir}/.env.cpanel.example" ]; then
     cp "${api_dir}/.env.cpanel.example" "${out_dir}/.env.example"
+  elif [ -f "${api_dir}/.env.example" ]; then
+    echo "[WARN] Missing ${api_dir}/.env.cpanel.example; falling back to ${api_dir}/.env.example." >&2
+    cp "${api_dir}/.env.example" "${out_dir}/.env.example"
   else
-    echo "[ERROR] Missing ${api_dir}/.env.cpanel.example; cannot package API environment template." >&2
+    echo "[ERROR] Missing ${api_dir}/.env.cpanel.example and ${api_dir}/.env.example; cannot package API environment template." >&2
     exit 1
   fi
 

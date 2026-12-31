@@ -412,6 +412,10 @@
     "muteLabel": "كتم أو تشغيل الصوت",
     "volumeLabel": "مستوى الصوت",
     "qualityLabel": "جودة البث",
+    "qualityAuto": "تلقائي (Auto)",
+    "skipBackLabel": "ترجيع 10 ثوانٍ",
+    "skipForwardLabel": "تقديم 10 ثوانٍ",
+    "bufferingLabel": "جارٍ التحميل...",
     "fullscreenLabel": "ملء الشاشة",
     "hlsUnsupported": "متصفحك الحالي لا يدعم تشغيل الفيديو المحمي. يرجى تحديث المتصفح أو استخدام متصفح مدعوم مثل Google Chrome لمشاهدة هذا الدرس."
   },

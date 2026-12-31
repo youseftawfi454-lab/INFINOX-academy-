@@ -229,13 +229,14 @@ export default function AdministrationAuditLogsPage({
 
         {error ? <ProblemAlert error={error} onRetry={load} /> : null}
 
-        {loading ? (
+        {loading && logs.length === 0 ? (
           <PortalCardSkeleton rows={5} />
         ) : (
           <>
             <ResponsiveDataTable
               rows={logs}
               columns={columns}
+              isUpdating={loading}
               emptyTitle={messages.admin.emptyAuditTitle}
               emptyDescription={messages.admin.emptyAuditDesc}
             />

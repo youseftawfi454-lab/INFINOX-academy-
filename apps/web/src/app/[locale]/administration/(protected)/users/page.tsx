@@ -316,13 +316,14 @@ export default function AdministrationUsersPage({
           </div>
         ) : null}
 
-        {loading ? (
+        {loading && users.length === 0 ? (
           <PortalCardSkeleton rows={4} />
         ) : (
           <>
             <ResponsiveDataTable
               rows={users}
               columns={columns}
+              isUpdating={loading}
               emptyTitle={messages.admin.emptyUsersTitle}
               emptyDescription={messages.admin.emptyUsersDesc}
             />

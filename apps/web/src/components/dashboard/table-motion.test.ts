@@ -6,17 +6,29 @@ import {
   TABLE_EASE,
   TABLE_EXIT_DURATION,
   TABLE_EXIT_EASE,
+  TABLE_FILTER_DURATION,
+  TABLE_FILTER_EXIT_DURATION,
   TABLE_FILTER_LAYOUT_SPRING,
+  TABLE_FILTER_STAGGER_STEP,
+  TABLE_MAX_FILTER_STAGGER_INDEX,
   TABLE_MAX_STAGGER_INDEX,
   TABLE_ROW_DURATION,
   TABLE_ROW_STAGGER_STEP,
+  TABLE_ROW_TRANSITION_SPRING,
+  classifyTableTransition,
   getTableBodyVariants,
   getTableContainerMotionProps,
   getTableEmptyStateMotionProps,
   getTableMobileCardMotionProps,
+  getTableMobileCardTransitionProps,
   getTableRowDelay,
   getTableRowLayoutTransition,
   getTableRowMotionProps,
+  getTableRowTransitionProps,
+  getTableSortChevronRotation,
+  getTableSortLayoutTransition,
+  getTableUpdatingBarMotionProps,
+  sortTableRows,
 } from './table-motion';
 
 test('getTableRowDelay computes monotonic bounded stagger delays', () => {
@@ -82,6 +94,68 @@ test('getTableBodyVariants, getTableEmptyStateMotionProps, and getTableRowLayout
 
   const layout = getTableRowLayoutTransition(false);
   assert.deepEqual(layout, TABLE_FILTER_LAYOUT_SPRING);
+  assert.deepEqual(getTableSortLayoutTransition(false), TABLE_ROW_TRANSITION_SPRING);
+});
+
+test('classifyTableTransition distinguishes initial, unchanged, sort reorder, and filter updates', () => {
+  assert.equal(classifyTableTransition(null, ['a', 'b']), 'initial');
+  assert.equal(classifyTableTransition(['a', 'b'], ['a', 'b']), 'none');
+  assert.equal(classifyTableTransition(['a', 'b', 'c'], ['c', 'a', 'b']), 'sort');
+  assert.equal(classifyTableTransition(['a', 'b', 'c'], ['a', 'c']), 'filter');
+  assert.equal(classifyTableTransition(['a', 'b'], ['a', 'c']), 'filter');
+});
+
+test('getTableRowTransitionProps and mobile card transition props adapt speed for filter vs sort', () => {
+  const sortRow = getTableRowTransitionProps(5, 'sort', false);
+  assert.equal(sortRow.initial, false);
+  assert.equal(sortRow.transition.delay, 0);
+
+  const filterRow = getTableRowTransitionProps(2, 'filter', false);
+  assert.deepEqual(filterRow.initial, { opacity: 0, y: 6 });
+  assert.equal(filterRow.transition.duration, TABLE_FILTER_DURATION);
+  assert.equal(filterRow.exit.transition.duration, TABLE_FILTER_EXIT_DURATION);
+  assert.ok(
+    Math.abs(filterRow.transition.delay - 2 * TABLE_FILTER_STAGGER_STEP) < 1e-9,
+  );
+  assert.equal(
+    getTableRowTransitionProps(TABLE_MAX_FILTER_STAGGER_INDEX, 'filter', false).transition.delay,
+    getTableRowTransitionProps(50, 'filter', false).transition.delay,
+  );
+
+  const filterCard = getTableMobileCardTransitionProps(1, 'filter', false);
+  assert.deepEqual(filterCard.initial, { opacity: 0, y: 8 });
+  assert.equal(filterCard.transition.duration, TABLE_FILTER_DURATION);
+  assert.equal(getTableMobileCardTransitionProps(1, 'sort', false).initial, false);
+
+  assert.equal(getTableSortChevronRotation('asc'), 0);
+  assert.equal(getTableSortChevronRotation(null), 0);
+  assert.equal(getTableSortChevronRotation('desc'), 180);
+
+  const pulse = getTableUpdatingBarMotionProps(false);
+  assert.deepEqual(pulse.initial, { opacity: 0, x: '-100%' });
+  assert.deepEqual(pulse.animate.x, ['-100%', '100%']);
+});
+
+test('sortTableRows performs stable, null-last, numeric and locale-aware sorting', () => {
+  const rows = [
+    { id: '1', name: 'Item 10', score: 20 },
+    { id: '2', name: 'Item 2', score: null },
+    { id: '3', name: 'Item 1', score: 50 },
+    { id: '4', name: 'Item 2', score: 20 },
+  ];
+
+  assert.deepEqual(
+    sortTableRows(rows, (r) => r.score, 'asc').map((r) => r.id),
+    ['1', '4', '3', '2'],
+  );
+  assert.deepEqual(
+    sortTableRows(rows, (r) => r.score, 'desc').map((r) => r.id),
+    ['3', '1', '4', '2'],
+  );
+  assert.deepEqual(
+    sortTableRows(rows, (r) => r.name, 'asc').map((r) => r.id),
+    ['3', '2', '4', '1'],
+  );
 });
 
 test('prefers-reduced-motion disables initial offsets, exits, stagger delays, and layout springs across all table helpers', () => {
@@ -89,8 +163,11 @@ test('prefers-reduced-motion disables initial offsets, exits, stagger delays, an
   const empty = getTableEmptyStateMotionProps(true);
   const row = getTableRowMotionProps(6, true);
   const card = getTableMobileCardMotionProps(6, true);
+  const filterRow = getTableRowTransitionProps(6, 'filter', true);
+  const sortRow = getTableRowTransitionProps(6, 'sort', true);
+  const filterCard = getTableMobileCardTransitionProps(6, 'filter', true);
 
-  for (const preset of [container, empty, row, card]) {
+  for (const preset of [container, empty, row, card, filterRow, sortRow, filterCard]) {
     assert.equal(preset.initial, false);
     assert.deepEqual(preset.animate, { opacity: 1, y: 0 });
     assert.deepEqual(preset.exit, { opacity: 0, y: 0, transition: { duration: 0 } });
@@ -105,4 +182,6 @@ test('prefers-reduced-motion disables initial offsets, exits, stagger delays, an
   });
 
   assert.deepEqual(getTableRowLayoutTransition(true), { duration: 0 });
+  assert.deepEqual(getTableSortLayoutTransition(true), { duration: 0 });
+  assert.equal(getTableUpdatingBarMotionProps(true).transition.duration, 0);
 });

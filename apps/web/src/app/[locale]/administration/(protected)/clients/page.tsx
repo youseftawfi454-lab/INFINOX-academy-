@@ -320,13 +320,14 @@ export default function AdministrationClientsPage({
           </div>
         ) : null}
 
-        {loading ? (
+        {loading && clients.length === 0 ? (
           <PortalCardSkeleton rows={5} />
         ) : (
           <>
             <ResponsiveDataTable
               rows={clients}
               columns={columns}
+              isUpdating={loading}
               emptyTitle={messages.admin.emptyClientsTitle}
               emptyDescription={messages.admin.emptyClientsDesc}
             />

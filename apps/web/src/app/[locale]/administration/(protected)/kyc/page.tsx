@@ -399,13 +399,14 @@ export default function AdministrationKycPage({
           </div>
         ) : null}
 
-        {loading ? (
+        {loading && records.length === 0 ? (
           <PortalCardSkeleton rows={5} />
         ) : (
           <>
             <ResponsiveDataTable
               rows={records}
               columns={columns}
+              isUpdating={loading}
               emptyTitle={messages.portalFeatures.kycTitle}
               emptyDescription={messages.portalFeatures.kycSubtitle}
             />

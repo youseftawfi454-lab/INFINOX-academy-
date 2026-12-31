@@ -1,6 +1,6 @@
 'use client';
 
-import { Children, Fragment, isValidElement, useEffect, useState } from 'react';
+import { Children, Fragment, isValidElement, useEffect, useId, useState } from 'react';
 import Link from 'next/link';
 import QRCode from 'qrcode';
 import {
@@ -16,7 +16,13 @@ import {
   X,
 } from 'lucide-react';
 export { StatusBadge } from '@/portals/shared/PortalLayoutPrimitives';
-import { AnimatePresence, motion, useReducedMotion, type HTMLMotionProps } from 'framer-motion';
+import {
+  AnimatePresence,
+  LayoutGroup,
+  motion,
+  useReducedMotion,
+  type HTMLMotionProps,
+} from 'framer-motion';
 import {
   DASHBOARD_CARD_REST_SHADOW,
   DASHBOARD_CARD_SPRING,
@@ -31,8 +37,9 @@ import {
 } from '@/components/dashboard/modal-motion';
 import {
   getTableContainerMotionProps,
-  getTableRowLayoutTransition,
-  getTableRowMotionProps,
+  getTableRowTransitionProps,
+  getTableSortLayoutTransition,
+  getTableUpdatingBarMotionProps,
 } from '@/components/dashboard/table-motion';
 import type { AccountTierCode } from '@/lib/api/types';
 import { ProblemDetailsError } from '@/lib/api/http-client';
@@ -389,14 +396,25 @@ export function PortalTable({
   headers,
   children,
   className = '',
+  isUpdating = false,
 }: {
   headers: string[];
   children: React.ReactNode;
   className?: string;
+  isUpdating?: boolean;
 }) {
   const shouldReduceMotion = Boolean(useReducedMotion());
+  const tableLayoutId = useId();
+  const [hasMounted, setHasMounted] = useState(false);
+
+  useEffect(() => {
+    setHasMounted(true);
+  }, []);
+
   const containerMotion = getTableContainerMotionProps(shouldReduceMotion);
-  const rowLayoutTransition = getTableRowLayoutTransition(shouldReduceMotion);
+  const sortLayoutTransition = getTableSortLayoutTransition(shouldReduceMotion);
+  const updatingBarMotion = getTableUpdatingBarMotionProps(shouldReduceMotion);
+  const transitionMode = hasMounted ? 'filter' : 'initial';
 
   const flattenedChildren: React.ReactNode[] = [];
   const collectChildren = (node: React.ReactNode) => {
@@ -415,7 +433,13 @@ export function PortalTable({
   const animatedRows = flattenedChildren.map((child, idx) => {
     if (isValidElement(child) && child.type === 'tr') {
       const trProps = child.props as Record<string, unknown>;
-      const rowMotion = getTableRowMotionProps(rowIndex, shouldReduceMotion);
+      const existingClassName =
+        typeof trProps.className === 'string' ? trProps.className : '';
+      const rowMotion = getTableRowTransitionProps(
+        rowIndex,
+        transitionMode,
+        shouldReduceMotion,
+      );
       rowIndex += 1;
       return (
         <motion.tr
@@ -424,11 +448,12 @@ export function PortalTable({
           initial={rowMotion.initial}
           animate={rowMotion.animate}
           exit={rowMotion.exit}
-          transition={{ ...rowMotion.transition, layout: rowLayoutTransition }}
+          transition={{ ...rowMotion.transition, layout: sortLayoutTransition }}
           {...(trProps as Omit<
             HTMLMotionProps<'tr'>,
-            'initial' | 'animate' | 'exit' | 'transition' | 'layout'
+            'initial' | 'animate' | 'exit' | 'transition' | 'layout' | 'className'
           >)}
+          className={`will-change-transform ${existingClassName}`}
         />
       );
     }
@@ -436,27 +461,50 @@ export function PortalTable({
   });
 
   return (
-    <motion.div
-      initial={containerMotion.initial}
-      animate={containerMotion.animate}
-      transition={containerMotion.transition}
-      className={`overflow-x-auto rounded-lg border border-portal-border bg-portal-card ${className}`}
-    >
-      <table className="w-full text-start text-xs">
-        <thead className="border-b border-portal-border bg-portal-elevated text-portal-secondary">
-          <tr>
-            {headers.map((h, idx) => (
-              <th key={idx} className="whitespace-nowrap px-4 py-3 text-start font-semibold">
-                {h}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-portal-border">
-          <AnimatePresence>{animatedRows}</AnimatePresence>
-        </tbody>
-      </table>
-    </motion.div>
+    <LayoutGroup id={tableLayoutId}>
+      <motion.div
+        initial={containerMotion.initial}
+        animate={containerMotion.animate}
+        transition={containerMotion.transition}
+        className={`relative overflow-x-auto rounded-lg border border-portal-border bg-portal-card ${className}`}
+      >
+        <AnimatePresence>
+          {isUpdating ? (
+            <div
+              key="portal-table-updating-track"
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 top-0 z-10 h-0.5 overflow-hidden bg-gold-cta/10"
+            >
+              <motion.div
+                initial={updatingBarMotion.initial}
+                animate={updatingBarMotion.animate}
+                exit={updatingBarMotion.exit}
+                transition={updatingBarMotion.transition}
+                className="h-full w-1/2 bg-gradient-to-r from-transparent via-gold-cta to-copper-glow"
+              />
+            </div>
+          ) : null}
+        </AnimatePresence>
+        <table className="w-full text-start text-xs">
+          <thead className="border-b border-portal-border bg-portal-elevated text-portal-secondary">
+            <tr>
+              {headers.map((h, idx) => (
+                <th key={idx} className="whitespace-nowrap px-4 py-3 text-start font-semibold">
+                  {h}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody
+            className={`divide-y divide-portal-border transition-opacity duration-200 ${
+              isUpdating ? 'opacity-65' : 'opacity-100'
+            }`}
+          >
+            <AnimatePresence initial={true}>{animatedRows}</AnimatePresence>
+          </tbody>
+        </table>
+      </motion.div>
+    </LayoutGroup>
   );
 }
 
