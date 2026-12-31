@@ -7,10 +7,10 @@ import {
   AlertTriangle,
   BookmarkPlus,
   Calculator,
-  CheckCircle2,
   Loader2,
   Trash2,
 } from 'lucide-react';
+import { AnimatedCheckmark } from '@/components/ui/AnimatedCheckmark';
 import { ProblemAlert } from '@/components/ui/StateBlocks';
 import {
   getTableContainerMotionProps,
@@ -272,12 +272,21 @@ export default function ClientTradingToolsPage() {
 
       <ProblemAlert error={error} />
 
-      {notice ? (
-        <div className="flex items-center gap-2 rounded-card border border-emerald-500/40 bg-emerald-500/10 p-3.5 text-xs text-emerald-400">
-          <CheckCircle2 className="h-4 w-4 shrink-0" />
-          <span>{notice}</span>
-        </div>
-      ) : null}
+      <AnimatePresence>
+        {notice ? (
+          <motion.div
+            key={notice}
+            initial={shouldReduceMotion ? false : { opacity: 0, y: -6, scale: 0.99 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -6 }}
+            transition={{ duration: shouldReduceMotion ? 0 : 0.22 }}
+            className="flex items-center gap-2 rounded-card border border-emerald-500/40 bg-emerald-500/10 p-3.5 text-xs text-emerald-400"
+          >
+            <AnimatedCheckmark completed pulse className="h-4 w-4 shrink-0" />
+            <span>{notice}</span>
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
 
       <div className="grid gap-6 lg:grid-cols-3">
         {/* Form Card */}

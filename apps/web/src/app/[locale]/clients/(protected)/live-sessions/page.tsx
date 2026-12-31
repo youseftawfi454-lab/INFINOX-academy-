@@ -4,7 +4,6 @@ import { useCallback, useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import {
   CalendarClock,
-  CheckCircle2,
   Play,
   Radio,
   Users,
@@ -15,6 +14,12 @@ import {
   getModalBackdropMotionProps,
   getModalPanelMotionProps,
 } from '@/components/dashboard/modal-motion';
+import {
+  CERT_BADGE_SPRING,
+  CertificateBadgeReveal,
+  CertificateBadgeStaggerGroup,
+} from '@/components/certificates/CertificateBadgeReveal';
+import { AnimatedCheckmark } from '@/components/ui/AnimatedCheckmark';
 import { ProtectedVideoPlayer } from '@/components/video/ProtectedVideoPlayer';
 import { PortalCardSkeleton, StatusBadge } from '@/portals/shared/PortalLayoutPrimitives';
 import { EmptyState, ProblemAlert, TierBadge } from '@/components/ui/StateBlocks';
@@ -219,12 +224,21 @@ export default function ClientLiveSessionsPage() {
 
       <ProblemAlert error={error} />
 
-      {notice ? (
-        <div className="flex items-center gap-2 rounded-card border border-emerald-500/40 bg-emerald-500/10 p-3.5 text-xs text-emerald-400">
-          <CheckCircle2 className="h-4 w-4 shrink-0" />
-          <span>{notice}</span>
-        </div>
-      ) : null}
+      <AnimatePresence>
+        {notice ? (
+          <motion.div
+            key={notice}
+            initial={shouldReduceMotion ? false : { opacity: 0, y: -6, scale: 0.99 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -6 }}
+            transition={{ duration: shouldReduceMotion ? 0 : 0.22 }}
+            className="flex items-center gap-2 rounded-card border border-emerald-500/40 bg-emerald-500/10 p-3.5 text-xs text-emerald-400"
+          >
+            <AnimatedCheckmark completed pulse className="h-4 w-4 shrink-0" />
+            <span>{notice}</span>
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
 
       {loading ? (
         <PortalCardSkeleton rows={3} />
@@ -238,8 +252,12 @@ export default function ClientLiveSessionsPage() {
           }
         />
       ) : (
-        <div className="grid gap-5 md:grid-cols-2">
-          {filtered.map((s) => {
+        <CertificateBadgeStaggerGroup
+          className="grid gap-5 md:grid-cols-2"
+          staggerStep={0.055}
+          delayChildren={0.04}
+        >
+          {filtered.map((s, idx) => {
             const remainingSeats = Math.max(0, s.capacity - s.bookedCount);
             const locked = getTierRank(s.requiredTier) > userRank;
             const confirmed = s.myBookingStatus === 'CONFIRMED';
@@ -247,15 +265,42 @@ export default function ClientLiveSessionsPage() {
             const isBusy = busyId === s.id;
 
             return (
-              <article
+              <motion.article
                 key={s.id}
-                className="flex flex-col justify-between rounded-card border border-portal-border bg-portal-card p-5 space-y-4"
+                variants={{
+                  hidden: { opacity: 0, y: 12, scale: 0.98 },
+                  visible: {
+                    opacity: 1,
+                    y: 0,
+                    scale: 1,
+                    transition: shouldReduceMotion ? { duration: 0 } : CERT_BADGE_SPRING,
+                  },
+                }}
+                className="flex flex-col justify-between rounded-card border border-portal-border bg-portal-card p-5 space-y-4 transition-colors hover:border-copper-core/60"
               >
                 <div className="space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                       <StatusBadge status={s.status} />
-                      {s.myBookingStatus ? <StatusBadge status={s.myBookingStatus} /> : null}
+                      {s.myBookingStatus ? (
+                        confirmed ? (
+                          <CertificateBadgeReveal
+                            index={idx}
+                            delay={Math.min(idx * 0.055, 0.3) + 0.1}
+                            sheen
+                            className="inline-flex items-center gap-1"
+                          >
+                            <AnimatedCheckmark
+                              completed
+                              index={idx}
+                              className="h-3.5 w-3.5 text-emerald-400"
+                            />
+                            <StatusBadge status={s.myBookingStatus} />
+                          </CertificateBadgeReveal>
+                        ) : (
+                          <StatusBadge status={s.myBookingStatus} />
+                        )
+                      ) : null}
                     </div>
                     <TierBadge tier={s.requiredTier} locked={locked} />
                   </div>
@@ -352,10 +397,10 @@ export default function ClientLiveSessionsPage() {
                     </button>
                   )}
                 </div>
-              </article>
+              </motion.article>
             );
           })}
-        </div>
+        </CertificateBadgeStaggerGroup>
       )}
 
       {/* Protected Replay Modal */}

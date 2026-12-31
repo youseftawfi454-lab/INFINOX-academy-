@@ -4,7 +4,6 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useParams, usePathname, useRouter } from 'next/navigation';
 import {
-  CheckCircle2,
   Globe,
   Laptop,
   Loader2,
@@ -15,6 +14,9 @@ import {
   ShieldCheck,
   Sun,
 } from 'lucide-react';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import { CertificateBadgeReveal } from '@/components/certificates/CertificateBadgeReveal';
+import { AnimatedCheckmark } from '@/components/ui/AnimatedCheckmark';
 import { ProblemAlert, QrCodeCanvas } from '@/components/ui/StateBlocks';
 import {
   ConfirmActionModal,
@@ -39,6 +41,7 @@ export default function ClientSettingsPage() {
   const { setLocale } = useLocale();
   const { isDark, setTheme } = useTheme();
   const { user, refreshSession, logout } = useClientAuth();
+  const shouldReduceMotion = Boolean(useReducedMotion());
 
   const [profile, setProfile] = useState<ClientProfileRecord | null>(null);
   const [fullName, setFullName] = useState('');
@@ -208,12 +211,21 @@ export default function ClientSettingsPage() {
 
       <ProblemAlert error={error} />
 
-      {notice ? (
-        <div className="flex items-center gap-2 rounded-card border border-emerald-500/40 bg-emerald-500/10 p-3.5 text-xs text-emerald-400">
-          <CheckCircle2 className="h-4 w-4 shrink-0" />
-          <span>{notice}</span>
-        </div>
-      ) : null}
+      <AnimatePresence>
+        {notice ? (
+          <motion.div
+            key={notice}
+            initial={shouldReduceMotion ? false : { opacity: 0, y: -6, scale: 0.99 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -6 }}
+            transition={{ duration: shouldReduceMotion ? 0 : 0.22 }}
+            className="flex items-center gap-2 rounded-card border border-emerald-500/40 bg-emerald-500/10 p-3.5 text-xs text-emerald-400"
+          >
+            <AnimatedCheckmark completed pulse className="h-4 w-4 shrink-0" />
+            <span>{notice}</span>
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
 
       {loading ? (
         <PortalCardSkeleton rows={5} />
@@ -400,15 +412,20 @@ export default function ClientSettingsPage() {
                 <ShieldCheck className="h-4 w-4 text-gold-cta" />
                 <span>{isAr ? 'المصادقة الثنائية (2FA TOTP)' : 'Two-Factor Authentication (2FA)'}</span>
               </h2>
-              <span
-                className={`rounded px-2 py-0.5 text-[10px] font-bold ${
-                  profile?.mfaEnabled
-                    ? 'bg-emerald-500/15 text-emerald-400'
-                    : 'bg-portal-elevated text-portal-muted'
-                }`}
-              >
-                {profile?.mfaEnabled ? (isAr ? 'مفعّلة' : 'ENABLED') : isAr ? 'غير مفعّلة' : 'DISABLED'}
-              </span>
+              {profile?.mfaEnabled ? (
+                <CertificateBadgeReveal
+                  sheen
+                  glow
+                  className="inline-flex items-center gap-1 rounded bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-400"
+                >
+                  <AnimatedCheckmark completed pulse className="h-3 w-3" />
+                  <span>{isAr ? 'مفعّلة' : 'ENABLED'}</span>
+                </CertificateBadgeReveal>
+              ) : (
+                <span className="rounded bg-portal-elevated px-2 py-0.5 text-[10px] font-bold text-portal-muted">
+                  {isAr ? 'غير مفعّلة' : 'DISABLED'}
+                </span>
+              )}
             </div>
 
             {recoveryCodes.length > 0 ? (

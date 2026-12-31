@@ -5,13 +5,19 @@ import { useParams } from 'next/navigation';
 import {
   AlertTriangle,
   ArrowUpRight,
-  CheckCircle2,
   Loader2,
   RefreshCw,
   ShieldAlert,
   ShieldCheck,
   Wallet,
 } from 'lucide-react';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import {
+  CERT_BADGE_SPRING,
+  CertificateBadgeReveal,
+  CertificateBadgeStaggerGroup,
+} from '@/components/certificates/CertificateBadgeReveal';
+import { AnimatedCheckmark } from '@/components/ui/AnimatedCheckmark';
 import { ProblemAlert, TierBadge } from '@/components/ui/StateBlocks';
 import {
   KpiCard,
@@ -119,6 +125,7 @@ export default function ClientKycTradingPage() {
   const locale: SupportedLocale = params?.locale === 'en' ? 'en' : 'ar';
   const isAr = locale === 'ar';
   const { user, refreshSession } = useClientAuth();
+  const shouldReduceMotion = Boolean(useReducedMotion());
 
   const [kyc, setKyc] = useState<ClientKycStatusResponse | null>(null);
   const [fxbo, setFxbo] = useState<ClientFxboStatusResponse | null>(null);
@@ -290,24 +297,33 @@ export default function ClientKycTradingPage() {
 
       <ProblemAlert error={error} />
 
-      {notice ? (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-card border border-emerald-500/40 bg-emerald-500/10 p-3.5 text-xs text-emerald-400">
-          <span className="flex items-center gap-2">
-            <CheckCircle2 className="h-4 w-4 shrink-0" />
-            <span>{notice}</span>
-          </span>
-          {fxboRedirectUrl ? (
-            <a
-              href={fxboRedirectUrl}
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 rounded-cta bg-gold-cta px-3 py-1.5 font-bold text-ink-onGold hover:bg-gold-hover"
-            >
-              <span>{isAr ? 'المتابعة إلى FXBackOffice' : 'Continue to FXBackOffice'}</span>
-              <ArrowUpRight className="h-3.5 w-3.5" />
-            </a>
-          ) : null}
-        </div>
-      ) : null}
+      <AnimatePresence>
+        {notice ? (
+          <motion.div
+            key={notice}
+            initial={shouldReduceMotion ? false : { opacity: 0, y: -6, scale: 0.99 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -6 }}
+            transition={{ duration: shouldReduceMotion ? 0 : 0.22 }}
+            className="flex flex-wrap items-center justify-between gap-3 rounded-card border border-emerald-500/40 bg-emerald-500/10 p-3.5 text-xs text-emerald-400"
+          >
+            <span className="flex items-center gap-2">
+              <AnimatedCheckmark completed pulse className="h-4 w-4 shrink-0" />
+              <span>{notice}</span>
+            </span>
+            {fxboRedirectUrl ? (
+              <a
+                href={fxboRedirectUrl}
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 rounded-cta bg-gold-cta px-3 py-1.5 font-bold text-ink-onGold hover:bg-gold-hover"
+              >
+                <span>{isAr ? 'المتابعة إلى FXBackOffice' : 'Continue to FXBackOffice'}</span>
+                <ArrowUpRight className="h-3.5 w-3.5" />
+              </a>
+            ) : null}
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
 
       {loading ? (
         <PortalCardSkeleton rows={4} />
@@ -372,7 +388,14 @@ export default function ClientKycTradingPage() {
               <h2 className="text-base font-bold text-portal-ink">
                 {isAr ? 'فتح أو ترقية حساب التداول عبر FXBackOffice' : 'Open or Upgrade Trading Account via FXBackOffice'}
               </h2>
-              <StatusBadge status={kycStatus} label={formatKycStatusLabel(kycStatus, isAr)} />
+              {kycStatus === 'VERIFIED' ? (
+                <CertificateBadgeReveal sheen glow className="inline-flex items-center gap-1.5">
+                  <AnimatedCheckmark completed pulse className="h-3.5 w-3.5 text-emerald-400" />
+                  <StatusBadge status={kycStatus} label={formatKycStatusLabel(kycStatus, isAr)} />
+                </CertificateBadgeReveal>
+              ) : (
+                <StatusBadge status={kycStatus} label={formatKycStatusLabel(kycStatus, isAr)} />
+              )}
             </div>
 
             <div className="grid gap-4 sm:grid-cols-2">
@@ -452,12 +475,25 @@ export default function ClientKycTradingPage() {
             <h2 className="text-base font-bold text-portal-ink">
               {isAr ? 'مقارنة فئات الحسابات التعليمية (4 فئات)' : 'Academy Account Tiers Comparison'}
             </h2>
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              {TIER_COMPARISON.map((tier) => {
+            <CertificateBadgeStaggerGroup
+              className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4"
+              staggerStep={0.055}
+              delayChildren={0.04}
+            >
+              {TIER_COMPARISON.map((tier, idx) => {
                 const isCurrent = tier.code === currentTierCode;
                 return (
-                  <div
+                  <motion.div
                     key={tier.code}
+                    variants={{
+                      hidden: { opacity: 0, y: 12, scale: 0.98 },
+                      visible: {
+                        opacity: 1,
+                        y: 0,
+                        scale: 1,
+                        transition: shouldReduceMotion ? { duration: 0 } : CERT_BADGE_SPRING,
+                      },
+                    }}
                     className={`rounded-card border p-5 space-y-3 ${
                       isCurrent
                         ? 'border-gold-cta bg-portal-accentSurface'
@@ -467,9 +503,15 @@ export default function ClientKycTradingPage() {
                     <div className="flex items-center justify-between gap-2">
                       <TierBadge tier={tier.code} />
                       {isCurrent ? (
-                        <span className="rounded bg-gold-cta px-2 py-0.5 text-[10px] font-bold text-ink-onGold">
-                          {isAr ? 'فئتك الحالية' : 'Current'}
-                        </span>
+                        <CertificateBadgeReveal
+                          index={idx}
+                          inGroup
+                          sheen
+                          glow
+                          className="rounded bg-gold-cta px-2 py-0.5 text-[10px] font-bold text-ink-onGold"
+                        >
+                          <span>{isAr ? 'فئتك الحالية' : 'Current'}</span>
+                        </CertificateBadgeReveal>
                       ) : null}
                     </div>
                     <h3 className="text-sm font-bold text-portal-ink">
@@ -491,10 +533,10 @@ export default function ClientKycTradingPage() {
                         </span>
                       </li>
                     </ul>
-                  </div>
+                  </motion.div>
                 );
               })}
-            </div>
+            </CertificateBadgeStaggerGroup>
           </div>
         </>
       )}

@@ -4,6 +4,11 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { ExternalLink, NotebookPen, Trash2 } from 'lucide-react';
+import { motion, useReducedMotion } from 'framer-motion';
+import {
+  CERT_BADGE_SPRING,
+  CertificateBadgeStaggerGroup,
+} from '@/components/certificates/CertificateBadgeReveal';
 import { FilterBar, PortalCardSkeleton } from '@/portals/shared/PortalLayoutPrimitives';
 import { EmptyState, ProblemAlert } from '@/components/ui/StateBlocks';
 import { clientsApi } from '@/portals/clients/api';
@@ -14,6 +19,7 @@ export default function ClientNotesPage() {
   const params = useParams<{ locale: string }>();
   const locale: SupportedLocale = params?.locale === 'en' ? 'en' : 'ar';
   const isAr = locale === 'ar';
+  const shouldReduceMotion = Boolean(useReducedMotion());
 
   const [notes, setNotes] = useState<ClientLessonNoteWithContext[]>([]);
   const [search, setSearch] = useState('');
@@ -128,10 +134,23 @@ export default function ClientNotesPage() {
           }
         />
       ) : (
-        <div className="grid gap-4 md:grid-cols-2">
+        <CertificateBadgeStaggerGroup
+          className="grid gap-4 md:grid-cols-2"
+          staggerStep={0.05}
+          delayChildren={0.03}
+        >
           {filtered.map((note) => (
-            <article
+            <motion.article
               key={note.id}
+              variants={{
+                hidden: { opacity: 0, y: 12, scale: 0.99 },
+                visible: {
+                  opacity: 1,
+                  y: 0,
+                  scale: 1,
+                  transition: shouldReduceMotion ? { duration: 0 } : CERT_BADGE_SPRING,
+                },
+              }}
               className="flex flex-col justify-between rounded-card border border-portal-border bg-portal-card p-5 space-y-3"
             >
               <div className="space-y-2">
@@ -181,9 +200,9 @@ export default function ClientNotesPage() {
                   </button>
                 </div>
               </div>
-            </article>
+            </motion.article>
           ))}
-        </div>
+        </CertificateBadgeStaggerGroup>
       )}
     </div>
   );

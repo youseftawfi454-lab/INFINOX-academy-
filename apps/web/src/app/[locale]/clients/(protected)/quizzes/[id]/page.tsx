@@ -15,7 +15,11 @@ import {
   Send,
   ShieldCheck,
 } from 'lucide-react';
-import { CertificateBadgeReveal, CERT_BADGE_SPRING } from '@/components/certificates/CertificateBadgeReveal';
+import {
+  CertificateBadgeReveal,
+  CertificateBadgeStaggerGroup,
+  CERT_BADGE_SPRING,
+} from '@/components/certificates/CertificateBadgeReveal';
 import { AnimatedCheckmark } from '@/components/ui/AnimatedCheckmark';
 import { ProblemAlert, StatusBadge } from '@/components/ui/StateBlocks';
 import { clientsApi } from '@/portals/clients/api';
@@ -234,18 +238,32 @@ export default function ClientQuizRunnerPage() {
         <section className="rounded-card border border-portal-border bg-portal-card p-8 space-y-6">
           {result.status === 'PENDING_MANUAL_REVIEW' || result.awaitingManualReview ? (
             <div className="text-center space-y-4">
-              <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full border border-gold-cta/50 bg-gold-cta/15 text-gold-cta">
+              <motion.div
+                initial={shouldReduceMotion ? false : { opacity: 0, scale: 0.65 }}
+                animate={{ opacity: 1, scale: 1 }}
+                transition={shouldReduceMotion ? { duration: 0 } : CERT_BADGE_SPRING}
+                className="mx-auto flex h-14 w-14 items-center justify-center rounded-full border border-gold-cta/50 bg-gold-cta/15 text-gold-cta"
+              >
                 <Hourglass className="h-7 w-7" />
-              </div>
-              <StatusBadge
-                status="PENDING"
-                label={isAr ? 'بانتظار التصحيح اليدوي للمحاضر' : 'PENDING_MANUAL_REVIEW'}
-              />
-              <h2 className="text-xl font-bold text-portal-ink">
+              </motion.div>
+              <CertificateBadgeReveal delay={0.1} sheen>
+                <StatusBadge
+                  status="PENDING"
+                  label={isAr ? 'بانتظار التصحيح اليدوي للمحاضر' : 'PENDING_MANUAL_REVIEW'}
+                />
+              </CertificateBadgeReveal>
+              <motion.h2
+                initial={shouldReduceMotion ? false : { opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={
+                  shouldReduceMotion ? { duration: 0 } : { ...CERT_BADGE_SPRING, delay: 0.16 }
+                }
+                className="text-xl font-bold text-portal-ink"
+              >
                 {isAr
                   ? 'تم استلام إجاباتك بنجاح وتخضع لمراجعة المحاضر'
                   : 'Your answers have been submitted for instructor review'}
-              </h2>
+              </motion.h2>
               <p className="mx-auto max-w-lg text-xs leading-relaxed text-portal-secondary">
                 {isAr
                   ? 'يحتوي هذا الاختبار على أسئلة مقالية (ESSAY). لا يتم عرض نتيجة نجاح أو رسوب ولا تُصدر الشهادة إلا بعد اعتماد المحاضر لتقييم الأسئلة المقالية.'
@@ -357,13 +375,26 @@ export default function ClientQuizRunnerPage() {
               ) : null}
 
               {result.explanations && result.explanations.length > 0 ? (
-                <div className="mt-6 space-y-2.5 text-start border-t border-portal-border pt-5">
+                <CertificateBadgeStaggerGroup
+                  className="mt-6 space-y-2.5 text-start border-t border-portal-border pt-5"
+                  staggerStep={0.055}
+                  delayChildren={0.28}
+                >
                   <h3 className="text-xs font-bold text-portal-ink">
                     {isAr ? 'الشروح وملاحظات المحاضر' : 'Explanations & Instructor Feedback'}
                   </h3>
                   {result.explanations.map((exp, idx) => (
-                    <div
+                    <motion.div
                       key={exp.questionId}
+                      variants={{
+                        hidden: { opacity: 0, y: 10, scale: 0.99 },
+                        visible: {
+                          opacity: 1,
+                          y: 0,
+                          scale: 1,
+                          transition: shouldReduceMotion ? { duration: 0 } : CERT_BADGE_SPRING,
+                        },
+                      }}
                       className="rounded-lg border border-portal-border bg-portal-elevated p-3 text-xs space-y-1"
                     >
                       <p className="font-semibold text-gold-cta">#{idx + 1}</p>
@@ -376,9 +407,9 @@ export default function ClientQuizRunnerPage() {
                           {exp.instructorFeedback}
                         </p>
                       ) : null}
-                    </div>
+                    </motion.div>
                   ))}
-                </div>
+                </CertificateBadgeStaggerGroup>
               ) : null}
             </div>
           )}

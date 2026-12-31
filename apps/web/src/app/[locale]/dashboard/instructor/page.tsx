@@ -15,9 +15,12 @@ import { motion, useReducedMotion } from 'framer-motion';
 import {
   DASHBOARD_CARD_REST_SHADOW,
   DASHBOARD_CARD_SPRING,
-  getDashboardCardHoverAnimation,
-  getDashboardCardTapAnimation,
+  QUICKLINK_CARD_SPRING,
+  getCatalogCardArrowVariants,
   getDashboardPanelEntranceMotionProps,
+  getKpiIconMotionVariants,
+  getKpiSheenVariants,
+  getQuickLinkCardVariants,
 } from '@/components/dashboard/card-motion';
 import { KpiCard } from '@/components/dashboard/DashboardKit';
 import { CardGridSkeleton, ProblemAlert } from '@/components/ui/StateBlocks';
@@ -25,6 +28,8 @@ import { contentAdminApi } from '@/lib/api/dashboard-services';
 import type { VideoAssetRecord } from '@/lib/api/dashboard-types';
 import { booksApi, coursesApi, liveSessionsApi } from '@/lib/api/services';
 import { useLocale, type SupportedLocale } from '@/lib/i18n/locale-context';
+
+const MotionLink = motion.create(Link);
 
 export default function InstructorOverviewPage({
   params,
@@ -142,6 +147,10 @@ export default function InstructorOverviewPage({
         {quickActions.map((item, idx) => {
           const Icon = item.icon;
           const entrance = getDashboardPanelEntranceMotionProps(idx, shouldReduceMotion);
+          const cardVariants = getQuickLinkCardVariants('gold', shouldReduceMotion);
+          const sheenVariants = getKpiSheenVariants(shouldReduceMotion);
+          const iconVariants = getKpiIconMotionVariants(shouldReduceMotion);
+          const arrowVariants = getCatalogCardArrowVariants(dir === 'rtl', shouldReduceMotion);
           return (
             <motion.div
               key={item.href}
@@ -152,26 +161,43 @@ export default function InstructorOverviewPage({
               transition={entrance.transition}
               className="will-change-transform rounded-card"
             >
-              <motion.div
-                initial={{ boxShadow: DASHBOARD_CARD_REST_SHADOW }}
-                whileHover={getDashboardCardHoverAnimation('quicklink', 'gold', shouldReduceMotion)}
-                whileTap={getDashboardCardTapAnimation(shouldReduceMotion)}
-                transition={DASHBOARD_CARD_SPRING}
-                className="will-change-transform rounded-card"
+              <MotionLink
+                href={item.href}
+                initial={cardVariants ? 'rest' : { boxShadow: DASHBOARD_CARD_REST_SHADOW }}
+                animate={cardVariants ? 'rest' : undefined}
+                whileHover={cardVariants ? 'hover' : undefined}
+                whileFocus={cardVariants ? 'hover' : undefined}
+                whileTap={cardVariants ? 'tap' : undefined}
+                variants={cardVariants}
+                transition={QUICKLINK_CARD_SPRING}
+                className="group relative flex items-center justify-between gap-3 overflow-hidden rounded-card border border-line-dark bg-[#121212] p-4 transition-colors duration-300 ease-out will-change-transform hover:border-gold-cta/80 focus:outline-none focus-visible:border-gold-cta/80"
               >
-                <Link
-                  href={item.href}
-                  className="flex items-center justify-between rounded-card border border-line-dark bg-[#121212] p-4 transition-colors hover:border-gold-cta/70"
+                {!shouldReduceMotion ? (
+                  <motion.span
+                    aria-hidden="true"
+                    variants={sheenVariants}
+                    className="pointer-events-none absolute inset-x-0 top-0 z-10 h-[2px] origin-center will-change-transform bg-[linear-gradient(90deg,transparent_0%,#F5C400_35%,#FFD952_50%,#F5C400_65%,transparent_100%)]"
+                  />
+                ) : null}
+                <div className="flex items-center gap-3">
+                  <motion.span
+                    variants={iconVariants ? { ...iconVariants } : undefined}
+                    transition={DASHBOARD_CARD_SPRING}
+                    className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-copper-core/45 bg-copper-deep/25 text-copper-amber transition-colors duration-300 ease-out group-hover:border-gold-cta/70 group-hover:bg-gold-cta/15"
+                  >
+                    <Icon className="h-4 w-4" />
+                  </motion.span>
+                  <span className="text-xs font-bold text-white transition-colors duration-300 ease-out group-hover:text-gold-cta">
+                    {item.label}
+                  </span>
+                </div>
+                <motion.span
+                  variants={arrowVariants}
+                  className="inline-flex shrink-0 text-gold-cta"
                 >
-                  <div className="flex items-center gap-3">
-                    <span className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-copper-core/50 bg-copper-deep/25 text-copper-amber">
-                      <Icon className="h-4 w-4" />
-                    </span>
-                    <span className="text-xs font-bold text-white">{item.label}</span>
-                  </div>
-                  <ArrowIcon className="h-4 w-4 text-gold-cta" />
-                </Link>
-              </motion.div>
+                  <ArrowIcon className="h-4 w-4" />
+                </motion.span>
+              </MotionLink>
             </motion.div>
           );
         })}

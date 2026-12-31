@@ -16,9 +16,11 @@ import {
   Star,
 } from 'lucide-react';
 import {
+  CERT_BADGE_SPRING,
   CertificateBadgeReveal,
   CertificateBadgeStaggerGroup,
 } from '@/components/certificates/CertificateBadgeReveal';
+import { getTabIndicatorTransition } from '@/components/layout/view-transition-motion';
 import { CourseReviewWidget } from '@/components/reviews/CourseReviewWidget';
 import { AnimatedCheckmark } from '@/components/ui/AnimatedCheckmark';
 import { EmptyState, ProblemAlert } from '@/components/ui/StateBlocks';
@@ -36,6 +38,7 @@ export default function ClientCertificatesPage() {
   const locale: SupportedLocale = params?.locale === 'en' ? 'en' : 'ar';
   const isAr = locale === 'ar';
   const shouldReduceMotion = Boolean(useReducedMotion());
+  const tabIndicatorTransition = getTabIndicatorTransition(shouldReduceMotion);
   const { user, refreshSession } = useClientAuth();
 
   const [data, setData] = useState<ClientAchievementsResponse | null>(null);
@@ -279,20 +282,31 @@ export default function ClientCertificatesPage() {
               ? `الكورسات قيد التقدم (${inProgressCourses.length})`
               : `In Progress (${inProgressCourses.length})`,
           },
-        ].map((item) => (
-          <button
-            key={item.key}
-            type="button"
-            onClick={() => setTab(item.key)}
-            className={`inline-flex h-9 items-center rounded-cta border px-3.5 text-xs font-bold transition-colors ${
-              tab === item.key
-                ? 'border-gold-cta bg-gold-cta text-ink-onGold'
-                : 'border-portal-border bg-portal-card text-portal-secondary hover:text-portal-ink'
-            }`}
-          >
-            {item.label}
-          </button>
-        ))}
+        ].map((item) => {
+          const isActive = tab === item.key;
+          return (
+            <button
+              key={item.key}
+              type="button"
+              onClick={() => setTab(item.key)}
+              className={`relative inline-flex h-9 items-center rounded-cta border px-3.5 text-xs font-bold transition-colors ${
+                isActive
+                  ? 'border-gold-cta text-ink-onGold'
+                  : 'border-portal-border bg-portal-card text-portal-secondary hover:text-portal-ink'
+              }`}
+            >
+              {isActive ? (
+                <motion.span
+                  layoutId="achievements-tab-pill"
+                  transition={tabIndicatorTransition}
+                  aria-hidden="true"
+                  className="absolute inset-0 rounded-[inherit] bg-gold-cta"
+                />
+              ) : null}
+              <span className="relative z-10">{item.label}</span>
+            </button>
+          );
+        })}
       </div>
 
       <ProblemAlert error={error} />
@@ -319,7 +333,11 @@ export default function ClientCertificatesPage() {
                   }
                 />
               ) : (
-                <div className="grid gap-5 md:grid-cols-2">
+                <CertificateBadgeStaggerGroup
+                  className="grid gap-5 md:grid-cols-2"
+                  staggerStep={0.06}
+                  delayChildren={0.04}
+                >
                   {certs.map((cert, idx) => {
                     const revoked = Boolean(cert.revokedAt) || cert.status === 'REVOKED';
                     const title = isAr
@@ -331,13 +349,15 @@ export default function ClientCertificatesPage() {
                     return (
                       <motion.article
                         key={cert.id}
-                        initial={shouldReduceMotion ? false : { opacity: 0, y: 14, scale: 0.98 }}
-                        animate={{ opacity: 1, y: 0, scale: 1 }}
-                        transition={
-                          shouldReduceMotion
-                            ? { duration: 0 }
-                            : { type: 'spring', stiffness: 320, damping: 26, delay: Math.min(idx * 0.06, 0.36) }
-                        }
+                        variants={{
+                          hidden: { opacity: 0, y: 14, scale: 0.98 },
+                          visible: {
+                            opacity: 1,
+                            y: 0,
+                            scale: 1,
+                            transition: shouldReduceMotion ? { duration: 0 } : CERT_BADGE_SPRING,
+                          },
+                        }}
                         className="flex flex-col justify-between rounded-card border border-portal-border bg-portal-card p-5 space-y-4 transition-colors hover:border-gold-cta/50"
                       >
                         <div className="space-y-2.5">
@@ -347,7 +367,7 @@ export default function ClientCertificatesPage() {
                             </span>
                             <CertificateBadgeReveal
                               index={idx}
-                              delay={Math.min(idx * 0.06, 0.36) + 0.08}
+                              inGroup
                               sheen={!revoked}
                               glow={!revoked}
                             >
@@ -422,7 +442,7 @@ export default function ClientCertificatesPage() {
                       </motion.article>
                     );
                   })}
-                </div>
+                </CertificateBadgeStaggerGroup>
               )}
             </motion.div>
           ) : tab === 'completed' ? (
@@ -443,19 +463,25 @@ export default function ClientCertificatesPage() {
                   }
                 />
               ) : (
-                <div className="space-y-4">
+                <CertificateBadgeStaggerGroup
+                  className="space-y-4"
+                  staggerStep={0.055}
+                  delayChildren={0.04}
+                >
                   {completedCourses.map((course, idx) => {
                     const reviewOpen = openReviewCourseId === course.courseId;
                     return (
                       <motion.article
                         key={course.courseId}
-                        initial={shouldReduceMotion ? false : { opacity: 0, y: 12 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        transition={
-                          shouldReduceMotion
-                            ? { duration: 0 }
-                            : { duration: 0.28, delay: Math.min(idx * 0.05, 0.3) }
-                        }
+                        variants={{
+                          hidden: { opacity: 0, y: 12, scale: 0.99 },
+                          visible: {
+                            opacity: 1,
+                            y: 0,
+                            scale: 1,
+                            transition: shouldReduceMotion ? { duration: 0 } : CERT_BADGE_SPRING,
+                          },
+                        }}
                         className="rounded-card border border-portal-border bg-portal-card p-5 space-y-4"
                       >
                         <div className="flex flex-wrap items-start justify-between gap-4">
@@ -476,7 +502,7 @@ export default function ClientCertificatesPage() {
                               {course.certificateSerialCode ? (
                                 <CertificateBadgeReveal
                                   index={idx}
-                                  delay={Math.min(idx * 0.055, 0.34) + 0.12}
+                                  inGroup
                                   sheen
                                   glow
                                   className="inline-flex items-center gap-1 rounded border border-emerald-500/40 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold text-emerald-400"
@@ -543,7 +569,7 @@ export default function ClientCertificatesPage() {
                       </motion.article>
                     );
                   })}
-                </div>
+                </CertificateBadgeStaggerGroup>
               )}
             </motion.div>
           ) : (
@@ -564,19 +590,25 @@ export default function ClientCertificatesPage() {
                   }
                 />
               ) : (
-                <div className="grid gap-4 md:grid-cols-2">
+                <CertificateBadgeStaggerGroup
+                  className="grid gap-4 md:grid-cols-2"
+                  staggerStep={0.055}
+                  delayChildren={0.04}
+                >
                   {inProgressCourses.map((course, idx) => {
                     const pct = Math.max(0, Math.min(100, Math.round(course.progressPercent)));
                     return (
                       <motion.article
                         key={course.courseId}
-                        initial={shouldReduceMotion ? false : { opacity: 0, y: 12 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        transition={
-                          shouldReduceMotion
-                            ? { duration: 0 }
-                            : { duration: 0.28, delay: Math.min(idx * 0.05, 0.3) }
-                        }
+                        variants={{
+                          hidden: { opacity: 0, y: 12, scale: 0.99 },
+                          visible: {
+                            opacity: 1,
+                            y: 0,
+                            scale: 1,
+                            transition: shouldReduceMotion ? { duration: 0 } : CERT_BADGE_SPRING,
+                          },
+                        }}
                         className="flex flex-col justify-between rounded-card border border-portal-border bg-portal-card p-5 space-y-4"
                       >
                         <div className="space-y-2">
@@ -622,7 +654,7 @@ export default function ClientCertificatesPage() {
                       </motion.article>
                     );
                   })}
-                </div>
+                </CertificateBadgeStaggerGroup>
               )}
             </motion.div>
           )}

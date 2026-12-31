@@ -100,6 +100,7 @@ export function AnimatedKpiValue({
       data-kpi-countup={enabled && parsed.animatable ? 'active' : 'static'}
       data-kpi-inview={inViewState}
       data-kpi-target={parsed.raw}
+      className="inline-block tabular-nums"
     >
       {displayValue}
     </span>

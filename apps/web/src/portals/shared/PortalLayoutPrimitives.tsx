@@ -22,8 +22,10 @@ import {
   getDashboardCardTapAnimation,
   getDashboardPanelEntranceMotionProps,
   getDashboardRingMotionProps,
+  getKpiCardEntranceDelay,
   getKpiCardEntranceMotionProps,
   getKpiIconMotionVariants,
+  getKpiSheenVariants,
 } from '@/components/dashboard/card-motion';
 import { AnimatedKpiValue } from '@/components/dashboard/AnimatedKpiValue';
 import {
@@ -99,6 +101,19 @@ export function KpiCard({
           ? 'hover:border-portal-ink/30'
           : 'hover:border-copper-core/70';
 
+  const sheenVariants = getKpiSheenVariants(shouldReduceMotion);
+  const entranceDelay =
+    entranceIndex !== undefined ? getKpiCardEntranceDelay(entranceIndex) : 0;
+
+  const topAccentGradient =
+    accent === 'gold'
+      ? 'bg-[linear-gradient(90deg,transparent_0%,#F5C400_35%,#FFD952_50%,#F5C400_65%,transparent_100%)]'
+      : accent === 'emerald'
+        ? 'bg-[linear-gradient(90deg,transparent_0%,#10B981_35%,#34D399_50%,#10B981_65%,transparent_100%)]'
+        : accent === 'neutral'
+          ? 'bg-[linear-gradient(90deg,transparent_0%,rgba(255,255,255,0.45)_50%,transparent_100%)]'
+          : 'bg-[linear-gradient(90deg,transparent_0%,#FF6A00_35%,#F5C400_50%,#FF9A2E_65%,transparent_100%)]';
+
   const cardSurface = (
     <motion.div
       initial={cardVariants ? 'rest' : { boxShadow: DASHBOARD_CARD_REST_SHADOW }}
@@ -107,8 +122,25 @@ export function KpiCard({
       whileTap={cardVariants ? 'tap' : undefined}
       variants={cardVariants}
       transition={DASHBOARD_CARD_SPRING}
-      className={`group will-change-transform rounded-card border border-portal-border bg-portal-card p-5 transition-colors duration-200 ${hoverBorder}`}
+      className={`group relative overflow-hidden will-change-transform rounded-card border border-portal-border bg-portal-card p-5 transition-colors duration-200 ${hoverBorder}`}
     >
+      {!shouldReduceMotion ? (
+        <motion.div
+          aria-hidden="true"
+          variants={sheenVariants}
+          className={`pointer-events-none absolute inset-x-0 top-0 h-[2px] origin-center will-change-transform ${topAccentGradient}`}
+        />
+      ) : null}
+      {!shouldReduceMotion && entranceMotion ? (
+        <motion.div
+          aria-hidden="true"
+          initial={{ scaleX: 0, opacity: 0 }}
+          whileInView={{ scaleX: [0, 1, 1], opacity: [0, 0.85, 0] }}
+          viewport={entranceMotion.viewport}
+          transition={{ duration: 0.75, delay: entranceDelay + 0.08, ease: [0.16, 1, 0.3, 1] }}
+          className={`pointer-events-none absolute inset-x-0 top-0 h-[2px] ltr:origin-left rtl:origin-right will-change-transform ${topAccentGradient}`}
+        />
+      ) : null}
       <div className="flex items-start justify-between gap-3">
         <div className="space-y-1.5">
           <p className="text-xs font-medium text-portal-secondary">{label}</p>
@@ -127,15 +159,47 @@ export function KpiCard({
             )}
           </p>
         </div>
-        <motion.span
-          variants={iconVariants ? { ...iconVariants } : undefined}
-          transition={DASHBOARD_CARD_SPRING}
-          className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border ${accentRing}`}
-        >
-          <Icon className="h-5 w-5" aria-hidden="true" />
-        </motion.span>
+        {entranceMotion && !shouldReduceMotion ? (
+          <motion.span
+            initial={{ opacity: 0, scale: 0.72 }}
+            whileInView={{ opacity: 1, scale: 1 }}
+            viewport={entranceMotion.viewport}
+            transition={{ ...DASHBOARD_CARD_SPRING, delay: entranceDelay + 0.06 }}
+            className="inline-flex shrink-0"
+          >
+            <motion.span
+              variants={iconVariants ? { ...iconVariants } : undefined}
+              transition={DASHBOARD_CARD_SPRING}
+              className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border ${accentRing}`}
+            >
+              <Icon className="h-5 w-5" aria-hidden="true" />
+            </motion.span>
+          </motion.span>
+        ) : (
+          <motion.span
+            variants={iconVariants ? { ...iconVariants } : undefined}
+            transition={DASHBOARD_CARD_SPRING}
+            className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border ${accentRing}`}
+          >
+            <Icon className="h-5 w-5" aria-hidden="true" />
+          </motion.span>
+        )}
       </div>
-      {hint ? <p className="mt-3 text-[11px] text-portal-muted">{hint}</p> : null}
+      {hint ? (
+        entranceMotion && !shouldReduceMotion ? (
+          <motion.p
+            initial={{ opacity: 0, y: 4 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={entranceMotion.viewport}
+            transition={{ duration: 0.32, delay: entranceDelay + 0.14, ease: [0.16, 1, 0.3, 1] }}
+            className="mt-3 text-[11px] text-portal-muted"
+          >
+            {hint}
+          </motion.p>
+        ) : (
+          <p className="mt-3 text-[11px] text-portal-muted">{hint}</p>
+        )
+      ) : null}
     </motion.div>
   );
 

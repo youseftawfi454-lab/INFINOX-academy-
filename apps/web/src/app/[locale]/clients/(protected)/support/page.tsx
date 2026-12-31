@@ -3,7 +3,6 @@
 import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import {
-  CheckCircle2,
   ExternalLink,
   LifeBuoy,
   Loader2,
@@ -12,6 +11,8 @@ import {
   Send,
   X,
 } from 'lucide-react';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import { AnimatedCheckmark } from '@/components/ui/AnimatedCheckmark';
 import { ProblemAlert } from '@/components/ui/StateBlocks';
 import {
   PortalCardSkeleton,
@@ -52,6 +53,7 @@ export default function ClientSupportPage() {
   const params = useParams<{ locale: string }>();
   const locale: SupportedLocale = params?.locale === 'en' ? 'en' : 'ar';
   const isAr = locale === 'ar';
+  const shouldReduceMotion = Boolean(useReducedMotion());
 
   const [tickets, setTickets] = useState<ClientSupportTicketRecord[]>([]);
   const [selectedTicket, setSelectedTicket] = useState<ClientSupportTicketRecord | null>(null);
@@ -272,12 +274,21 @@ export default function ClientSupportPage() {
 
       <ProblemAlert error={error} />
 
-      {notice ? (
-        <div className="flex items-center gap-2 rounded-card border border-emerald-500/40 bg-emerald-500/10 p-3.5 text-xs text-emerald-400">
-          <CheckCircle2 className="h-4 w-4 shrink-0" />
-          <span>{notice}</span>
-        </div>
-      ) : null}
+      <AnimatePresence>
+        {notice ? (
+          <motion.div
+            key={notice}
+            initial={shouldReduceMotion ? false : { opacity: 0, y: -6, scale: 0.99 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -6 }}
+            transition={{ duration: shouldReduceMotion ? 0 : 0.22 }}
+            className="flex items-center gap-2 rounded-card border border-emerald-500/40 bg-emerald-500/10 p-3.5 text-xs text-emerald-400"
+          >
+            <AnimatedCheckmark completed pulse className="h-4 w-4 shrink-0" />
+            <span>{notice}</span>
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
 
       {showCreateForm ? (
         <form

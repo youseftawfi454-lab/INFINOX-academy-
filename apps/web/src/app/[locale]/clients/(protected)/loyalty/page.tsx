@@ -8,6 +8,7 @@ import {
   CertificateBadgeReveal,
   CertificateBadgeStaggerGroup,
 } from '@/components/certificates/CertificateBadgeReveal';
+import { AnimatedCheckmark } from '@/components/ui/AnimatedCheckmark';
 import { ProblemAlert } from '@/components/ui/StateBlocks';
 import {
   getTableContainerMotionProps,
@@ -132,14 +133,19 @@ export default function ClientLoyaltyPage() {
               {isAr ? 'المسابقات التعليمية' : 'Educational Contests'}
             </h2>
             {data.settings.contestsEnabled ? (
-              <div className="flex items-center gap-2 text-xs text-emerald-400">
-                <Sparkles className="h-4 w-4 shrink-0" />
+              <motion.div
+                initial={shouldReduceMotion ? false : { opacity: 0, x: -6 }}
+                animate={{ opacity: 1, x: 0 }}
+                transition={{ duration: shouldReduceMotion ? 0 : 0.24 }}
+                className="flex items-center gap-2 text-xs text-emerald-400"
+              >
+                <AnimatedCheckmark completed pulse className="h-4 w-4 shrink-0" />
                 <span>
                   {isAr
                     ? data.settings.activeContestTitleAr ?? 'توجد مسابقة تعليمية مفعّلة حاليًا.'
                     : data.settings.activeContestTitleEn ?? 'An educational contest is currently active.'}
                 </span>
-              </div>
+              </motion.div>
             ) : (
               <p className="text-xs text-portal-muted">
                 {isAr
@@ -202,7 +208,7 @@ export default function ClientLoyaltyPage() {
                               initial={shouldReduceMotion ? false : { opacity: 0, scale: 0.7 }}
                               animate={{ opacity: 1, scale: 1 }}
                               transition={{ type: 'spring', stiffness: 420, damping: 20, delay: 0.2 }}
-                              className="rounded bg-gold-cta px-1 py-0.2 text-[9px] font-extrabold text-ink-onGold"
+                              className="rounded bg-gold-cta px-1 py-0.5 text-[9px] font-extrabold text-ink-onGold"
                             >
                               NEW!
                             </motion.span>

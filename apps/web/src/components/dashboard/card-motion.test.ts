@@ -55,10 +55,13 @@ import {
   getDashboardPanelEntranceDelay,
   getDashboardPanelEntranceMotionProps,
   getDashboardRingMotionProps,
+  QUICKLINK_CARD_SPRING,
   getKpiCardEntranceDelay,
   getKpiCardEntranceMotionProps,
   getKpiCountUpTransition,
   getKpiIconMotionVariants,
+  getKpiSheenVariants,
+  getQuickLinkCardVariants,
   parseKpiCountUpValue,
   shouldStartKpiCountUp,
   type DashboardCardAccent,
@@ -104,6 +107,20 @@ test('prefers-reduced-motion disables hover and tap motion completely', () => {
   assert.equal(getDashboardCardHoverAnimation('chart', 'copper', true), undefined);
   assert.equal(getDashboardCardHoverAnimation('quicklink', 'neutral', true), undefined);
   assert.equal(getDashboardCardTapAnimation(true), undefined);
+  assert.equal(getQuickLinkCardVariants('gold', true), undefined);
+});
+
+test('getQuickLinkCardVariants uses smooth spring scale, lift, accent glow, and tap press', () => {
+  const copper = getQuickLinkCardVariants('copper', false);
+  const emerald = getQuickLinkCardVariants('emerald', false);
+  assert.ok(copper && emerald);
+  assert.equal(copper.rest.scale, 1);
+  assert.ok(copper.hover.scale > 1 && copper.hover.scale <= 1.03);
+  assert.ok(copper.hover.y < 0);
+  assert.equal(copper.hover.boxShadow, DASHBOARD_CARD_HOVER_SHADOW.copper);
+  assert.equal(emerald.hover.boxShadow, DASHBOARD_CARD_HOVER_SHADOW.emerald);
+  assert.equal(copper.hover.transition, QUICKLINK_CARD_SPRING);
+  assert.ok(copper.tap.scale < 1 && copper.tap.scale >= 0.97);
 });
 
 test('tap animation gently presses card inward when motion is enabled', () => {
@@ -112,10 +129,12 @@ test('tap animation gently presses card inward when motion is enabled', () => {
   assert.ok(tap.scale < 1 && tap.scale >= 0.97);
 });
 
-test('getKpiCardEntranceDelay produces monotonic and bounded stagger delays', () => {
+test('getKpiCardEntranceDelay produces monotonic and bounded stagger delays across all 12 Admin Overview KPIs', () => {
   assert.equal(getKpiCardEntranceDelay(-1), 0);
   assert.equal(getKpiCardEntranceDelay(0), 0);
   assert.equal(getKpiCardEntranceDelay(1), KPI_ENTRANCE_STAGGER_STEP);
+  assert.ok(KPI_ENTRANCE_MAX_INDEX >= 11);
+  assert.ok(getKpiCardEntranceDelay(11) > getKpiCardEntranceDelay(7));
   assert.equal(
     getKpiCardEntranceDelay(99),
     KPI_ENTRANCE_MAX_INDEX * KPI_ENTRANCE_STAGGER_STEP,
@@ -231,6 +250,17 @@ test('getKpiIconMotionVariants provides subtle spring scale on hover and disable
   assert.ok(variants.hover.scale > 1 && variants.hover.scale <= 1.1);
   assert.ok(variants.tap.scale < 1);
   assert.equal(getKpiIconMotionVariants(true), undefined);
+});
+
+test('getKpiSheenVariants fades accent bar on hover and disables under reduced motion', () => {
+  const active = getKpiSheenVariants(false);
+  assert.equal(active.rest.opacity, 0);
+  assert.equal(active.hover.opacity, 1);
+  assert.equal(active.hover.scaleX, 1);
+
+  const reduced = getKpiSheenVariants(true);
+  assert.equal(reduced.rest.opacity, 0);
+  assert.equal(reduced.hover.opacity, 0);
 });
 
 test('getCourseCardEntranceDelay staggers monotonically and caps maximum delay', () => {

@@ -76,14 +76,51 @@ export function getDashboardCardTapAnimation(
   return { scale: 0.992, y: -1 };
 }
 
+export const QUICKLINK_CARD_SPRING = {
+  type: 'spring' as const,
+  stiffness: 340,
+  damping: 24,
+  mass: 0.6,
+};
+
+export function getQuickLinkCardVariants(
+  accent: DashboardCardAccent = 'gold',
+  reducedMotion = false,
+) {
+  if (reducedMotion) return undefined;
+  const hover = getDashboardCardHoverAnimation('quicklink', accent, false);
+  const tap = getDashboardCardTapAnimation(false);
+  if (!hover || !tap) return undefined;
+  return {
+    rest: {
+      scale: 1,
+      y: 0,
+      boxShadow: DASHBOARD_CARD_REST_SHADOW,
+      transition: QUICKLINK_CARD_SPRING,
+    },
+    hover: {
+      ...hover,
+      scale: 1.024,
+      y: -3,
+      transition: QUICKLINK_CARD_SPRING,
+    },
+    tap: {
+      ...tap,
+      scale: 0.985,
+      y: -1,
+      transition: QUICKLINK_CARD_SPRING,
+    },
+  };
+}
+
 export const KPI_ENTRANCE_EASE: readonly [number, number, number, number] = [0.16, 1, 0.3, 1];
-export const KPI_ENTRANCE_DURATION = 0.28;
-export const KPI_ENTRANCE_STAGGER_STEP = 0.045;
-export const KPI_ENTRANCE_MAX_INDEX = 7;
+export const KPI_ENTRANCE_DURATION = 0.38;
+export const KPI_ENTRANCE_STAGGER_STEP = 0.05;
+export const KPI_ENTRANCE_MAX_INDEX = 11;
 
 export const KPI_VIEWPORT_OPTIONS = {
   once: true,
-  amount: 0.2,
+  amount: 0.12,
 } as const;
 
 export interface KpiEntranceMotionPreset {
@@ -116,7 +153,7 @@ export function getKpiCardEntranceMotionProps(
   }
 
   return {
-    initial: { opacity: 0, scale: 0.95, y: 10 },
+    initial: { opacity: 0, scale: 0.95, y: 12 },
     animate: { opacity: 1, scale: 1, y: 0 },
     viewport: { ...KPI_VIEWPORT_OPTIONS },
     transition: {
@@ -145,7 +182,28 @@ export function getKpiIconMotionVariants(
 }
 
 export const KPI_COUNTUP_EASE: readonly [number, number, number, number] = [0.16, 1, 0.3, 1];
-export const KPI_COUNTUP_DURATION = 0.65;
+export const KPI_COUNTUP_DURATION = 0.85;
+
+export function getKpiSheenVariants(reducedMotion = false) {
+  if (reducedMotion) {
+    return {
+      rest: { scaleX: 1, opacity: 0 },
+      hover: { scaleX: 1, opacity: 0 },
+    };
+  }
+  return {
+    rest: {
+      scaleX: 0.25,
+      opacity: 0,
+      transition: { duration: 0.26, ease: KPI_ENTRANCE_EASE },
+    },
+    hover: {
+      scaleX: 1,
+      opacity: 1,
+      transition: { duration: 0.38, ease: KPI_ENTRANCE_EASE },
+    },
+  };
+}
 
 export interface ParsedKpiCountUpValue {
   animatable: boolean;

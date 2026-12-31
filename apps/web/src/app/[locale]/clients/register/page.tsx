@@ -4,7 +4,6 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { useParams, usePathname, useRouter } from 'next/navigation';
 import {
-  CheckCircle2,
   Globe,
   Loader2,
   Lock,
@@ -13,6 +12,7 @@ import {
   User,
 } from 'lucide-react';
 import { InfinoxWordmark } from '@/components/layout/FloatingHeader';
+import { AnimatedCheckmark } from '@/components/ui/AnimatedCheckmark';
 import { ProblemAlert } from '@/components/ui/StateBlocks';
 import { PortalThemeToggle } from '@/portals/shared/PortalThemeToggle';
 import { clientsApi } from '@/portals/clients/api';
@@ -303,14 +303,19 @@ export default function ClientRegisterPage() {
                   { ok: passwordChecks.lower, label: isAr ? 'حرف صغير (a-z)' : 'Lowercase (a-z)' },
                   { ok: passwordChecks.digit, label: isAr ? 'رقم (0-9)' : 'Number (0-9)' },
                   { ok: passwordChecks.symbol, label: isAr ? 'رمز خاص (!@#$)' : 'Symbol (!@#$)' },
-                ].map((rule) => (
+                ].map((rule, idx) => (
                   <span
                     key={rule.label}
-                    className={`flex items-center gap-1 ${
+                    className={`flex items-center gap-1 transition-colors ${
                       rule.ok ? 'text-emerald-400 font-semibold' : 'text-portal-muted'
                     }`}
                   >
-                    <CheckCircle2 className="h-3 w-3 shrink-0" />
+                    <AnimatedCheckmark
+                      completed={rule.ok}
+                      pulse={rule.ok}
+                      index={idx}
+                      className="h-3 w-3 shrink-0"
+                    />
                     <span>{rule.label}</span>
                   </span>
                 ))}
@@ -368,7 +373,11 @@ export default function ClientRegisterPage() {
                         : 'border-portal-border text-portal-muted'
                     }`}
                   >
-                    <CheckCircle2 className="h-3.5 w-3.5" />
+                    <AnimatedCheckmark
+                      completed={fxboAccountType === 'DEMO'}
+                      pulse={fxboAccountType === 'DEMO'}
+                      className="h-3.5 w-3.5"
+                    />
                     <span>{isAr ? 'حساب تجريبي DEMO' : 'Demo Account'}</span>
                   </button>
                   <button
@@ -380,7 +389,11 @@ export default function ClientRegisterPage() {
                         : 'border-portal-border text-portal-muted'
                     }`}
                   >
-                    <CheckCircle2 className="h-3.5 w-3.5" />
+                    <AnimatedCheckmark
+                      completed={fxboAccountType === 'LIVE'}
+                      pulse={fxboAccountType === 'LIVE'}
+                      className="h-3.5 w-3.5"
+                    />
                     <span>{isAr ? 'حساب حقيقي LIVE' : 'Live Account'}</span>
                   </button>
                 </div>

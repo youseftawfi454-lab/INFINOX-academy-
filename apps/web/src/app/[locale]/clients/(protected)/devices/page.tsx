@@ -3,12 +3,17 @@
 import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import {
-  CheckCircle2,
   Laptop,
   LogOut,
   ShieldCheck,
   Smartphone,
 } from 'lucide-react';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import {
+  CERT_BADGE_SPRING,
+  CertificateBadgeStaggerGroup,
+} from '@/components/certificates/CertificateBadgeReveal';
+import { AnimatedCheckmark } from '@/components/ui/AnimatedCheckmark';
 import { ProblemAlert } from '@/components/ui/StateBlocks';
 import {
   ConfirmActionModal,
@@ -28,6 +33,7 @@ export default function ClientVideoDevicesPage() {
   const locale: SupportedLocale = params?.locale === 'en' ? 'en' : 'ar';
   const isAr = locale === 'ar';
   const { user } = useClientAuth();
+  const shouldReduceMotion = Boolean(useReducedMotion());
 
   const [sessions, setSessions] = useState<ActiveVideoSessionItem[]>([]);
   const [fxbo, setFxbo] = useState<ClientFxboStatusResponse | null>(null);
@@ -101,12 +107,21 @@ export default function ClientVideoDevicesPage() {
 
       <ProblemAlert error={error} />
 
-      {notice ? (
-        <div className="flex items-center gap-2 rounded-card border border-emerald-500/40 bg-emerald-500/10 p-3.5 text-xs text-emerald-400">
-          <CheckCircle2 className="h-4 w-4 shrink-0" />
-          <span>{notice}</span>
-        </div>
-      ) : null}
+      <AnimatePresence>
+        {notice ? (
+          <motion.div
+            key={notice}
+            initial={shouldReduceMotion ? false : { opacity: 0, y: -6, scale: 0.99 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -6 }}
+            transition={{ duration: shouldReduceMotion ? 0 : 0.22 }}
+            className="flex items-center gap-2 rounded-card border border-emerald-500/40 bg-emerald-500/10 p-3.5 text-xs text-emerald-400"
+          >
+            <AnimatedCheckmark completed pulse className="h-4 w-4 shrink-0" />
+            <span>{notice}</span>
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
 
       {loading ? (
         <PortalCardSkeleton rows={3} />
@@ -142,12 +157,25 @@ export default function ClientVideoDevicesPage() {
                   : 'No active video playback sessions at the moment.'}
               </p>
             ) : (
-              <div className="space-y-3">
+              <CertificateBadgeStaggerGroup
+                className="space-y-3"
+                staggerStep={0.05}
+                delayChildren={0.03}
+              >
                 {sessions.map((session) => {
                   const isMobile = /android|ios|flutter/i.test(session.platform);
                   return (
-                    <div
+                    <motion.div
                       key={session.id}
+                      variants={{
+                        hidden: { opacity: 0, y: 10, scale: 0.99 },
+                        visible: {
+                          opacity: 1,
+                          y: 0,
+                          scale: 1,
+                          transition: shouldReduceMotion ? { duration: 0 } : CERT_BADGE_SPRING,
+                        },
+                      }}
                       className="flex flex-col gap-3 rounded-lg border border-portal-border bg-portal-elevated p-4 sm:flex-row sm:items-center sm:justify-between"
                     >
                       <div className="flex items-start gap-3">
@@ -184,10 +212,10 @@ export default function ClientVideoDevicesPage() {
                         <LogOut className="h-3.5 w-3.5" />
                         <span>{isAr ? 'تسجيل خروج الجهاز' : 'Sign Out Device'}</span>
                       </button>
-                    </div>
+                    </motion.div>
                   );
                 })}
-              </div>
+              </CertificateBadgeStaggerGroup>
             )}
           </div>
         </>

@@ -22,9 +22,12 @@ import { motion, useReducedMotion } from 'framer-motion';
 import {
   DASHBOARD_CARD_REST_SHADOW,
   DASHBOARD_CARD_SPRING,
-  getDashboardCardHoverAnimation,
-  getDashboardCardTapAnimation,
+  QUICKLINK_CARD_SPRING,
+  getCatalogCardArrowVariants,
   getDashboardPanelEntranceMotionProps,
+  getKpiIconMotionVariants,
+  getKpiSheenVariants,
+  getQuickLinkCardVariants,
 } from '@/components/dashboard/card-motion';
 import {
   DonutRingChart,
@@ -65,6 +68,8 @@ function formatCountdown(targetIso: string, nowMs: number, isAr: boolean): strin
   return `${String(hours).padStart(2, '0')}:${String(mins).padStart(2, '0')}`;
 }
 
+const MotionLink = motion.create(Link);
+
 export default function ClientOverviewPage() {
   const params = useParams<{ locale: string }>();
   const locale: SupportedLocale = params?.locale === 'en' ? 'en' : 'ar';
@@ -79,8 +84,10 @@ export default function ClientOverviewPage() {
   const kycEntrance = getDashboardPanelEntranceMotionProps(2, shouldReduceMotion);
   const annEntrance = getDashboardPanelEntranceMotionProps(3, shouldReduceMotion);
   const libEntrance = getDashboardPanelEntranceMotionProps(4, shouldReduceMotion);
-  const libHover = getDashboardCardHoverAnimation('quicklink', 'gold', shouldReduceMotion);
-  const libTap = getDashboardCardTapAnimation(shouldReduceMotion);
+  const libCardVariants = getQuickLinkCardVariants('gold', shouldReduceMotion);
+  const libSheenVariants = getKpiSheenVariants(shouldReduceMotion);
+  const libIconVariants = getKpiIconMotionVariants(shouldReduceMotion);
+  const libArrowVariants = getCatalogCardArrowVariants(dir === 'rtl', shouldReduceMotion);
 
   const [courses, setCourses] = useState<ClientCourseListItem[]>([]);
   const [certs, setCerts] = useState<ClientCertificateRecord[]>([]);
@@ -198,14 +205,33 @@ export default function ClientOverviewPage() {
                 </span>
               ) : null}
               {kyc ? (
-                <StatusBadge
-                  status={kyc.status}
-                  label={
-                    isAr
-                      ? `حالة التوثيق KYC: ${kyc.status}`
-                      : `KYC: ${kyc.status}`
-                  }
-                />
+                kyc.status === 'VERIFIED' ? (
+                  <CertificateBadgeReveal
+                    sheen
+                    glow
+                    delay={0.1}
+                    className="inline-flex items-center gap-1.5"
+                  >
+                    <AnimatedCheckmark completed pulse delay={0.08} className="h-3.5 w-3.5 text-emerald-400" />
+                    <StatusBadge
+                      status={kyc.status}
+                      label={
+                        isAr
+                          ? `حالة التوثيق KYC: ${kyc.status}`
+                          : `KYC: ${kyc.status}`
+                      }
+                    />
+                  </CertificateBadgeReveal>
+                ) : (
+                  <StatusBadge
+                    status={kyc.status}
+                    label={
+                      isAr
+                        ? `حالة التوثيق KYC: ${kyc.status}`
+                        : `KYC: ${kyc.status}`
+                    }
+                  />
+                )
               ) : null}
             </div>
           </div>
@@ -501,13 +527,22 @@ export default function ClientOverviewPage() {
                         <div className="flex items-center justify-between gap-2">
                           <span className="inline-flex items-center gap-1.5">
                             {s.myBookingStatus === 'CONFIRMED' ? (
-                              <AnimatedCheckmark
-                                completed
+                              <CertificateBadgeReveal
+                                inGroup
                                 index={idx}
-                                className="h-3.5 w-3.5 text-emerald-400"
-                              />
-                            ) : null}
-                            <StatusBadge status={s.myBookingStatus ?? 'CONFIRMED'} />
+                                sheen
+                                className="inline-flex items-center gap-1"
+                              >
+                                <AnimatedCheckmark
+                                  completed
+                                  index={idx}
+                                  className="h-3.5 w-3.5 text-emerald-400"
+                                />
+                                <StatusBadge status={s.myBookingStatus} />
+                              </CertificateBadgeReveal>
+                            ) : (
+                              <StatusBadge status={s.myBookingStatus ?? 'WAITLISTED'} />
+                            )}
                           </span>
                           <span dir="ltr" className="font-mono text-[11px] font-bold text-gold-cta">
                             {formatCountdown(s.startAt, nowMs, isAr)}
@@ -536,7 +571,14 @@ export default function ClientOverviewPage() {
                     <ShieldCheck className="h-4 w-4 text-gold-cta" />
                     <span>{isAr ? 'حالة التوثيق (KYC)' : 'KYC Verification'}</span>
                   </h3>
-                  <StatusBadge status={kyc?.status ?? 'UNSUBMITTED'} />
+                  {kyc?.status === 'VERIFIED' ? (
+                    <CertificateBadgeReveal sheen glow className="inline-flex items-center gap-1">
+                      <AnimatedCheckmark completed pulse className="h-3.5 w-3.5 text-emerald-400" />
+                      <StatusBadge status={kyc.status} />
+                    </CertificateBadgeReveal>
+                  ) : (
+                    <StatusBadge status={kyc?.status ?? 'UNSUBMITTED'} />
+                  )}
                 </div>
                 <p className="text-xs leading-relaxed text-portal-secondary">
                   {kyc?.status === 'VERIFIED'
@@ -594,26 +636,43 @@ export default function ClientOverviewPage() {
                 transition={libEntrance.transition}
                 className="will-change-transform rounded-card"
               >
-                <motion.div
-                  initial={{ boxShadow: DASHBOARD_CARD_REST_SHADOW }}
-                  whileHover={libHover}
-                  whileTap={libTap}
-                  transition={DASHBOARD_CARD_SPRING}
-                  className="will-change-transform rounded-card"
+                <MotionLink
+                  href={`${base}/library`}
+                  initial={libCardVariants ? 'rest' : { boxShadow: DASHBOARD_CARD_REST_SHADOW }}
+                  animate={libCardVariants ? 'rest' : undefined}
+                  whileHover={libCardVariants ? 'hover' : undefined}
+                  whileFocus={libCardVariants ? 'hover' : undefined}
+                  whileTap={libCardVariants ? 'tap' : undefined}
+                  variants={libCardVariants}
+                  transition={QUICKLINK_CARD_SPRING}
+                  className="group relative flex items-center justify-between gap-3 overflow-hidden rounded-card border border-portal-border bg-portal-card p-4 transition-colors duration-300 ease-out will-change-transform hover:border-gold-cta/80 focus:outline-none focus-visible:border-gold-cta/80"
                 >
-                  <Link
-                    href={`${base}/library`}
-                    className="flex items-center justify-between rounded-card border border-portal-border bg-portal-card p-4 transition-colors hover:border-gold-cta"
+                  {!shouldReduceMotion ? (
+                    <motion.span
+                      aria-hidden="true"
+                      variants={libSheenVariants}
+                      className="pointer-events-none absolute inset-x-0 top-0 z-10 h-[2px] origin-center will-change-transform bg-[linear-gradient(90deg,transparent_0%,#F5C400_35%,#FFD952_50%,#F5C400_65%,transparent_100%)]"
+                    />
+                  ) : null}
+                  <div className="flex items-center gap-3">
+                    <motion.span
+                      variants={libIconVariants ? { ...libIconVariants } : undefined}
+                      transition={DASHBOARD_CARD_SPRING}
+                      className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-gold-cta/30 bg-gold-cta/10 text-gold-cta transition-colors duration-300 ease-out group-hover:border-gold-cta/70 group-hover:bg-gold-cta/20"
+                    >
+                      <BookOpen className="h-4 w-4" />
+                    </motion.span>
+                    <span className="text-xs font-bold text-portal-ink transition-colors duration-300 ease-out group-hover:text-gold-cta">
+                      {isAr ? 'استعراض الكتب والمراجع المحمية' : 'Browse Protected PDF Library'}
+                    </span>
+                  </div>
+                  <motion.span
+                    variants={libArrowVariants}
+                    className="inline-flex shrink-0 text-gold-cta"
                   >
-                    <div className="flex items-center gap-3">
-                      <BookOpen className="h-5 w-5 text-gold-cta" />
-                      <span className="text-xs font-bold text-portal-ink">
-                        {isAr ? 'استعراض الكتب والمراجع المحمية' : 'Browse Protected PDF Library'}
-                      </span>
-                    </div>
-                    <ArrowIcon className="h-4 w-4 text-gold-cta" />
-                  </Link>
-                </motion.div>
+                    <ArrowIcon className="h-4 w-4" />
+                  </motion.span>
+                </MotionLink>
               </motion.div>
             </div>
           </div>

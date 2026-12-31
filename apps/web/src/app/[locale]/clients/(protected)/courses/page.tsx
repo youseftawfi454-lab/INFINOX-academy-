@@ -343,11 +343,21 @@ export default function ClientCoursesPage() {
                     </span>
                     <div className="flex flex-wrap items-center gap-1.5">
                       {(course.progressPercent ?? 0) >= 100 ? (
-                        <AnimatedCheckmark
-                          completed
+                        <CertificateBadgeReveal
                           index={idx}
-                          className="h-4 w-4 text-emerald-400"
-                        />
+                          delay={Math.min(idx * 0.055, 0.36) + 0.08}
+                          sheen
+                          glow={idx < 3}
+                          className="inline-flex items-center gap-1 rounded border border-emerald-500/40 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold text-emerald-400"
+                        >
+                          <AnimatedCheckmark
+                            completed
+                            pulse={idx < 3}
+                            index={idx}
+                            className="h-3.5 w-3.5 shrink-0"
+                          />
+                          <span>{isAr ? 'مكتمل' : 'Completed'}</span>
+                        </CertificateBadgeReveal>
                       ) : null}
                       <TierBadge tier={course.requiredTier} locked={locked} />
                     </div>

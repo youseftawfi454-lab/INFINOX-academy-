@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import {
   ArrowRight,
+  Award,
   CheckCircle2,
   ClipboardCheck,
   FileText,
@@ -24,6 +25,11 @@ import {
   getTabIndicatorTransition,
   getTabPanelTransitionProps,
 } from '@/components/layout/view-transition-motion';
+import {
+  CERT_BADGE_SPRING,
+  CertificateBadgeReveal,
+  CertificateBadgeStaggerGroup,
+} from '@/components/certificates/CertificateBadgeReveal';
 import { CourseReviewWidget } from '@/components/reviews/CourseReviewWidget';
 import { AnimatedCheckmark } from '@/components/ui/AnimatedCheckmark';
 import { ProtectedVideoPlayer } from '@/components/video/ProtectedVideoPlayer';
@@ -470,11 +476,19 @@ export default function ClientCoursePlayerPage() {
                   <strong className="text-portal-ink">{course.instructor.user.fullName}</strong>
                 </span>
                 {(course.instructor.certificatesIssuedCount ?? 0) > 0 ? (
-                  <span className="rounded border border-gold-cta/40 bg-gold-cta/10 px-2 py-0.5 text-[11px] font-semibold text-gold-cta">
-                    {isAr
-                      ? `منح ${course.instructor.certificatesIssuedCount} شهادة`
-                      : `${course.instructor.certificatesIssuedCount} certs awarded`}
-                  </span>
+                  <CertificateBadgeReveal
+                    sheen
+                    glow
+                    delay={0.12}
+                    className="inline-flex items-center gap-1 rounded border border-gold-cta/40 bg-gold-cta/10 px-2 py-0.5 text-[11px] font-semibold text-gold-cta"
+                  >
+                    <Award className="h-3 w-3 shrink-0" />
+                    <span>
+                      {isAr
+                        ? `منح ${course.instructor.certificatesIssuedCount} شهادة`
+                        : `${course.instructor.certificatesIssuedCount} certs awarded`}
+                    </span>
+                  </CertificateBadgeReveal>
                 ) : null}
                 {course.ratingSummary?.averageRating !== null &&
                 course.ratingSummary?.averageRating !== undefined ? (
@@ -844,12 +858,17 @@ export default function ClientCoursePlayerPage() {
               </div>
 
               <div className="divide-y divide-portal-border max-h-[600px] overflow-y-auto">
-                {course.modules.map((mod) => (
+                {course.modules.map((mod, modIdx) => {
+                  const moduleOffset = course.modules
+                    .slice(0, modIdx)
+                    .reduce((sum, prev) => sum + prev.lessons.length, 0);
+                  return (
                   <div key={mod.id} className="p-3 space-y-1.5">
                     <p className="px-2 text-xs font-bold text-portal-ink">
                       {isAr ? mod.titleAr : mod.titleEn}
                     </p>
                     {mod.lessons.map((lesson, lessonIdx) => {
+                      const cumulativeIdx = moduleOffset + lessonIdx;
                       const active = activeLesson?.id === lesson.id;
                       const done = Boolean(completedMap[lesson.id]);
                       const locked = !lesson.isPreview && (!course.isEnrolled || tierLocked);
@@ -872,7 +891,7 @@ export default function ClientCoursePlayerPage() {
                                 <AnimatedCheckmark
                                   key="done"
                                   completed
-                                  index={justCompletedId === lesson.id ? 0 : lessonIdx}
+                                  index={justCompletedId === lesson.id ? 0 : cumulativeIdx}
                                   pulse={justCompletedId === lesson.id}
                                   className="h-3.5 w-3.5 shrink-0 text-emerald-400"
                                 />
@@ -895,7 +914,8 @@ export default function ClientCoursePlayerPage() {
                       );
                     })}
                   </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
 
@@ -905,22 +925,48 @@ export default function ClientCoursePlayerPage() {
                   <ClipboardCheck className="h-4 w-4 text-gold-cta" />
                   <span>{isAr ? 'اختبارات الكورس' : 'Course Quizzes'}</span>
                 </h3>
-                <div className="space-y-2">
-                  {course.quizzes.map((q) => (
-                    <Link
+                <CertificateBadgeStaggerGroup
+                  className="space-y-2"
+                  staggerStep={0.06}
+                  delayChildren={0.08}
+                >
+                  {course.quizzes.map((q, idx) => (
+                    <motion.div
                       key={q.id}
-                      href={`/${locale}/clients/quizzes/${q.id}`}
-                      className="block rounded-lg border border-portal-border bg-portal-elevated p-3 hover:border-gold-cta"
+                      variants={{
+                        hidden: { opacity: 0, y: 8 },
+                        visible: {
+                          opacity: 1,
+                          y: 0,
+                          transition: shouldReduceMotion ? { duration: 0 } : CERT_BADGE_SPRING,
+                        },
+                      }}
                     >
-                      <p className="text-xs font-bold text-portal-ink">
-                        {isAr ? q.titleAr : q.titleEn}
-                      </p>
-                      <p dir="ltr" className="mt-1 font-mono text-[10px] text-portal-muted">
-                        {q.durationMinutes} min • Pass {q.passScorePercent}%
-                      </p>
-                    </Link>
+                      <Link
+                        href={`/${locale}/clients/quizzes/${q.id}`}
+                        className="block rounded-lg border border-portal-border bg-portal-elevated p-3 transition-colors hover:border-gold-cta"
+                      >
+                        <p className="text-xs font-bold text-portal-ink">
+                          {isAr ? q.titleAr : q.titleEn}
+                        </p>
+                        <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[10px] text-portal-muted">
+                          <span dir="ltr" className="font-mono">
+                            {q.durationMinutes} min
+                          </span>
+                          <CertificateBadgeReveal
+                            index={idx}
+                            delay={Math.min(idx * 0.06, 0.3) + 0.14}
+                            sheen
+                            className="inline-flex items-center gap-1 rounded border border-copper-core/35 bg-portal-accentSurface px-1.5 py-0.5 font-mono font-semibold text-copper-amber"
+                          >
+                            <Award className="h-2.5 w-2.5 text-gold-cta shrink-0" />
+                            <span dir="ltr">Pass {q.passScorePercent}%</span>
+                          </CertificateBadgeReveal>
+                        </div>
+                      </Link>
+                    </motion.div>
                   ))}
-                </div>
+                </CertificateBadgeStaggerGroup>
               </div>
             ) : null}
           </aside>
