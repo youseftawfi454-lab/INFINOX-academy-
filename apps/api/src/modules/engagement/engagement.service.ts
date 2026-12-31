@@ -972,7 +972,7 @@ export class EngagementService {
           actorRoleCode: true,
           entityId: true,
           severity: true,
-          metadataJson: true,
+          sanitizedMetadata: true,
           createdAt: true,
           actor: {
             select: {
@@ -987,7 +987,10 @@ export class EngagementService {
     ]);
 
     return {
-      items,
+      items: items.map(({ sanitizedMetadata, ...rest }) => ({
+        ...rest,
+        metadataJson: sanitizedMetadata,
+      })),
       meta: buildPaginatedMeta(total, query.page, query.limit),
     };
   }
