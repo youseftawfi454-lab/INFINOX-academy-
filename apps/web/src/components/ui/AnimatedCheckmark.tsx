@@ -7,11 +7,14 @@ import {
   getCheckmarkContainerMotionProps,
   getCheckmarkPathMotionProps,
   getCheckmarkPulseMotionProps,
+  getCheckmarkStaggerDelay,
 } from './checkmark-motion';
 
 export interface AnimatedCheckmarkProps {
   completed?: boolean;
   pulse?: boolean;
+  index?: number;
+  delay?: number;
   className?: string;
   pulseClassName?: string;
   strokeWidth?: number;
@@ -20,13 +23,26 @@ export interface AnimatedCheckmarkProps {
 export function AnimatedCheckmark({
   completed = true,
   pulse = false,
+  index,
+  delay,
   className = 'h-4 w-4',
   pulseClassName = 'border-emerald-400/70',
   strokeWidth = 2,
 }: AnimatedCheckmarkProps) {
   const shouldReduceMotion = Boolean(useReducedMotion());
-  const containerMotion = getCheckmarkContainerMotionProps(completed, shouldReduceMotion);
-  const pulseMotion = pulse && completed ? getCheckmarkPulseMotionProps(shouldReduceMotion) : undefined;
+  const resolvedDelay =
+    delay !== undefined
+      ? Math.max(0, delay)
+      : index !== undefined
+        ? getCheckmarkStaggerDelay(index)
+        : 0;
+  const containerMotion = getCheckmarkContainerMotionProps(
+    completed,
+    shouldReduceMotion,
+    resolvedDelay,
+  );
+  const pulseMotion =
+    pulse && completed ? getCheckmarkPulseMotionProps(shouldReduceMotion, resolvedDelay) : undefined;
 
   const circleLength = useMotionValue(completed && !shouldReduceMotion ? 0 : 1);
   const circleOpacity = useMotionValue(completed && !shouldReduceMotion ? 0.4 : 1);
@@ -34,8 +50,16 @@ export function AnimatedCheckmark({
   const tickOpacity = useMotionValue(completed && !shouldReduceMotion ? 0 : 1);
 
   useEffect(() => {
-    const circlePreset = getCheckmarkCircleMotionProps(completed, shouldReduceMotion);
-    const pathPreset = getCheckmarkPathMotionProps(completed, shouldReduceMotion);
+    const circlePreset = getCheckmarkCircleMotionProps(
+      completed,
+      shouldReduceMotion,
+      resolvedDelay,
+    );
+    const pathPreset = getCheckmarkPathMotionProps(
+      completed,
+      shouldReduceMotion,
+      resolvedDelay,
+    );
 
     if (shouldReduceMotion || !completed) {
       circleLength.set(1);
@@ -61,7 +85,7 @@ export function AnimatedCheckmark({
       tLen.stop();
       tOp.stop();
     };
-  }, [completed, shouldReduceMotion, circleLength, circleOpacity, tickLength, tickOpacity]);
+  }, [completed, shouldReduceMotion, resolvedDelay, circleLength, circleOpacity, tickLength, tickOpacity]);
 
   return (
     <motion.span

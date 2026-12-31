@@ -13,12 +13,19 @@ export const CHECKMARK_RING_DURATION = 0.34;
 export const CHECKMARK_TICK_DURATION = 0.26;
 export const CHECKMARK_TICK_DELAY = 0.14;
 export const CHECKMARK_PULSE_DURATION = 0.55;
+export const CHECKMARK_STAGGER_STEP = 0.045;
+export const CHECKMARK_MAX_DELAY = 0.42;
+
+export function getCheckmarkStaggerDelay(index: number): number {
+  if (!Number.isFinite(index) || index <= 0) return 0;
+  return Math.min(index * CHECKMARK_STAGGER_STEP, CHECKMARK_MAX_DELAY);
+}
 
 export interface CheckmarkContainerMotionPreset {
   initial: { opacity: number; scale: number } | false;
   animate: { opacity: number; scale: number };
   exit: { opacity: number; scale: number; transition: { duration: number } };
-  transition: typeof CHECKMARK_SPRING | { duration: number };
+  transition: (typeof CHECKMARK_SPRING & { delay?: number }) | { duration: number };
 }
 
 export interface CheckmarkStrokeMotionPreset {
@@ -44,6 +51,7 @@ export interface CheckmarkPulseMotionPreset {
 export function getCheckmarkContainerMotionProps(
   completed: boolean,
   reducedMotion = false,
+  delay = 0,
 ): CheckmarkContainerMotionPreset {
   if (reducedMotion) {
     return {
@@ -58,13 +66,14 @@ export function getCheckmarkContainerMotionProps(
     initial: completed ? { opacity: 0, scale: 0.65 } : { opacity: 0, scale: 0.88 },
     animate: { opacity: 1, scale: 1 },
     exit: { opacity: 0, scale: 0.72, transition: { duration: 0.14 } },
-    transition: CHECKMARK_SPRING,
+    transition: delay > 0 ? { ...CHECKMARK_SPRING, delay } : CHECKMARK_SPRING,
   };
 }
 
 export function getCheckmarkCircleMotionProps(
   completed: boolean,
   reducedMotion = false,
+  delay = 0,
 ): CheckmarkStrokeMotionPreset {
   if (reducedMotion || !completed) {
     return {
@@ -79,7 +88,7 @@ export function getCheckmarkCircleMotionProps(
     animate: { pathLength: 1, opacity: 1 },
     transition: {
       duration: CHECKMARK_RING_DURATION,
-      delay: 0,
+      delay,
       ease: CHECKMARK_DRAW_EASE,
     },
   };
@@ -88,6 +97,7 @@ export function getCheckmarkCircleMotionProps(
 export function getCheckmarkPathMotionProps(
   completed: boolean,
   reducedMotion = false,
+  delay = 0,
 ): CheckmarkStrokeMotionPreset {
   if (reducedMotion || !completed) {
     return {
@@ -102,7 +112,7 @@ export function getCheckmarkPathMotionProps(
     animate: { pathLength: 1, opacity: 1 },
     transition: {
       duration: CHECKMARK_TICK_DURATION,
-      delay: CHECKMARK_TICK_DELAY,
+      delay: delay + CHECKMARK_TICK_DELAY,
       ease: CHECKMARK_DRAW_EASE,
     },
   };
@@ -110,6 +120,7 @@ export function getCheckmarkPathMotionProps(
 
 export function getCheckmarkPulseMotionProps(
   reducedMotion = false,
+  delay = 0,
 ): CheckmarkPulseMotionPreset | undefined {
   if (reducedMotion) return undefined;
   return {
@@ -117,7 +128,7 @@ export function getCheckmarkPulseMotionProps(
     animate: { scale: 1.75, opacity: 0 },
     transition: {
       duration: CHECKMARK_PULSE_DURATION,
-      delay: 0.08,
+      delay: delay + 0.08,
       ease: CHECKMARK_DRAW_EASE,
     },
   };

@@ -16,6 +16,8 @@ import {
   FilterBar,
   PortalCardSkeleton,
 } from '@/portals/shared/PortalLayoutPrimitives';
+import { CertificateBadgeReveal } from '@/components/certificates/CertificateBadgeReveal';
+import { AnimatedCheckmark } from '@/components/ui/AnimatedCheckmark';
 import { EmptyState, ProblemAlert, TierBadge } from '@/components/ui/StateBlocks';
 import { clientsApi } from '@/portals/clients/api';
 import { useClientAuth } from '@/portals/clients/auth-context';
@@ -339,7 +341,16 @@ export default function ClientCoursesPage() {
                       {course.level.code} •{' '}
                       {trackMeta ? (isAr ? trackMeta.titleAr : trackMeta.titleEn) : ''}
                     </span>
-                    <TierBadge tier={course.requiredTier} locked={locked} />
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {(course.progressPercent ?? 0) >= 100 ? (
+                        <AnimatedCheckmark
+                          completed
+                          index={idx}
+                          className="h-4 w-4 text-emerald-400"
+                        />
+                      ) : null}
+                      <TierBadge tier={course.requiredTier} locked={locked} />
+                    </div>
                   </div>
 
                   <h3 className="text-base font-bold text-portal-ink line-clamp-2">
@@ -370,12 +381,18 @@ export default function ClientCoursesPage() {
                     <div className="min-w-0">
                       <span className="font-semibold text-portal-ink">{course.instructor.user.fullName}</span>
                       {(course.instructor.certificatesIssuedCount ?? 0) > 0 ? (
-                        <span className="ms-1.5 text-gold-cta">
-                          •{' '}
-                          {isAr
-                            ? `منح ${course.instructor.certificatesIssuedCount} شهادة`
-                            : `${course.instructor.certificatesIssuedCount} certs`}
-                        </span>
+                        <CertificateBadgeReveal
+                          index={idx}
+                          delay={Math.min(idx * 0.055, 0.36) + 0.14}
+                          sheen
+                          className="ms-1.5 inline-flex items-center rounded border border-gold-cta/30 bg-gold-cta/10 px-1.5 py-0.5 text-[10px] font-semibold text-gold-cta"
+                        >
+                          <span>
+                            {isAr
+                              ? `منح ${course.instructor.certificatesIssuedCount} شهادة`
+                              : `${course.instructor.certificatesIssuedCount} certs`}
+                          </span>
+                        </CertificateBadgeReveal>
                       ) : null}
                     </div>
                     <div className="flex items-center gap-2 shrink-0">

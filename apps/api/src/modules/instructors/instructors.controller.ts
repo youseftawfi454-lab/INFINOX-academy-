@@ -3,13 +3,13 @@ import {
   Controller,
   Get,
   Param,
-  ParseUUIDPipe,
   Patch,
   Post,
   Query,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { PortalType } from '@prisma/client';
+import { ParseSafeUuidPipe } from '../../common/pipes/parse-safe-uuid.pipe';
 import {
   AllowedPortals,
   CurrentUser,
@@ -122,7 +122,7 @@ export class InstructorsController {
   @RequirePermissions('qa:answer')
   @ApiOperation({ summary: 'Answer a student question (Instructor course ownership enforced)' })
   answerQuestion(
-    @Param('questionId', new ParseUUIDPipe({ version: '4' })) questionId: string,
+    @Param('questionId', new ParseSafeUuidPipe()) questionId: string,
     @Body() dto: AnswerStudentQuestionDto,
     @CurrentUser() user: AuthenticatedUser,
   ) {
@@ -162,7 +162,7 @@ export class InstructorsController {
       'Full Instructor 360 profile: courses, KPIs, certificates by student, individual certs, and reviews',
   })
   getAdminInstructor360(
-    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Param('id', new ParseSafeUuidPipe()) id: string,
     @Query('search') search?: string,
   ) {
     return this.instructorsService.getAdminInstructor360(id, search);
@@ -183,7 +183,7 @@ export class InstructorsController {
   @Roles('SUPER_ADMIN', 'ACADEMY_MANAGER', 'SUPPORT_AGENT')
   @ApiOperation({ summary: 'Moderate/close a student Q&A thread (Admin Portal)' })
   moderateQuestion(
-    @Param('questionId', new ParseUUIDPipe({ version: '4' })) questionId: string,
+    @Param('questionId', new ParseSafeUuidPipe()) questionId: string,
     @Body() dto: ModerateStudentQuestionDto,
     @CurrentUser() user: AuthenticatedUser,
   ) {
@@ -197,7 +197,7 @@ export class InstructorsController {
   @RequirePermissions('contracts:manage')
   @ApiOperation({ summary: 'Update an instructor revenue/retainer contract (Admin Portal)' })
   updateContract(
-    @Param('contractId', new ParseUUIDPipe({ version: '4' })) contractId: string,
+    @Param('contractId', new ParseSafeUuidPipe()) contractId: string,
     @Body() dto: UpdateInstructorContractDto,
     @CurrentUser() user: AuthenticatedUser,
   ) {
@@ -209,7 +209,7 @@ export class InstructorsController {
   @Public()
   @Get(':id')
   @ApiOperation({ summary: 'Get public instructor profile, rating summary, and courses' })
-  getById(@Param('id', new ParseUUIDPipe({ version: '4' })) id: string) {
+  getById(@Param('id', new ParseSafeUuidPipe()) id: string) {
     return this.instructorsService.getById(id);
   }
 
@@ -229,7 +229,7 @@ export class InstructorsController {
   @Roles('SUPER_ADMIN', 'ACADEMY_MANAGER', 'INSTRUCTOR')
   @ApiOperation({ summary: 'Update instructor profile (Admins or profile owner only)' })
   update(
-    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Param('id', new ParseSafeUuidPipe()) id: string,
     @Body() dto: UpdateInstructorDto,
     @CurrentUser() user: AuthenticatedUser,
   ) {
@@ -242,7 +242,7 @@ export class InstructorsController {
   @Roles('SUPER_ADMIN', 'ACADEMY_MANAGER')
   @RequirePermissions('contracts:manage')
   @ApiOperation({ summary: 'List instructor contracts (Admin Portal)' })
-  listContracts(@Param('id', new ParseUUIDPipe({ version: '4' })) id: string) {
+  listContracts(@Param('id', new ParseSafeUuidPipe()) id: string) {
     return this.instructorsService.listContractsByInstructor(id);
   }
 
@@ -253,7 +253,7 @@ export class InstructorsController {
   @RequirePermissions('contracts:manage')
   @ApiOperation({ summary: 'Create an instructor contract (Admin Portal)' })
   createContract(
-    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Param('id', new ParseSafeUuidPipe()) id: string,
     @Body() dto: CreateInstructorContractDto,
     @CurrentUser() user: AuthenticatedUser,
   ) {

@@ -849,7 +849,7 @@ export default function ClientCoursePlayerPage() {
                     <p className="px-2 text-xs font-bold text-portal-ink">
                       {isAr ? mod.titleAr : mod.titleEn}
                     </p>
-                    {mod.lessons.map((lesson) => {
+                    {mod.lessons.map((lesson, lessonIdx) => {
                       const active = activeLesson?.id === lesson.id;
                       const done = Boolean(completedMap[lesson.id]);
                       const locked = !lesson.isPreview && (!course.isEnrolled || tierLocked);
@@ -872,6 +872,7 @@ export default function ClientCoursePlayerPage() {
                                 <AnimatedCheckmark
                                   key="done"
                                   completed
+                                  index={justCompletedId === lesson.id ? 0 : lessonIdx}
                                   pulse={justCompletedId === lesson.id}
                                   className="h-3.5 w-3.5 shrink-0 text-emerald-400"
                                 />

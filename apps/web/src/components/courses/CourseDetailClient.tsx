@@ -498,7 +498,7 @@ export function CourseDetailClient({
 
                     {expanded ? (
                       <ul className="divide-y divide-portal-border border-t border-portal-border">
-                        {mod.lessons.map((lesson) => {
+                        {mod.lessons.map((lesson, lessonIdx) => {
                           const title = locale === 'ar' ? lesson.titleAr : lesson.titleEn;
                           const isActive = lesson.id === activeLesson?.id;
                           const unlocked = canWatchLesson(lesson);
@@ -524,6 +524,7 @@ export function CourseDetailClient({
                                       <AnimatedCheckmark
                                         key="completed"
                                         completed
+                                        index={justCompletedId === lesson.id ? 0 : lessonIdx}
                                         pulse={justCompletedId === lesson.id}
                                         className="h-4 w-4 text-emerald-400"
                                       />

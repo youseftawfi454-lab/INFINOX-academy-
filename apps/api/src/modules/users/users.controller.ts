@@ -6,7 +6,6 @@ import {
   HttpCode,
   HttpStatus,
   Param,
-  ParseUUIDPipe,
   Patch,
   Post,
   Query,
@@ -15,6 +14,7 @@ import {
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { PortalType } from '@prisma/client';
 import type { Response } from 'express';
+import { ParseSafeUuidPipe } from '../../common/pipes/parse-safe-uuid.pipe';
 import { THEME_COOKIE_NAME } from '../auth/constants/portal.constants';
 import {
   AllowedPortals,
@@ -95,7 +95,7 @@ export class UsersController {
   @OwnerParam('id', ['SUPER_ADMIN', 'ACADEMY_MANAGER'])
   @ApiOperation({ summary: 'Update user profile (Anti-IDOR enforced: self or admin only)' })
   updateProfileById(
-    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Param('id', new ParseSafeUuidPipe()) id: string,
     @Body() dto: UpdateProfileDto,
     @CurrentUser() user: AuthenticatedUser,
   ) {
@@ -124,7 +124,7 @@ export class UsersController {
   @RequirePermissions('students:read')
   @ApiOperation({ summary: 'Unified 360-degree sanitized profile view tailored to account type' })
   getOverview(
-    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Param('id', new ParseSafeUuidPipe()) id: string,
     @CurrentUser() user: AuthenticatedUser,
   ) {
     return this.usersService.getUserOverview(id, user);
@@ -134,7 +134,7 @@ export class UsersController {
   @AllowedPortals(PortalType.ADMINISTRATION)
   @Roles('SUPER_ADMIN', 'ACADEMY_MANAGER')
   @ApiOperation({ summary: 'Admin view single user details' })
-  getById(@Param('id', new ParseUUIDPipe({ version: '4' })) id: string) {
+  getById(@Param('id', new ParseSafeUuidPipe()) id: string) {
     return this.usersService.getUserById(id);
   }
 
@@ -144,7 +144,7 @@ export class UsersController {
   @RequirePermissions('users:suspend')
   @ApiOperation({ summary: 'Admin edit explicitly whitelisted basic user or instructor profile fields' })
   updateProfileByAdmin(
-    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Param('id', new ParseSafeUuidPipe()) id: string,
     @Body() dto: AdminUpdateUserProfileDto,
     @CurrentUser() user: AuthenticatedUser,
   ) {
@@ -157,7 +157,7 @@ export class UsersController {
   @RequirePermissions('students:override_tier')
   @ApiOperation({ summary: 'Upgrade or downgrade user account tier with mandatory audit reason' })
   updateTier(
-    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Param('id', new ParseSafeUuidPipe()) id: string,
     @Body() dto: AdminUpdateUserTierDto,
     @CurrentUser() user: AuthenticatedUser,
   ) {
@@ -170,8 +170,8 @@ export class UsersController {
   @RequirePermissions('users:suspend')
   @ApiOperation({ summary: 'Revoke a single active refresh session family for a user' })
   revokeSession(
-    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
-    @Param('sessionId', new ParseUUIDPipe({ version: '4' })) sessionId: string,
+    @Param('id', new ParseSafeUuidPipe()) id: string,
+    @Param('sessionId', new ParseSafeUuidPipe()) sessionId: string,
     @CurrentUser() user: AuthenticatedUser,
   ) {
     return this.usersService.revokeUserSession(id, sessionId, user);
@@ -183,7 +183,7 @@ export class UsersController {
   @RequirePermissions('users:suspend')
   @ApiOperation({ summary: 'Activate, suspend, or lock a user account with mandatory reason' })
   updateStatus(
-    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Param('id', new ParseSafeUuidPipe()) id: string,
     @Body() dto: AdminUpdateUserStatusDto,
     @CurrentUser() user: AuthenticatedUser,
   ) {
@@ -196,7 +196,7 @@ export class UsersController {
   @RequirePermissions('users:manage_staff', 'rbac:write')
   @ApiOperation({ summary: 'Assign a system role (SUPER_ADMIN only)' })
   assignRole(
-    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Param('id', new ParseSafeUuidPipe()) id: string,
     @Body() dto: AdminAssignRoleDto,
     @CurrentUser() user: AuthenticatedUser,
   ) {
@@ -210,7 +210,7 @@ export class UsersController {
   @RequirePermissions('users:suspend')
   @ApiOperation({ summary: 'Revoke all refresh tokens for a user immediately' })
   forceLogout(
-    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Param('id', new ParseSafeUuidPipe()) id: string,
     @Body() dto: ForceLogoutDto,
     @CurrentUser() user: AuthenticatedUser,
   ) {

@@ -285,10 +285,21 @@ export default function ClientQuizRunnerPage() {
                   <AlertTriangle className="h-7 w-7" />
                 )}
               </motion.div>
-              <CertificateBadgeReveal sheen={Boolean(result.passed)}>
+              <CertificateBadgeReveal
+                delay={0.1}
+                sheen={Boolean(result.passed)}
+                glow={Boolean(result.passed)}
+              >
                 <StatusBadge status={result.passed ? 'PASSED' : 'FAILED'} />
               </CertificateBadgeReveal>
-              <h2 className="text-xl font-bold text-portal-ink">
+              <motion.h2
+                initial={shouldReduceMotion ? false : { opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={
+                  shouldReduceMotion ? { duration: 0 } : { ...CERT_BADGE_SPRING, delay: 0.16 }
+                }
+                className="text-xl font-bold text-portal-ink"
+              >
                 {result.passed
                   ? isAr
                     ? 'تهانينا! لقد اجتزت الاختبار بنجاح'
@@ -296,10 +307,18 @@ export default function ClientQuizRunnerPage() {
                   : isAr
                     ? 'لم يتم اجتياز درجة النجاح في هذه المحاولة'
                     : 'Passing score not reached on this attempt'}
-              </h2>
-              <p dir="ltr" className="font-mono text-2xl font-bold text-gold-cta">
+              </motion.h2>
+              <motion.p
+                initial={shouldReduceMotion ? false : { opacity: 0, scale: 0.92 }}
+                animate={{ opacity: 1, scale: 1 }}
+                transition={
+                  shouldReduceMotion ? { duration: 0 } : { ...CERT_BADGE_SPRING, delay: 0.22 }
+                }
+                dir="ltr"
+                className="font-mono text-2xl font-bold text-gold-cta"
+              >
                 {result.scorePercent ?? 0}% ({result.earnedPoints}/{result.totalPoints})
-              </p>
+              </motion.p>
 
               {result.certificate ? (
                 <motion.div
@@ -308,7 +327,7 @@ export default function ClientQuizRunnerPage() {
                   transition={
                     shouldReduceMotion
                       ? { duration: 0 }
-                      : { ...CERT_BADGE_SPRING, delay: 0.16 }
+                      : { ...CERT_BADGE_SPRING, delay: 0.28 }
                   }
                   className="relative mx-auto max-w-md overflow-hidden rounded-lg border border-emerald-500/40 bg-emerald-500/10 p-4 text-xs space-y-2"
                 >
@@ -317,12 +336,12 @@ export default function ClientQuizRunnerPage() {
                       aria-hidden="true"
                       initial={{ x: '-120%', opacity: 0 }}
                       animate={{ x: '220%', opacity: [0, 0.5, 0] }}
-                      transition={{ duration: 0.9, delay: 0.32, ease: [0.16, 1, 0.3, 1] }}
+                      transition={{ duration: 0.9, delay: 0.44, ease: [0.16, 1, 0.3, 1] }}
                       className="pointer-events-none absolute inset-y-0 w-1/2 -skew-x-12 bg-gradient-to-r from-transparent via-gold-cta/30 to-transparent"
                     />
                   ) : null}
                   <p className="font-bold text-emerald-400 flex items-center justify-center gap-1.5">
-                    <AnimatedCheckmark completed pulse className="h-4 w-4" />
+                    <AnimatedCheckmark completed pulse delay={0.34} className="h-4 w-4" />
                     <span>{isAr ? 'تم إصدار شهادتك المعتمدة!' : 'Certificate Issued!'}</span>
                   </p>
                   <p dir="ltr" className="font-mono text-portal-ink">

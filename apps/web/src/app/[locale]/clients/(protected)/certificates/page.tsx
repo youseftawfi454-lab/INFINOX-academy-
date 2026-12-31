@@ -15,7 +15,10 @@ import {
   ShieldCheck,
   Star,
 } from 'lucide-react';
-import { CertificateBadgeReveal } from '@/components/certificates/CertificateBadgeReveal';
+import {
+  CertificateBadgeReveal,
+  CertificateBadgeStaggerGroup,
+} from '@/components/certificates/CertificateBadgeReveal';
 import { CourseReviewWidget } from '@/components/reviews/CourseReviewWidget';
 import { AnimatedCheckmark } from '@/components/ui/AnimatedCheckmark';
 import { EmptyState, ProblemAlert } from '@/components/ui/StateBlocks';
@@ -183,12 +186,18 @@ export default function ClientCertificatesPage() {
           <h3 className="text-sm font-bold text-portal-ink">
             {isAr ? 'الشهادات حسب المحاضر' : 'Certificates by Instructor'}
           </h3>
-          <div className="flex flex-wrap gap-2.5">
+          <CertificateBadgeStaggerGroup
+            className="flex flex-wrap gap-2.5"
+            staggerStep={0.065}
+            delayChildren={0.05}
+          >
             {byInstructor.map((row, idx) => (
               <CertificateBadgeReveal
                 key={row.instructorId}
                 index={idx}
+                inGroup
                 sheen
+                glow
                 className="rounded-cta border border-gold-cta/40 bg-gold-cta/10 px-3.5 py-2 text-xs"
               >
                 <span className="inline-flex items-center gap-1.5">
@@ -203,7 +212,7 @@ export default function ClientCertificatesPage() {
                 </span>
               </CertificateBadgeReveal>
             ))}
-          </div>
+          </CertificateBadgeStaggerGroup>
         </section>
       ) : null}
 
@@ -336,7 +345,12 @@ export default function ClientCertificatesPage() {
                             <span dir="ltr" className="font-mono text-xs font-bold text-gold-cta">
                               {cert.serialCode}
                             </span>
-                            <CertificateBadgeReveal index={idx} sheen={!revoked}>
+                            <CertificateBadgeReveal
+                              index={idx}
+                              delay={Math.min(idx * 0.06, 0.36) + 0.08}
+                              sheen={!revoked}
+                              glow={!revoked}
+                            >
                               <StatusBadge status={revoked ? 'REVOKED' : 'VALID'} />
                             </CertificateBadgeReveal>
                           </div>
@@ -449,6 +463,7 @@ export default function ClientCertificatesPage() {
                             <div className="flex flex-wrap items-center gap-2">
                               <AnimatedCheckmark
                                 completed
+                                index={idx}
                                 pulse={idx === 0}
                                 className="h-4 w-4 text-emerald-400"
                               />
@@ -461,7 +476,9 @@ export default function ClientCertificatesPage() {
                               {course.certificateSerialCode ? (
                                 <CertificateBadgeReveal
                                   index={idx}
+                                  delay={Math.min(idx * 0.055, 0.34) + 0.12}
                                   sheen
+                                  glow
                                   className="inline-flex items-center gap-1 rounded border border-emerald-500/40 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold text-emerald-400"
                                 >
                                   <Award className="h-3 w-3 shrink-0" />

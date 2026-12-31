@@ -61,12 +61,16 @@ type ProfileTab =
   | 'permissions'
   | 'audit';
 
+const SAFE_UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export function AdminUser360View({ userId }: { userId: string }) {
   const { locale, dir, messages } = useLocale();
   const { user: currentUser } = useAdminAuth();
   const shouldReduceMotion = Boolean(useReducedMotion());
   const sortLayoutTransition = getTableSortLayoutTransition(shouldReduceMotion);
   const t = messages.user360;
+  const isValidUserId = SAFE_UUID_REGEX.test(userId.trim());
 
   const [data, setData] = useState<AdminUserOverviewRecord | null>(null);
   const [loading, setLoading] = useState(true);
@@ -123,10 +127,17 @@ export function AdminUser360View({ userId }: { userId: string }) {
   }, []);
 
   const load = useCallback(async () => {
+    const normalizedId = userId.trim();
+    if (!SAFE_UUID_REGEX.test(normalizedId)) {
+      setData(null);
+      setError(null);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     setError(null);
     try {
-      const overview = await administrationApi.getUserOverview(userId);
+      const overview = await administrationApi.getUserOverview(normalizedId);
       setData(overview);
       hydrateForm(overview);
     } catch (err) {
@@ -140,6 +151,33 @@ export function AdminUser360View({ userId }: { userId: string }) {
   useEffect(() => {
     void load();
   }, [load]);
+
+  if (!isValidUserId) {
+    return (
+      <div className="space-y-4">
+        <Link
+          href={`/${locale}/administration/users`}
+          className="inline-flex items-center gap-1.5 text-xs font-semibold text-gold-cta hover:underline"
+        >
+          {dir === 'rtl' ? <ArrowRight className="h-3.5 w-3.5" /> : <ArrowLeft className="h-3.5 w-3.5" />}
+          <span>{t.backToUsers}</span>
+        </Link>
+        <div
+          role="alert"
+          className="rounded-card border border-copper-glow/50 bg-portal-accentSurface px-4 py-4 text-sm text-portal-ink"
+        >
+          <p className="font-bold">
+            {locale === 'ar' ? 'معرّف المستخدم غير صالح' : 'Invalid user identifier'}
+          </p>
+          <p className="mt-1 text-xs text-portal-secondary">
+            {locale === 'ar'
+              ? 'يرجى العودة إلى قائمة المستخدمين واختيار حساب صحيح.'
+              : 'Please return to the users list and select a valid account.'}
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   if (loading) {
     return (

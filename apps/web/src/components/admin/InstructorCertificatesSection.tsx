@@ -3,7 +3,10 @@
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { Award, Download, ExternalLink, Search, Users } from 'lucide-react';
-import { CertificateBadgeReveal } from '@/components/certificates/CertificateBadgeReveal';
+import {
+  CertificateBadgeReveal,
+  CertificateBadgeStaggerGroup,
+} from '@/components/certificates/CertificateBadgeReveal';
 import { downloadCsv } from '@/lib/security/csv-export';
 import type { SupportedLocale } from '@/lib/i18n/locale-context';
 import type {
@@ -98,10 +101,16 @@ export function InstructorCertificatesSection({
   return (
     <div className="space-y-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex flex-wrap items-center gap-2 text-xs">
+        <CertificateBadgeStaggerGroup
+          className="flex flex-wrap items-center gap-2 text-xs"
+          staggerStep={0.07}
+          delayChildren={0.04}
+        >
           <CertificateBadgeReveal
             index={0}
+            inGroup
             sheen
+            glow
             className="inline-flex items-center gap-1.5 rounded-cta border border-gold-cta/40 bg-gold-cta/10 px-3 py-1.5 font-bold text-gold-cta"
           >
             <Award className="h-3.5 w-3.5 shrink-0" />
@@ -113,6 +122,7 @@ export function InstructorCertificatesSection({
           </CertificateBadgeReveal>
           <CertificateBadgeReveal
             index={1}
+            inGroup
             className="inline-flex items-center gap-1.5 rounded-cta border border-portal-border bg-portal-elevated px-3 py-1.5 font-semibold text-portal-ink"
           >
             <Users className="h-3.5 w-3.5 text-copper-core shrink-0" />
@@ -122,7 +132,7 @@ export function InstructorCertificatesSection({
                 : `Awarded to ${certifiedStudentsCount} students`}
             </span>
           </CertificateBadgeReveal>
-        </div>
+        </CertificateBadgeStaggerGroup>
 
         <div className="inline-flex rounded-cta border border-portal-border bg-portal-elevated p-0.5 text-xs">
           <button
@@ -217,6 +227,7 @@ export function InstructorCertificatesSection({
                       <CertificateBadgeReveal
                         index={idx}
                         sheen={row.certificatesCount > 0}
+                        glow={row.certificatesCount > 0 && idx < 4}
                         className="inline-flex items-center gap-1 rounded border border-gold-cta/40 bg-gold-cta/10 px-2.5 py-0.5 font-bold text-gold-cta"
                       >
                         <span>

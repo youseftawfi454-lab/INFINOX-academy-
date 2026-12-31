@@ -3,7 +3,6 @@ import {
   Controller,
   Get,
   Param,
-  ParseUUIDPipe,
   Patch,
   Post,
   Put,
@@ -11,6 +10,7 @@ import {
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { PortalType } from '@prisma/client';
+import { ParseSafeUuidPipe } from '../../common/pipes/parse-safe-uuid.pipe';
 import { RateLimit } from '../../common/throttler/redis-throttler.guard';
 import {
   AllowedPortals,
@@ -37,7 +37,7 @@ export class ReviewsController {
   @Get('public/courses/:courseId')
   @ApiOperation({ summary: 'Public approved course reviews and average rating' })
   listPublicCourseReviews(
-    @Param('courseId', new ParseUUIDPipe({ version: '4' })) courseId: string,
+    @Param('courseId', new ParseSafeUuidPipe()) courseId: string,
     @Query() query: ListReviewsQueryDto,
   ) {
     return this.reviewsService.listPublicCourseReviews(courseId, query);
@@ -47,7 +47,7 @@ export class ReviewsController {
   @Get('public/instructors/:instructorId')
   @ApiOperation({ summary: 'Public approved instructor ratings and average score' })
   listPublicInstructorRatings(
-    @Param('instructorId', new ParseUUIDPipe({ version: '4' })) instructorId: string,
+    @Param('instructorId', new ParseSafeUuidPipe()) instructorId: string,
     @Query() query: ListReviewsQueryDto,
   ) {
     return this.reviewsService.listPublicInstructorRatings(instructorId, query);
@@ -58,7 +58,7 @@ export class ReviewsController {
   @AllowedPortals(PortalType.CLIENTS)
   @ApiOperation({ summary: 'Check review eligibility and fetch own course review' })
   getMyCourseReview(
-    @Param('courseId', new ParseUUIDPipe({ version: '4' })) courseId: string,
+    @Param('courseId', new ParseSafeUuidPipe()) courseId: string,
     @CurrentUser() user: AuthenticatedUser,
   ) {
     return this.reviewsService.getMyCourseReview(courseId, user);
@@ -72,7 +72,7 @@ export class ReviewsController {
     summary: 'Create or update own 1-5 star course review (enrolled with progress only)',
   })
   upsertMyCourseReview(
-    @Param('courseId', new ParseUUIDPipe({ version: '4' })) courseId: string,
+    @Param('courseId', new ParseSafeUuidPipe()) courseId: string,
     @Body() dto: CreateCourseReviewDto,
     @CurrentUser() user: AuthenticatedUser,
   ) {
@@ -87,7 +87,7 @@ export class ReviewsController {
     summary: 'Submit a 1-5 star course review (enrolled students with progress only, no duplicates)',
   })
   createCourseReview(
-    @Param('courseId', new ParseUUIDPipe({ version: '4' })) courseId: string,
+    @Param('courseId', new ParseSafeUuidPipe()) courseId: string,
     @Body() dto: CreateCourseReviewDto,
     @CurrentUser() user: AuthenticatedUser,
   ) {
@@ -99,7 +99,7 @@ export class ReviewsController {
   @AllowedPortals(PortalType.CLIENTS)
   @ApiOperation({ summary: 'Rate an instructor after course enrollment or session attendance' })
   createInstructorRating(
-    @Param('instructorId', new ParseUUIDPipe({ version: '4' })) instructorId: string,
+    @Param('instructorId', new ParseSafeUuidPipe()) instructorId: string,
     @Body() dto: CreateInstructorRatingDto,
     @CurrentUser() user: AuthenticatedUser,
   ) {
@@ -132,7 +132,7 @@ export class ReviewsController {
   @RequirePermissions('reviews:moderate')
   @ApiOperation({ summary: 'Approve or hide a course review' })
   moderateCourseReview(
-    @Param('reviewId', new ParseUUIDPipe({ version: '4' })) reviewId: string,
+    @Param('reviewId', new ParseSafeUuidPipe()) reviewId: string,
     @Body() dto: ModerateReviewDto,
     @CurrentUser() user: AuthenticatedUser,
   ) {
@@ -146,7 +146,7 @@ export class ReviewsController {
   @RequirePermissions('reviews:moderate')
   @ApiOperation({ summary: 'Approve or hide an instructor rating' })
   moderateInstructorRating(
-    @Param('ratingId', new ParseUUIDPipe({ version: '4' })) ratingId: string,
+    @Param('ratingId', new ParseSafeUuidPipe()) ratingId: string,
     @Body() dto: ModerateReviewDto,
     @CurrentUser() user: AuthenticatedUser,
   ) {

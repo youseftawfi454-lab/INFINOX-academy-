@@ -32,7 +32,12 @@ import {
   PortalCardSkeleton,
   StatusBadge,
 } from '@/portals/shared/PortalLayoutPrimitives';
+import {
+  CertificateBadgeReveal,
+  CertificateBadgeStaggerGroup,
+} from '@/components/certificates/CertificateBadgeReveal';
 import { PortalInboxPanel } from '@/components/notifications/PortalInboxPanel';
+import { AnimatedCheckmark } from '@/components/ui/AnimatedCheckmark';
 import { ProblemAlert, TierBadge } from '@/components/ui/StateBlocks';
 import { clientsApi } from '@/portals/clients/api';
 import { useClientAuth } from '@/portals/clients/auth-context';
@@ -399,26 +404,49 @@ export default function ClientOverviewPage() {
                       : 'Complete course lessons and pass the final exam to earn your verified certificate.'}
                   </p>
                 ) : (
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    {validCerts.slice(0, 2).map((cert) => (
-                      <div
+                  <CertificateBadgeStaggerGroup
+                    className="grid gap-3 sm:grid-cols-2"
+                    staggerStep={0.075}
+                    delayChildren={0.06}
+                  >
+                    {validCerts.slice(0, 2).map((cert, idx) => (
+                      <motion.div
                         key={cert.id}
-                        className="rounded-lg border border-portal-border bg-portal-elevated p-3.5 space-y-1.5"
+                        variants={{
+                          hidden: { opacity: 0, y: 10, scale: 0.97 },
+                          visible: {
+                            opacity: 1,
+                            y: 0,
+                            scale: 1,
+                            transition: DASHBOARD_CARD_SPRING,
+                          },
+                        }}
+                        className="rounded-lg border border-portal-border bg-portal-elevated p-3.5 space-y-1.5 transition-colors hover:border-gold-cta/50"
                       >
-                        <div className="flex items-center justify-between text-[11px]">
-                          <span dir="ltr" className="font-mono font-bold text-gold-cta">
-                            {cert.serialCode}
+                        <div className="flex items-center justify-between gap-2 text-[11px]">
+                          <span className="inline-flex items-center gap-1.5 min-w-0">
+                            <AnimatedCheckmark
+                              completed
+                              index={idx}
+                              pulse={idx === 0}
+                              className="h-3.5 w-3.5 text-emerald-400"
+                            />
+                            <span dir="ltr" className="truncate font-mono font-bold text-gold-cta">
+                              {cert.serialCode}
+                            </span>
                           </span>
-                          <StatusBadge status="VALID" />
+                          <CertificateBadgeReveal inGroup index={idx} sheen glow>
+                            <StatusBadge status="VALID" />
+                          </CertificateBadgeReveal>
                         </div>
                         <p className="text-xs font-bold text-portal-ink line-clamp-1">
                           {isAr
                             ? cert.course?.titleAr ?? cert.courseTitleAr ?? ''
                             : cert.course?.titleEn ?? cert.courseTitleEn ?? ''}
                         </p>
-                      </div>
+                      </motion.div>
                     ))}
-                  </div>
+                  </CertificateBadgeStaggerGroup>
                 )}
               </motion.section>
             </div>
@@ -452,14 +480,35 @@ export default function ClientOverviewPage() {
                     {isAr ? 'لا توجد حجوزات قادمة حالياً.' : 'No upcoming booked sessions.'}
                   </p>
                 ) : (
-                  <div className="space-y-2.5">
-                    {upcomingBooked.map((s) => (
-                      <div
+                  <CertificateBadgeStaggerGroup
+                    className="space-y-2.5"
+                    staggerStep={0.06}
+                    delayChildren={0.05}
+                  >
+                    {upcomingBooked.map((s, idx) => (
+                      <motion.div
                         key={s.id}
+                        variants={{
+                          hidden: { opacity: 0, y: 8 },
+                          visible: {
+                            opacity: 1,
+                            y: 0,
+                            transition: DASHBOARD_CARD_SPRING,
+                          },
+                        }}
                         className="rounded-lg border border-portal-border bg-portal-elevated p-3 space-y-1.5"
                       >
                         <div className="flex items-center justify-between gap-2">
-                          <StatusBadge status={s.myBookingStatus ?? 'CONFIRMED'} />
+                          <span className="inline-flex items-center gap-1.5">
+                            {s.myBookingStatus === 'CONFIRMED' ? (
+                              <AnimatedCheckmark
+                                completed
+                                index={idx}
+                                className="h-3.5 w-3.5 text-emerald-400"
+                              />
+                            ) : null}
+                            <StatusBadge status={s.myBookingStatus ?? 'CONFIRMED'} />
+                          </span>
                           <span dir="ltr" className="font-mono text-[11px] font-bold text-gold-cta">
                             {formatCountdown(s.startAt, nowMs, isAr)}
                           </span>
@@ -467,9 +516,9 @@ export default function ClientOverviewPage() {
                         <p className="text-xs font-semibold text-portal-ink">
                           {isAr ? s.titleAr : s.titleEn}
                         </p>
-                      </div>
+                      </motion.div>
                     ))}
-                  </div>
+                  </CertificateBadgeStaggerGroup>
                 )}
               </motion.section>
 

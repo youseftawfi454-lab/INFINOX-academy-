@@ -22,6 +22,9 @@ const TECHNICAL_LEAK_REGEX =
 const GENERIC_ENGLISH_ERROR_REGEX =
   /^(bad request|request validation failed\.?|validation error|http error|request error|unprocessable entity|internal server error|conflict)$/i;
 
+const RAW_UUID_VALIDATION_REGEX =
+  /validation failed\s*\(\s*uuid|invalid uuid format|uuid\s+v\s*\d+\s+is\s+expected/i;
+
 const FIELD_LABELS: Record<string, { ar: string; en: string }> = {
   email: { ar: 'البريد الإلكتروني', en: 'Email' },
   password: { ar: 'كلمة المرور', en: 'Password' },
@@ -218,6 +221,7 @@ export function sanitizeUserMessage(raw: string | undefined | null, fallback: st
   if (!trimmed) return fallback;
   if (GENERIC_ENGLISH_ERROR_REGEX.test(trimmed)) return fallback;
   if (/^validation failed for fields:/i.test(trimmed)) return fallback;
+  if (RAW_UUID_VALIDATION_REGEX.test(trimmed)) return fallback;
   if (TECHNICAL_LEAK_REGEX.test(trimmed)) return fallback;
   if (/authentication required|valid access token is required|internal server error/i.test(trimmed)) {
     return fallback;
@@ -346,6 +350,20 @@ export function getFriendlyErrorCopy(params: {
     }
 
     if (translatedFieldErrors.length > 0 || code === 'VALIDATION_ERROR' || error.status === 400) {
+      if (
+        RAW_UUID_VALIDATION_REGEX.test(error.detail || '') ||
+        RAW_UUID_VALIDATION_REGEX.test(error.title || '')
+      ) {
+        return {
+          title: isAr ? 'معرّف غير صالح' : 'Invalid identifier',
+          detail: isAr
+            ? 'تعذّر قراءة معرّف العنصر المطلوب. يرجى العودة والمحاولة من القائمة.'
+            : 'The requested identifier is not valid. Please return to the list and try again.',
+          showLoginCta: false,
+          isRateLimited: false,
+          fieldErrors: translatedFieldErrors,
+        };
+      }
       const validationTitle = isAr
         ? 'يرجى مراجعة البيانات المدخلة'
         : 'Please review the entered fields';

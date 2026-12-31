@@ -4,6 +4,10 @@ import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { Award, Ban, Sparkles, Trophy } from 'lucide-react';
+import {
+  CertificateBadgeReveal,
+  CertificateBadgeStaggerGroup,
+} from '@/components/certificates/CertificateBadgeReveal';
 import { ProblemAlert } from '@/components/ui/StateBlocks';
 import {
   getTableContainerMotionProps,
@@ -157,23 +161,22 @@ export default function ClientLoyaltyPage() {
                   : 'No badges earned yet. Keep completing lessons and passing quizzes!'}
               </p>
             ) : (
-              <div className="flex flex-wrap gap-3">
+              <CertificateBadgeStaggerGroup
+                className="flex flex-wrap gap-3"
+                staggerStep={0.055}
+                delayChildren={0.04}
+              >
                 {data.badges.map((badge, idx) => {
                   const isNewlyUnlocked = newlyUnlockedCode === badge.badgeCode;
                   return (
-                    <motion.div
+                    <CertificateBadgeReveal
                       key={badge.badgeCode}
-                      initial={{ scale: 0.8, opacity: 0 }}
-                      animate={{ scale: 1, opacity: 1 }}
-                      transition={{
-                        type: 'spring',
-                        stiffness: 320,
-                        damping: 22,
-                        delay: idx * 0.05,
-                      }}
-                      whileHover={{ scale: 1.05 }}
-                      whileTap={{ scale: 0.98 }}
-                      className={`inline-flex items-center gap-2.5 rounded-xl border px-3.5 py-2.5 text-xs transition-colors ${
+                      index={idx}
+                      inGroup
+                      sheen
+                      glow={isNewlyUnlocked || idx < 3}
+                      hoverScale={1.04}
+                      className={`items-center gap-2.5 rounded-xl border px-3.5 py-2.5 text-xs transition-colors ${
                         isNewlyUnlocked
                           ? 'border-gold-cta bg-gradient-to-r from-gold-cta/20 via-portal-accentSurface to-gold-cta/10 shadow-[0_0_24px_rgba(245,196,0,0.35)]'
                           : 'border-gold-cta/50 bg-portal-accentSurface'
@@ -181,11 +184,11 @@ export default function ClientLoyaltyPage() {
                     >
                       <motion.div
                         animate={
-                          isNewlyUnlocked
+                          isNewlyUnlocked && !shouldReduceMotion
                             ? { rotate: [0, -12, 12, -8, 8, 0], scale: [1, 1.25, 1] }
-                            : {}
+                            : undefined
                         }
-                        transition={{ duration: 0.7, delay: 0.1 }}
+                        transition={{ duration: 0.7, delay: 0.14 }}
                       >
                         <Award className="h-5 w-5 text-gold-cta" />
                       </motion.div>
@@ -194,20 +197,25 @@ export default function ClientLoyaltyPage() {
                           <p dir="ltr" className="font-mono font-bold text-portal-ink">
                             {badge.badgeCode}
                           </p>
-                          {isNewlyUnlocked && (
-                            <span className="rounded bg-gold-cta px-1 py-0.2 text-[9px] font-extrabold text-ink-onGold">
+                          {isNewlyUnlocked ? (
+                            <motion.span
+                              initial={shouldReduceMotion ? false : { opacity: 0, scale: 0.7 }}
+                              animate={{ opacity: 1, scale: 1 }}
+                              transition={{ type: 'spring', stiffness: 420, damping: 20, delay: 0.2 }}
+                              className="rounded bg-gold-cta px-1 py-0.2 text-[9px] font-extrabold text-ink-onGold"
+                            >
                               NEW!
-                            </span>
-                          )}
+                            </motion.span>
+                          ) : null}
                         </div>
                         <p dir="ltr" className="font-mono text-[10px] text-portal-muted">
                           {new Date(badge.awardedAtIso).toLocaleDateString('en-GB')}
                         </p>
                       </div>
-                    </motion.div>
+                    </CertificateBadgeReveal>
                   );
                 })}
-              </div>
+              </CertificateBadgeStaggerGroup>
             )}
           </div>
 

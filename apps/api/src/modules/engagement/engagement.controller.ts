@@ -4,7 +4,6 @@ import {
   Delete,
   Get,
   Param,
-  ParseUUIDPipe,
   Patch,
   Post,
   Put,
@@ -14,6 +13,7 @@ import {
 import type { Request } from 'express';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { PortalType } from '@prisma/client';
+import { ParseSafeUuidPipe } from '../../common/pipes/parse-safe-uuid.pipe';
 import { RateLimit } from '../../common/throttler/redis-throttler.guard';
 import {
   AllowedPortals,
@@ -79,7 +79,7 @@ export class EngagementController {
   @RequirePermissions('engagement:manage')
   @ApiOperation({ summary: 'Update a portal/tier targeted announcement' })
   updateAnnouncement(
-    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Param('id', new ParseSafeUuidPipe()) id: string,
     @Body() dto: UpdateAnnouncementDto,
     @CurrentUser() user: AuthenticatedUser,
   ) {
@@ -92,7 +92,7 @@ export class EngagementController {
   @RequirePermissions('engagement:manage')
   @ApiOperation({ summary: 'Delete an announcement' })
   deleteAnnouncement(
-    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Param('id', new ParseSafeUuidPipe()) id: string,
     @CurrentUser() user: AuthenticatedUser,
   ) {
     return this.engagementService.deleteAnnouncement(id, user);
@@ -156,7 +156,7 @@ export class EngagementController {
   @AllowedPortals(PortalType.CLIENTS, PortalType.INSTRUCTORS, PortalType.ADMINISTRATION)
   @ApiOperation({ summary: 'Mark a single notification as read (ownership enforced)' })
   markNotificationRead(
-    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Param('id', new ParseSafeUuidPipe()) id: string,
     @CurrentUser() user: AuthenticatedUser,
   ) {
     return this.engagementService.markNotificationRead(id, user);
@@ -187,7 +187,7 @@ export class EngagementController {
   @RequirePermissions('students:read')
   @ApiOperation({ summary: 'List notifications and action requests sent to a specific user' })
   listUserNotificationsForAdmin(
-    @Param('userId', new ParseUUIDPipe({ version: '4' })) userId: string,
+    @Param('userId', new ParseSafeUuidPipe()) userId: string,
     @CurrentUser() user: AuthenticatedUser,
   ) {
     return this.engagementService.listUserNotificationsForAdmin(userId, user);

@@ -11,6 +11,12 @@ import {
   Clock,
   ShieldCheck,
 } from 'lucide-react';
+import { motion, useReducedMotion } from 'framer-motion';
+import {
+  CERT_BADGE_SPRING,
+  CertificateBadgeReveal,
+  CertificateBadgeStaggerGroup,
+} from '@/components/certificates/CertificateBadgeReveal';
 import {
   PortalCardSkeleton,
 } from '@/portals/shared/PortalLayoutPrimitives';
@@ -37,6 +43,7 @@ export default function ClientQuizzesPage() {
   const isAr = locale === 'ar';
   const { dir } = useLocale();
   const ArrowIcon = dir === 'rtl' ? ArrowLeft : ArrowRight;
+  const shouldReduceMotion = Boolean(useReducedMotion());
 
   const [quizzes, setQuizzes] = useState<QuizCatalogEntry[]>([]);
   const [loading, setLoading] = useState(true);
@@ -110,11 +117,24 @@ export default function ClientQuizzesPage() {
           }
         />
       ) : (
-        <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
-          {quizzes.map((quiz) => (
-            <article
+        <CertificateBadgeStaggerGroup
+          className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3"
+          staggerStep={0.055}
+          delayChildren={0.04}
+        >
+          {quizzes.map((quiz, idx) => (
+            <motion.article
               key={quiz.id}
-              className="flex flex-col justify-between rounded-card border border-portal-border bg-portal-card p-5 space-y-4 hover:border-copper-core/70"
+              variants={{
+                hidden: { opacity: 0, y: 12, scale: 0.98 },
+                visible: {
+                  opacity: 1,
+                  y: 0,
+                  scale: 1,
+                  transition: shouldReduceMotion ? { duration: 0 } : CERT_BADGE_SPRING,
+                },
+              }}
+              className="flex flex-col justify-between rounded-card border border-portal-border bg-portal-card p-5 space-y-4 transition-colors hover:border-copper-core/70"
             >
               <div className="space-y-3">
                 <div className="flex items-center justify-between gap-2">
@@ -138,10 +158,17 @@ export default function ClientQuizzesPage() {
                     <Clock className="h-3.5 w-3.5 text-gold-cta" />
                     {quiz.durationMinutes} min
                   </span>
-                  <span dir="ltr" className="inline-flex items-center gap-1 font-mono">
-                    <Award className="h-3.5 w-3.5 text-copper-amber" />
-                    Pass {quiz.passScorePercent}%
-                  </span>
+                  <CertificateBadgeReveal
+                    index={idx}
+                    delay={Math.min(idx * 0.055, 0.35) + 0.12}
+                    sheen
+                    className="rounded border border-copper-core/35 bg-portal-accentSurface px-2 py-0.5"
+                  >
+                    <span dir="ltr" className="inline-flex items-center gap-1 font-mono font-semibold text-copper-amber">
+                      <Award className="h-3.5 w-3.5 text-gold-cta shrink-0" />
+                      Pass {quiz.passScorePercent}%
+                    </span>
+                  </CertificateBadgeReveal>
                 </div>
               </div>
 
@@ -153,9 +180,9 @@ export default function ClientQuizzesPage() {
                 <span>{isAr ? 'بدء الاختبار' : 'Start Exam'}</span>
                 <ArrowIcon className="h-3.5 w-3.5" />
               </Link>
-            </article>
+            </motion.article>
           ))}
-        </div>
+        </CertificateBadgeStaggerGroup>
       )}
     </div>
   );

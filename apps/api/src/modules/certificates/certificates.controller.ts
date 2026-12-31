@@ -5,11 +5,11 @@ import {
   HttpCode,
   HttpStatus,
   Param,
-  ParseUUIDPipe,
   Post,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { PortalType } from '@prisma/client';
+import { ParseSafeUuidPipe } from '../../common/pipes/parse-safe-uuid.pipe';
 import { RateLimit } from '../../common/throttler/redis-throttler.guard';
 import {
   AllowedPortals,
@@ -57,7 +57,7 @@ export class CertificatesController {
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Issue signed expiring URL for own certificate PDF' })
   download(
-    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Param('id', new ParseSafeUuidPipe()) id: string,
     @CurrentUser() user: AuthenticatedUser,
   ) {
     return this.certsService.getSignedDownloadUrl(id, user);
@@ -71,7 +71,7 @@ export class CertificatesController {
   @RequirePermissions('certificates:revoke')
   @ApiOperation({ summary: 'Revoke a certificate with mandatory audit reason' })
   revoke(
-    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Param('id', new ParseSafeUuidPipe()) id: string,
     @Body() dto: RevokeCertificateDto,
     @CurrentUser() user: AuthenticatedUser,
   ) {
@@ -86,7 +86,7 @@ export class CertificatesController {
   @RequirePermissions('certificates:issue')
   @ApiOperation({ summary: 'Re-render and reissue a certificate PDF' })
   reissue(
-    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Param('id', new ParseSafeUuidPipe()) id: string,
     @CurrentUser() user: AuthenticatedUser,
   ) {
     return this.certsService.reissue(id, user);

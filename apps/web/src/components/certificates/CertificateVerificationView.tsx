@@ -176,24 +176,31 @@ export function CertificateVerificationView({
                   <AnimatedCheckmark
                     completed
                     pulse
+                    delay={0.06}
                     className="h-10 w-10 text-emerald-400 shrink-0"
                     strokeWidth={2}
                   />
                 ) : (
                   <AlertTriangle className="h-10 w-10 text-copper-glow shrink-0" />
                 )}
-                <div>
+                <motion.div
+                  initial={shouldReduceMotion ? false : { opacity: 0, x: -6 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  transition={shouldReduceMotion ? { duration: 0 } : { ...CERT_BADGE_SPRING, delay: 0.1 }}
+                >
                   <h2 className="text-xl font-bold text-portal-ink">
                     {cert.status === 'VALID' ? messages.verify.validTitle : messages.verify.revokedTitle}
                   </h2>
                   <p dir="ltr" className="font-mono text-xs text-copper-core">
                     {cert.serialCode}
                   </p>
-                </div>
+                </motion.div>
               </div>
 
               <CertificateBadgeReveal
+                delay={0.14}
                 sheen={cert.status === 'VALID'}
+                glow={cert.status === 'VALID'}
                 className={`rounded border px-3 py-1 text-xs font-bold ${
                   cert.status === 'VALID'
                     ? 'border-emerald-500/50 bg-emerald-950/30 text-emerald-400'
@@ -207,8 +214,24 @@ export function CertificateVerificationView({
             </div>
 
             <div className="grid gap-6 sm:grid-cols-3">
-            <div className="space-y-4 sm:col-span-2">
-              <div>
+            <motion.div
+              initial={shouldReduceMotion ? 'visible' : 'hidden'}
+              animate="visible"
+              variants={{
+                hidden: { opacity: 1 },
+                visible: {
+                  opacity: 1,
+                  transition: { staggerChildren: 0.06, delayChildren: 0.12 },
+                },
+              }}
+              className="space-y-4 sm:col-span-2"
+            >
+              <motion.div
+                variants={{
+                  hidden: { opacity: 0, y: 8 },
+                  visible: { opacity: 1, y: 0, transition: { duration: 0.26, ease: [0.16, 1, 0.3, 1] } },
+                }}
+              >
                 <p className="text-xs text-portal-muted">{messages.verify.holderLabel}</p>
                 <p className="mt-1 text-lg font-bold text-portal-ink">{cert.holderName}</p>
                 <p className="text-[11px] text-portal-muted">
@@ -216,28 +239,44 @@ export function CertificateVerificationView({
                     ? messages.verify.privacyShortNameNote
                     : messages.verify.privacyFullNameNote}
                 </p>
-              </div>
+              </motion.div>
 
-              <div>
+              <motion.div
+                variants={{
+                  hidden: { opacity: 0, y: 8 },
+                  visible: { opacity: 1, y: 0, transition: { duration: 0.26, ease: [0.16, 1, 0.3, 1] } },
+                }}
+              >
                 <p className="text-xs text-portal-muted">{messages.verify.courseLabel}</p>
                 <p className="mt-1 inline-flex items-center gap-2 text-base font-semibold text-copper-core">
                   <Award className="h-4 w-4 shrink-0" />
                   <span>{locale === 'ar' ? cert.courseTitleAr : cert.courseTitleEn}</span>
                 </p>
-              </div>
+              </motion.div>
 
               {cert.instructorName ? (
-                <div>
+                <motion.div
+                  variants={{
+                    hidden: { opacity: 0, y: 8 },
+                    visible: { opacity: 1, y: 0, transition: { duration: 0.26, ease: [0.16, 1, 0.3, 1] } },
+                  }}
+                >
                   <p className="text-xs text-portal-muted">
                     {locale === 'ar' ? 'المحاضر / الدكتور' : 'Instructor'}
                   </p>
                   <p className="mt-1 text-sm font-semibold text-portal-ink">
                     {cert.instructorName}
                   </p>
-                </div>
+                </motion.div>
               ) : null}
 
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <motion.div
+                variants={{
+                  hidden: { opacity: 0, y: 8 },
+                  visible: { opacity: 1, y: 0, transition: { duration: 0.26, ease: [0.16, 1, 0.3, 1] } },
+                }}
+                className="grid grid-cols-1 gap-3 sm:grid-cols-2"
+              >
                 <div>
                   <p className="text-xs text-portal-muted">{messages.verify.issuedAtLabel}</p>
                   <p dir="ltr" className="mt-1 font-mono text-sm text-portal-ink">
@@ -250,22 +289,28 @@ export function CertificateVerificationView({
                     {cert.serialCode}
                   </p>
                 </div>
-              </div>
+              </motion.div>
 
               {cert.status === 'REVOKED' && cert.revokeReason ? (
-                <div className="rounded-lg border border-copper-glow/50 bg-portal-accentSurface p-3 text-xs text-copper-amber">
+                <motion.div
+                  variants={{
+                    hidden: { opacity: 0, y: 8 },
+                    visible: { opacity: 1, y: 0, transition: { duration: 0.26, ease: [0.16, 1, 0.3, 1] } },
+                  }}
+                  className="rounded-lg border border-copper-glow/50 bg-portal-accentSurface p-3 text-xs text-copper-amber"
+                >
                   <strong>{messages.verify.revokeReasonLabel}:</strong> {cert.revokeReason}
-                </div>
+                </motion.div>
               ) : null}
-            </div>
+            </motion.div>
 
             <motion.div
-              initial={shouldReduceMotion ? false : { opacity: 0, scale: 0.9 }}
-              animate={{ opacity: 1, scale: 1 }}
+              initial={shouldReduceMotion ? false : { opacity: 0, scale: 0.9, y: 8 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
               transition={
                 shouldReduceMotion
                   ? { duration: 0 }
-                  : { ...CERT_BADGE_SPRING, delay: 0.14 }
+                  : { ...CERT_BADGE_SPRING, delay: 0.24 }
               }
               className="flex flex-col items-center justify-center gap-2"
             >
