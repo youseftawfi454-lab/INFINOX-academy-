@@ -2,6 +2,7 @@
 
 import { useCallback } from 'react';
 import { PortalInboxPanel } from '@/components/notifications/PortalInboxPanel';
+import { PushOptInCard } from '@/components/notifications/PushOptInCard';
 import { clientsApi } from '@/portals/clients/api';
 
 export default function ClientNotificationsPage() {
@@ -13,6 +14,14 @@ export default function ClientNotificationsPage() {
 
   const markRead = useCallback((id: string) => clientsApi.markNotificationRead(id), []);
   const markAllRead = useCallback(() => clientsApi.markAllNotificationsRead(), []);
+  const getPublicKey = useCallback(() => clientsApi.getPushPublicKey(), []);
+  const getStatus = useCallback(() => clientsApi.getPushStatus(), []);
+  const subscribe = useCallback(
+    (payload: { endpoint: string; keys: { p256dh: string; auth: string } }) =>
+      clientsApi.subscribePush(payload),
+    [],
+  );
+  const unsubscribe = useCallback((endpoint: string) => clientsApi.unsubscribePush(endpoint), []);
 
   return (
     <div className="space-y-6">
@@ -20,6 +29,14 @@ export default function ClientNotificationsPage() {
         fetchNotifications={fetchNotifications}
         markRead={markRead}
         markAllRead={markAllRead}
+        headerExtra={
+          <PushOptInCard
+            getPublicKey={getPublicKey}
+            getStatus={getStatus}
+            subscribe={subscribe}
+            unsubscribe={unsubscribe}
+          />
+        }
       />
     </div>
   );

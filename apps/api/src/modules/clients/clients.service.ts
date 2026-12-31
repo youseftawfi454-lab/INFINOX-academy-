@@ -1,5 +1,11 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
-import { Prisma, SecuritySeverity, TierSource } from '@prisma/client';
+import {
+  FxboAccountType,
+  Prisma,
+  SecuritySeverity,
+  TierSource,
+  TradingAccountSubtype,
+} from '@prisma/client';
 import { AuditLogService } from '../../common/audit/audit-log.service';
 import { buildPaginatedMeta } from '../../common/dto/pagination-query.dto';
 import { AppException } from '../../common/exceptions/app.exception';
@@ -12,6 +18,9 @@ const SORT_ALLOWLIST: Record<string, keyof Prisma.UserOrderByWithRelationInput> 
   lastLoginAt: 'lastLoginAt',
   fullName: 'fullName',
 };
+
+const TRADING_SUBTYPES = new Set<string>(['STP', 'ECN', 'PAMM', 'SWAP_FREE']);
+const FXBO_ACCOUNT_TYPES = new Set<string>(['NONE', 'LIVE', 'VIP']);
 
 @Injectable()
 export class ClientsService {
@@ -29,10 +38,23 @@ export class ClientsService {
       where.accountTier = { code: query.accountTierCode };
     }
     if (query.fxboStatus || query.fxboType) {
-      where.fxboLink = {
-        ...(query.fxboStatus ? { accountStatus: query.fxboStatus } : {}),
-        ...(query.fxboType ? { accountType: query.fxboType } : {}),
-      };
+      const linkWhere: Prisma.FxboLinkWhereInput = {};
+      if (query.fxboStatus) {
+        linkWhere.accountStatus = query.fxboStatus;
+      }
+      if (query.fxboType) {
+        if (TRADING_SUBTYPES.has(query.fxboType)) {
+          linkWhere.tradingAccountType = query.fxboType as TradingAccountSubtype;
+        } else if (FXBO_ACCOUNT_TYPES.has(query.fxboType)) {
+          linkWhere.accountType = query.fxboType as FxboAccountType;
+        } else if (query.fxboType === 'DEMO') {
+          linkWhere.OR = [
+            { tradingAccountType: TradingAccountSubtype.DEMO },
+            { accountType: FxboAccountType.DEMO },
+          ];
+        }
+      }
+      where.fxboLink = linkWhere;
     }
     if (query.search) {
       where.OR = [
@@ -65,7 +87,9 @@ export class ClientsService {
             select: {
               fxboClientId: true,
               accountType: true,
+              tradingAccountType: true,
               accountStatus: true,
+              kycSyncStatus: true,
               lastSyncedAt: true,
             },
           },
@@ -85,7 +109,74 @@ export class ClientsService {
       this.prisma.user.count({ where }),
     ]);
 
-    return { items, meta: buildPaginatedMeta(total, query.page, query.limit) };
+    const userIds = items.map((item) => item.id);
+    const [completedLessonGroups, enrollmentRows] =
+      userIds.length > 0
+        ? await Promise.all([
+            this.prisma.lessonProgress.groupBy({
+              by: ['userId'],
+              where: { userId: { in: userIds }, isCompleted: true },
+              _count: { _all: true },
+            }),
+            this.prisma.enrollment.findMany({
+              where: { userId: { in: userIds } },
+              select: { userId: true, courseId: true, progressPercent: true },
+            }),
+          ])
+        : [[], []];
+
+    const completedMap = new Map<string, number>();
+    for (const row of completedLessonGroups) {
+      completedMap.set(row.userId, row._count._all);
+    }
+
+    const courseIds = Array.from(new Set(enrollmentRows.map((e) => e.courseId)));
+    const lessonsByCourse = new Map<string, number>();
+    if (courseIds.length > 0) {
+      const lessonRows = await this.prisma.lesson.findMany({
+        where: { module: { courseId: { in: courseIds } } },
+        select: { module: { select: { courseId: true } } },
+      });
+      for (const lr of lessonRows) {
+        const cid = lr.module.courseId;
+        lessonsByCourse.set(cid, (lessonsByCourse.get(cid) ?? 0) + 1);
+      }
+    }
+
+    const totalLessonsMap = new Map<string, number>();
+    const progressSumMap = new Map<string, { sum: number; count: number }>();
+    for (const enr of enrollmentRows) {
+      totalLessonsMap.set(
+        enr.userId,
+        (totalLessonsMap.get(enr.userId) ?? 0) + (lessonsByCourse.get(enr.courseId) ?? 0),
+      );
+      const cur = progressSumMap.get(enr.userId) ?? { sum: 0, count: 0 };
+      cur.sum += enr.progressPercent ?? 0;
+      cur.count += 1;
+      progressSumMap.set(enr.userId, cur);
+    }
+
+    const enriched = items.map((item) => {
+      const completedLessonsCount = completedMap.get(item.id) ?? 0;
+      const totalEnrolledLessonsCount = totalLessonsMap.get(item.id) ?? 0;
+      const pStats = progressSumMap.get(item.id);
+      const overallProgressPercent =
+        pStats && pStats.count > 0 ? Math.round(pStats.sum / pStats.count) : 0;
+      return {
+        ...item,
+        academicSummary: {
+          enrolledCoursesCount: item._count.enrollments,
+          completedLessonsCount,
+          totalEnrolledLessonsCount,
+          overallProgressPercent,
+          certificatesCount: item._count.certificates,
+          quizAttemptsCount: item._count.quizAttempts,
+          liveBookingsCount: item._count.sessionBookings,
+        },
+      };
+    });
+
+    return { items: enriched, meta: buildPaginatedMeta(total, query.page, query.limit) };
   }
 
   async getClientSummary(clientId: string) {

@@ -210,6 +210,17 @@ export default function AdminCoursesPage() {
   const [lessonDurationMin, setLessonDurationMin] = useState<string>('');
   const [lessonPreview, setLessonPreview] = useState(false);
   const [lessonStatus, setLessonStatus] = useState<PublishStatus>('PUBLISHED');
+  const [newLessonVideoFile, setNewLessonVideoFile] = useState<File | null>(null);
+  const [newLessonVideoError, setNewLessonVideoError] = useState<string | null>(null);
+  const [newLessonSaving, setNewLessonSaving] = useState(false);
+  const [newLessonPhaseLabel, setNewLessonPhaseLabel] = useState<string | null>(null);
+  const [newLessonUploadPercent, setNewLessonUploadPercent] = useState<number | null>(null);
+  const [retryCreatedLesson, setRetryCreatedLesson] = useState<{
+    id: string;
+    titleAr: string;
+    titleEn: string;
+    moduleId: string;
+  } | null>(null);
 
   // 5-stage Upload lifecycle per lesson
   const [uploadTrackers, setUploadTrackers] = useState<Record<string, LessonUploadTracker>>({});
@@ -611,10 +622,122 @@ export default function AdminCoursesPage() {
     setLessonType('ENCRYPTED_VIDEO');
     setLessonPreview(false);
     setLessonStatus('PUBLISHED');
+    setNewLessonVideoFile(null);
+    setNewLessonVideoError(null);
+    setNewLessonSaving(false);
+    setNewLessonPhaseLabel(null);
+    setNewLessonUploadPercent(null);
+    setRetryCreatedLesson(null);
+  };
+
+  const handleSelectNewLessonVideo = (file: File | null) => {
+    setNewLessonVideoError(null);
+    if (!file) {
+      setNewLessonVideoFile(null);
+      return;
+    }
+    if (!isSupportedVideoFile(file)) {
+      setNewLessonVideoFile(null);
+      setNewLessonVideoError('يرجى اختيار ملف فيديو صالح بصيغة MP4 أو MOV أو M4V فقط.');
+      return;
+    }
+    if (file.size > DEFAULT_MAX_VIDEO_BYTES) {
+      setNewLessonVideoFile(null);
+      setNewLessonVideoError(
+        `حجم الملف (${formatFileSize(file.size)}) يتجاوز الحد الأقصى المسموح (${formatFileSize(DEFAULT_MAX_VIDEO_BYTES)}).`,
+      );
+      return;
+    }
+    setNewLessonVideoFile(file);
+
+    // Best-effort client-side metadata duration detection (never blocks form submission)
+    try {
+      const objectUrl = URL.createObjectURL(file);
+      const probe = document.createElement('video');
+      probe.preload = 'metadata';
+      const cleanup = () => {
+        probe.removeAttribute('src');
+        URL.revokeObjectURL(objectUrl);
+      };
+      probe.onloadedmetadata = () => {
+        if (Number.isFinite(probe.duration) && probe.duration > 0) {
+          const mins = Math.max(1, Math.round(probe.duration / 60));
+          setLessonDurationMin((prev) => (prev.trim() === '' ? String(mins) : prev));
+        }
+        cleanup();
+      };
+      probe.onerror = () => cleanup();
+      probe.src = objectUrl;
+    } catch {
+      // Ignore metadata probe failures
+    }
+  };
+
+  const uploadVideoForCreatedLesson = async (
+    target: { id: string; titleAr: string; titleEn: string; moduleId: string },
+    file: File,
+  ) => {
+    if (!editingCourse) return;
+    setNewLessonVideoError(null);
+    setNewLessonPhaseLabel('جارٍ رفع الفيديو... 0%');
+    setNewLessonUploadPercent(0);
+
+    try {
+      const response = await administrationApi.uploadVideoMp4({
+        file,
+        title: target.titleAr || target.titleEn || file.name,
+        lessonId: target.id,
+        onProgress: (pct) => {
+          setNewLessonUploadPercent(pct);
+          setNewLessonPhaseLabel(
+            pct >= 100 ? 'جارٍ حفظ وتشفير الفيديو...' : `جارٍ رفع الفيديو... ${pct}%`,
+          );
+        },
+        onUploadSent: () => {
+          setNewLessonUploadPercent(100);
+          setNewLessonPhaseLabel('جارٍ حفظ وتشفير الفيديو...');
+        },
+      });
+      if (response.asset?.id && response.uploadedBytes) {
+        setUploadedSizesByAsset((prev) => ({
+          ...prev,
+          [response.asset.id]: response.uploadedBytes!,
+        }));
+      }
+      showSuccess('تم إنشاء الدرس ورفع الفيديو بنجاح وجاري تجهيزه للعرض.');
+      resetLessonForm();
+      await reloadEditingCourse(editingCourse.id);
+    } catch (uploadErr) {
+      const friendly = getFriendlyErrorCopy({ error: uploadErr, locale: 'ar' });
+      setRetryCreatedLesson(target);
+      setNewLessonPhaseLabel(null);
+      setNewLessonUploadPercent(null);
+      setNewLessonVideoError(
+        `تم إنشاء الدرس، لكن تعذّر رفع الفيديو: ${friendly.detail || friendly.title}. يمكنك إعادة المحاولة دون تكرار الدرس.`,
+      );
+      await reloadEditingCourse(editingCourse.id).catch(() => undefined);
+    }
   };
 
   const handleSaveLesson = async (moduleId: string) => {
-    if (!editingCourse || lessonTitleAr.trim().length < 2) {
+    if (!editingCourse || newLessonSaving) return;
+
+    // Duplicate-safe retry path: only re-run video upload for the already-created lesson
+    if (!editingLesson && retryCreatedLesson && retryCreatedLesson.moduleId === moduleId) {
+      if (!newLessonVideoFile) {
+        setNewLessonVideoError('يرجى اختيار ملف الفيديو لإعادة محاولة الرفع.');
+        return;
+      }
+      setNewLessonSaving(true);
+      try {
+        await uploadVideoForCreatedLesson(retryCreatedLesson, newLessonVideoFile);
+      } finally {
+        setNewLessonSaving(false);
+      }
+      return;
+    }
+
+    if (lessonTitleAr.trim().length < 2) {
       setError(new Error('يرجى إدخال عنوان الدرس بالعربية (حرفان على الأقل).'));
       return;
     }
@@ -623,6 +746,11 @@ export default function AdminCoursesPage() {
       lessonDurationMin.trim() !== '' && Number.isFinite(parsedMinutes) && parsedMinutes >= 0
         ? Math.round(parsedMinutes * 60)
         : undefined;
+
+    setNewLessonSaving(true);
+    setNewLessonVideoError(null);
+    setNewLessonPhaseLabel(editingLesson ? 'جارٍ حفظ التعديلات...' : 'جارٍ إنشاء الدرس...');
+    setNewLessonUploadPercent(null);
 
     try {
       if (editingLesson) {
@@ -636,25 +764,52 @@ export default function AdminCoursesPage() {
           ...(durationSeconds !== undefined ? { durationSeconds } : {}),
         });
         showSuccess('تم تحديث الدرس بنجاح.');
+        resetLessonForm();
+        await reloadEditingCourse(editingCourse.id);
       } else {
         const mod = (editingCourse.modules ?? []).find((m) => m.id === moduleId);
         const nextSort = (mod?.lessons?.length ?? 0) + 1;
-        await administrationApi.addLesson(moduleId, {
+        const createdTitleAr = lessonTitleAr.trim();
+        const createdTitleEn = lessonTitleEn.trim() || createdTitleAr;
+        const created = await administrationApi.addLesson(moduleId, {
           sortOrder: nextSort,
-          titleAr: lessonTitleAr.trim(),
-          titleEn: lessonTitleEn.trim() || lessonTitleAr.trim(),
+          titleAr: createdTitleAr,
+          titleEn: createdTitleEn,
           lessonType,
           isPreview: lessonPreview,
           publishStatus: lessonStatus,
           ...(lessonContentAr.trim() ? { contentAr: lessonContentAr.trim() } : {}),
           ...(durationSeconds !== undefined ? { durationSeconds } : {}),
         });
-        showSuccess('تمت إضافة الدرس بنجاح.');
+
+        const createdId = typeof created?.id === 'string' ? created.id : '';
+        const shouldUploadVideo =
+          Boolean(newLessonVideoFile) &&
+          (lessonType === 'ENCRYPTED_VIDEO' || lessonType === 'LIVE_REPLAY') &&
+          Boolean(createdId);
+
+        if (shouldUploadVideo && newLessonVideoFile) {
+          await uploadVideoForCreatedLesson(
+            {
+              id: createdId,
+              titleAr: createdTitleAr,
+              titleEn: createdTitleEn,
+              moduleId,
+            },
+            newLessonVideoFile,
+          );
+        } else {
+          showSuccess('تمت إضافة الدرس بنجاح.');
+          resetLessonForm();
+          await reloadEditingCourse(editingCourse.id);
+        }
       }
-      resetLessonForm();
-      await reloadEditingCourse(editingCourse.id);
     } catch (err) {
       setError(err);
+      setNewLessonPhaseLabel(null);
+      setNewLessonUploadPercent(null);
+    } finally {
+      setNewLessonSaving(false);
     }
   };
 
@@ -1817,6 +1972,89 @@ export default function AdminCoursesPage() {
                           placeholder="وصف الدرس أو محتواه النصي (اختياري)..."
                           className="w-full rounded-cta border border-portal-border bg-portal-input p-2.5 text-xs text-portal-ink focus:border-gold-cta focus:outline-none"
                         />
+                        {!editingLesson &&
+                          (lessonType === 'ENCRYPTED_VIDEO' || lessonType === 'LIVE_REPLAY') && (
+                            <div className="pt-2 border-t border-portal-border/60 space-y-2">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <p className="text-[11px] font-semibold text-portal-secondary flex items-center gap-1.5">
+                                  <Film className="w-3.5 h-3.5 text-gold-cta" />
+                                  <span>ملف فيديو الدرس (اختياري — MP4 / MOV / M4V)</span>
+                                </p>
+                                <label
+                                  className={`inline-flex cursor-pointer items-center gap-1.5 rounded-cta border border-gold-cta/50 bg-gold-cta/10 px-3 py-1.5 text-[11px] font-bold text-gold-cta hover:bg-gold-cta/20 ${
+                                    newLessonSaving ? 'pointer-events-none opacity-50' : ''
+                                  }`}
+                                >
+                                  <Upload className="w-3.5 h-3.5" />
+                                  <span>
+                                    {newLessonVideoFile ? 'تغيير ملف الفيديو' : 'اختيار فيديو للرفع المباشر'}
+                                  </span>
+                                  <input
+                                    type="file"
+                                    accept="video/mp4,video/quicktime,video/x-m4v,.mp4,.mov,.m4v"
+                                    className="hidden"
+                                    disabled={newLessonSaving}
+                                    onChange={(e) => {
+                                      const picked = e.target.files?.[0] ?? null;
+                                      handleSelectNewLessonVideo(picked);
+                                      e.currentTarget.value = '';
+                                    }}
+                                  />
+                                </label>
+                              </div>
+
+                              {newLessonVideoFile && (
+                                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-portal-border bg-portal-input px-3 py-2 text-[11px]">
+                                  <div className="min-w-0 flex items-center gap-2">
+                                    <Film className="w-3.5 h-3.5 shrink-0 text-gold-cta" />
+                                    <span className="truncate font-semibold text-portal-ink">
+                                      {newLessonVideoFile.name}
+                                    </span>
+                                    <span dir="ltr" className="font-mono text-[10px] text-portal-muted shrink-0">
+                                      {formatFileSize(newLessonVideoFile.size)}
+                                    </span>
+                                  </div>
+                                  {!newLessonSaving && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleSelectNewLessonVideo(null)}
+                                      className="inline-flex items-center gap-1 text-[10px] text-red-400 hover:text-red-300"
+                                      title="إزالة الملف"
+                                    >
+                                      <X className="w-3.5 h-3.5" />
+                                      <span>إزالة</span>
+                                    </button>
+                                  )}
+                                </div>
+                              )}
+
+                              {newLessonPhaseLabel && (
+                                <div className="space-y-1">
+                                  <div className="flex items-center gap-1.5 text-[11px] font-semibold text-gold-cta">
+                                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                    <span>{newLessonPhaseLabel}</span>
+                                  </div>
+                                  {newLessonUploadPercent !== null && (
+                                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-portal-border">
+                                      <div
+                                        className="h-full bg-gold-cta transition-all duration-150"
+                                        style={{ width: `${Math.min(100, Math.max(0, newLessonUploadPercent))}%` }}
+                                      />
+                                    </div>
+                                  )}
+                                </div>
+                              )}
+
+                              {newLessonVideoError && (
+                                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-2 text-[11px] text-red-300">
+                                  <span className="flex items-center gap-1.5">
+                                    <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                                    <span>{newLessonVideoError}</span>
+                                  </span>
+                                </div>
+                              )}
+                            </div>
+                          )}
                         {editingLesson && (
                           <div className="pt-1 border-t border-portal-border/60 space-y-1.5">
                             <p className="text-[11px] font-semibold text-portal-secondary flex items-center gap-1">
@@ -1827,11 +2065,36 @@ export default function AdminCoursesPage() {
                           </div>
                         )}
                         <div className="flex items-center justify-end gap-2">
-                          <ActionButton variant="secondary" onClick={resetLessonForm}>
+                          <ActionButton
+                            variant="secondary"
+                            disabled={newLessonSaving}
+                            onClick={resetLessonForm}
+                          >
                             إلغاء
                           </ActionButton>
-                          <ActionButton variant="gold" onClick={() => void handleSaveLesson(mod.id)}>
-                            {editingLesson ? 'حفظ تعديل الدرس' : 'إضافة الدرس'}
+                          <ActionButton
+                            variant="gold"
+                            disabled={newLessonSaving}
+                            onClick={() => void handleSaveLesson(mod.id)}
+                          >
+                            {newLessonSaving ? (
+                              <span className="inline-flex items-center gap-1.5">
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                <span>{newLessonPhaseLabel || 'جارٍ الحفظ...'}</span>
+                              </span>
+                            ) : retryCreatedLesson && retryCreatedLesson.moduleId === mod.id ? (
+                              <span className="inline-flex items-center gap-1.5">
+                                <RotateCcw className="w-3.5 h-3.5" />
+                                <span>إعادة محاولة رفع الفيديو</span>
+                              </span>
+                            ) : editingLesson ? (
+                              'حفظ تعديل الدرس'
+                            ) : newLessonVideoFile &&
+                              (lessonType === 'ENCRYPTED_VIDEO' || lessonType === 'LIVE_REPLAY') ? (
+                              'إضافة الدرس ورفع الفيديو'
+                            ) : (
+                              'إضافة الدرس'
+                            )}
                           </ActionButton>
                         </div>
                       </div>

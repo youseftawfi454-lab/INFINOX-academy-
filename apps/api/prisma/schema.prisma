@@ -439,6 +439,7 @@ model User {
   updatedCmsSections         CmsSection[]
   updatedTierEntitlements    TierEntitlement[]           @relation("TierEntitlementUpdatedBy")
   notifications              Notification[]
+  pushSubscriptions          PushSubscription[]
   approvedInstructorContracts InstructorContract[]       @relation("ContractApproverUser")
   reviewedComplianceLogs     InstructorAttendanceLog[]   @relation("ComplianceReviewerUser")
   instructorRatingsGiven     InstructorRating[]          @relation("RatingStudentUser")
@@ -1492,4 +1493,22 @@ model TradingToolCalculationLog {
 
   @@index([userId, toolType, createdAt])
   @@map("trading_tool_calculation_logs")
+}
+
+// Additive Web Push device subscription storage (VAPID, one-way alerts only).
+model PushSubscription {
+  id         String    @id @default(uuid()) @db.Uuid
+  userId     String    @map("user_id") @db.Uuid
+  endpoint   String    @unique @db.VarChar(2048)
+  p256dh     String    @db.VarChar(256)
+  auth       String    @db.VarChar(128)
+  userAgent  String?   @map("user_agent") @db.VarChar(300)
+  createdAt  DateTime  @default(now()) @map("created_at")
+  updatedAt  DateTime  @updatedAt @map("updated_at")
+  lastUsedAt DateTime? @map("last_used_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("push_subscriptions")
 }

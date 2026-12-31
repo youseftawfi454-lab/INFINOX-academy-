@@ -1,7 +1,25 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { AccountTierCode, FxboAccountStatus, FxboAccountType } from '@prisma/client';
-import { IsDateString, IsEnum, IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
+import {
+  AccountTierCode,
+  FxboAccountStatus,
+  FxboAccountType,
+  TradingAccountSubtype,
+} from '@prisma/client';
+import { IsDateString, IsEnum, IsIn, IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
 import { PaginationQueryDto } from '../../../common/dto/pagination-query.dto';
+
+export const CLIENT_FXBO_TYPE_FILTER_VALUES = [
+  'NONE',
+  'DEMO',
+  'LIVE',
+  'VIP',
+  'STP',
+  'ECN',
+  'PAMM',
+  'SWAP_FREE',
+] as const;
+
+export type ClientFxboTypeFilterValue = (typeof CLIENT_FXBO_TYPE_FILTER_VALUES)[number];
 
 export class ListClientsQueryDto extends PaginationQueryDto {
   @ApiPropertyOptional({ enum: AccountTierCode })
@@ -14,10 +32,10 @@ export class ListClientsQueryDto extends PaginationQueryDto {
   @IsEnum(FxboAccountStatus)
   fxboStatus?: FxboAccountStatus;
 
-  @ApiPropertyOptional({ enum: FxboAccountType })
+  @ApiPropertyOptional({ enum: CLIENT_FXBO_TYPE_FILTER_VALUES })
   @IsOptional()
-  @IsEnum(FxboAccountType)
-  fxboType?: FxboAccountType;
+  @IsIn(CLIENT_FXBO_TYPE_FILTER_VALUES)
+  fxboType?: ClientFxboTypeFilterValue | FxboAccountType | TradingAccountSubtype;
 }
 
 export class OverrideClientTierDto {

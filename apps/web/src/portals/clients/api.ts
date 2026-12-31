@@ -544,6 +544,28 @@ export const clientsApi = {
       body: payload,
     }),
 
+  getPushPublicKey: () =>
+    clientHttpClient.request<{ configured: boolean; publicKey: string | null }>(
+      '/engagement/push/public-key',
+    ),
+
+  getPushStatus: () =>
+    clientHttpClient.request<{ configured: boolean; activeDevicesCount: number }>(
+      '/engagement/push/status',
+    ),
+
+  subscribePush: (payload: { endpoint: string; keys: { p256dh: string; auth: string } }) =>
+    clientHttpClient.request<{ subscribed: boolean }>('/engagement/push/subscribe', {
+      method: 'POST',
+      body: payload,
+    }),
+
+  unsubscribePush: (endpoint: string) =>
+    clientHttpClient.request<{ unsubscribed: boolean }>('/engagement/push/unsubscribe', {
+      method: 'POST',
+      body: { endpoint },
+    }),
+
   logoutAllClientSessions: () =>
     clientHttpClient.request<{ loggedOutAll: boolean; portalType: 'CLIENTS' }>(
       '/auth/portals/clients/logout-all',

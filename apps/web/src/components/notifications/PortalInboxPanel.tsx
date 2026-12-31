@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   AlertTriangle,
@@ -10,8 +10,13 @@ import {
   CheckCircle2,
   ClipboardCheck,
   Loader2,
+  RefreshCw,
 } from 'lucide-react';
 import { useLocale } from '@/lib/i18n/locale-context';
+import {
+  isSafeInternalActionPath,
+  normalizeNotificationsEnvelope,
+} from '@/lib/notifications/popup-dedupe';
 
 export interface PortalNotificationItem {
   id: string;
@@ -35,24 +40,31 @@ export interface PortalNotificationsResponse {
 interface PortalInboxPanelProps {
   compact?: boolean;
   viewAllHref?: string;
-  fetchNotifications: (filter: 'ALL' | 'UNREAD' | 'ACTION_REQUEST' | 'NOTIFICATION') => Promise<PortalNotificationsResponse>;
+  headerExtra?: React.ReactNode;
+  fetchNotifications: (
+    filter: 'ALL' | 'UNREAD' | 'ACTION_REQUEST' | 'NOTIFICATION',
+  ) => Promise<PortalNotificationsResponse>;
   markRead: (id: string) => Promise<unknown>;
   markAllRead: () => Promise<unknown>;
-}
-
-function isSafeInternalPath(path: string | null | undefined): path is string {
-  return Boolean(path && /^\/(?!\/)[a-zA-Z0-9/_-]{1,250}$/.test(path));
+  onUnreadCountChange?: (unreadCount: number) => void;
 }
 
 export function PortalInboxPanel({
   compact = false,
   viewAllHref,
+  headerExtra,
   fetchNotifications,
   markRead,
   markAllRead,
+  onUnreadCountChange,
 }: PortalInboxPanelProps) {
   const { locale, messages } = useLocale();
-  const t = (key: keyof typeof messages.inbox) => messages.inbox[key];
+  const inboxText = messages.inbox;
+  const loadErrorRef = useRef(inboxText.loadError);
+  useEffect(() => {
+    loadErrorRef.current = inboxText.loadError;
+  }, [inboxText.loadError]);
+
   const [filter, setFilter] = useState<'ALL' | 'UNREAD' | 'ACTION_REQUEST' | 'NOTIFICATION'>('ALL');
   const [items, setItems] = useState<PortalNotificationItem[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
@@ -62,30 +74,46 @@ export function PortalInboxPanel({
   const [busyId, setBusyId] = useState<string | null>(null);
   const [markingAll, setMarkingAll] = useState(false);
 
+  const requestIdRef = useRef(0);
+
   const load = useCallback(async () => {
+    const reqId = ++requestIdRef.current;
     setLoading(true);
     setError(null);
     try {
-      const res = await fetchNotifications(filter);
-      setItems(compact ? res.items.slice(0, 5) : res.items);
-      setUnreadCount(res.unreadCount ?? 0);
-      setPendingActionCount(res.pendingActionCount ?? 0);
+      const raw = await fetchNotifications(filter);
+      if (reqId !== requestIdRef.current) return;
+      const normalized = normalizeNotificationsEnvelope<PortalNotificationItem>(raw);
+      setItems(compact ? normalized.items.slice(0, 5) : normalized.items);
+      setUnreadCount(normalized.unreadCount);
+      setPendingActionCount(normalized.pendingActionCount);
+      onUnreadCountChange?.(normalized.unreadCount);
     } catch {
-      setError(t('loadError'));
+      if (reqId !== requestIdRef.current) return;
+      setError(loadErrorRef.current);
     } finally {
-      setLoading(false);
+      if (reqId === requestIdRef.current) {
+        setLoading(false);
+      }
     }
-  }, [compact, fetchNotifications, filter, t]);
+  }, [compact, fetchNotifications, filter, onUnreadCountChange]);
 
   useEffect(() => {
     void load();
+    return () => {
+      // Invalidate any in-flight request when unmounting or switching filters
+      requestIdRef.current += 1;
+    };
   }, [load]);
 
   const handleMarkRead = async (id: string) => {
     setBusyId(id);
+    setError(null);
     try {
       await markRead(id);
       await load();
+    } catch {
+      setError(loadErrorRef.current);
     } finally {
       setBusyId(null);
     }
@@ -93,19 +121,22 @@ export function PortalInboxPanel({
 
   const handleMarkAll = async () => {
     setMarkingAll(true);
+    setError(null);
     try {
       await markAllRead();
       await load();
+    } catch {
+      setError(loadErrorRef.current);
     } finally {
       setMarkingAll(false);
     }
   };
 
   const tabs: Array<{ key: 'ALL' | 'UNREAD' | 'ACTION_REQUEST' | 'NOTIFICATION'; label: string }> = [
-    { key: 'ALL', label: t('filterAll') },
-    { key: 'UNREAD', label: `${t('filterUnread')} (${unreadCount})` },
-    { key: 'ACTION_REQUEST', label: `${t('filterActions')} (${pendingActionCount})` },
-    { key: 'NOTIFICATION', label: t('filterNotifications') },
+    { key: 'ALL', label: inboxText.filterAll },
+    { key: 'UNREAD', label: `${inboxText.filterUnread} (${unreadCount})` },
+    { key: 'ACTION_REQUEST', label: `${inboxText.filterActions} (${pendingActionCount})` },
+    { key: 'NOTIFICATION', label: inboxText.filterNotifications },
   ];
 
   return (
@@ -116,12 +147,22 @@ export function PortalInboxPanel({
             <Bell className="h-5 w-5" />
           </span>
           <div>
-            <h2 className="text-lg font-extrabold text-[var(--infx-text-primary)]">{t('title')}</h2>
-            <p className="mt-0.5 text-xs text-[var(--infx-text-secondary)]">{t('subtitle')}</p>
+            <h2 className="text-lg font-extrabold text-[var(--infx-text-primary)]">{inboxText.title}</h2>
+            <p className="mt-0.5 text-xs text-[var(--infx-text-secondary)]">{inboxText.subtitle}</p>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => void load()}
+            disabled={loading}
+            title={locale === 'ar' ? 'تحديث' : 'Refresh'}
+            aria-label={locale === 'ar' ? 'تحديث' : 'Refresh'}
+            className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--infx-border-strong)] bg-[var(--infx-bg-elevated)] text-[var(--infx-text-secondary)] transition hover:border-[#F5C400]/50 hover:text-[var(--infx-text-primary)] disabled:opacity-60"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+          </button>
           {unreadCount > 0 && (
             <button
               type="button"
@@ -130,7 +171,7 @@ export function PortalInboxPanel({
               className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--infx-border-strong)] bg-[var(--infx-bg-elevated)] px-3 py-1.5 text-xs font-bold text-[var(--infx-text-primary)] transition hover:border-[#F5C400]/50 disabled:opacity-60"
             >
               {markingAll ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCheck className="h-3.5 w-3.5" />}
-              <span>{t('markAllRead')}</span>
+              <span>{inboxText.markAllRead}</span>
             </button>
           )}
           {compact && viewAllHref && (
@@ -138,12 +179,14 @@ export function PortalInboxPanel({
               href={viewAllHref}
               className="inline-flex items-center gap-1 rounded-xl border border-[#F5C400]/30 bg-[#F5C400]/10 px-3 py-1.5 text-xs font-bold text-[#F5C400] hover:bg-[#F5C400]/20"
             >
-              <span>{t('viewAll')}</span>
+              <span>{inboxText.viewAll}</span>
               <ArrowUpRight className="h-3.5 w-3.5" />
             </Link>
           )}
         </div>
       </div>
+
+      {headerExtra ? <div className="mt-4">{headerExtra}</div> : null}
 
       {!compact && (
         <div className="mt-4 flex flex-wrap gap-2">
@@ -165,22 +208,32 @@ export function PortalInboxPanel({
       )}
 
       {error && (
-        <div className="mt-4 flex items-center gap-2 rounded-2xl border border-red-500/35 bg-red-500/10 px-4 py-3 text-xs font-semibold text-red-400">
-          <AlertTriangle className="h-4 w-4 shrink-0" />
-          <span>{error}</span>
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-red-500/35 bg-red-500/10 px-4 py-3 text-xs font-semibold text-red-400">
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="h-4 w-4 shrink-0" />
+            <span>{error}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => void load()}
+            className="inline-flex items-center gap-1 rounded-lg border border-red-500/40 px-2.5 py-1 text-[11px] font-bold text-red-300 hover:bg-red-500/15"
+          >
+            <RefreshCw className="h-3 w-3" />
+            <span>{locale === 'ar' ? 'إعادة المحاولة' : 'Retry'}</span>
+          </button>
         </div>
       )}
 
       {loading ? (
         <div className="mt-6 flex items-center justify-center py-8 text-xs text-[var(--infx-text-muted)]">
           <Loader2 className="me-2 h-4 w-4 animate-spin text-[#F5C400]" />
-          <span>{t('loading')}</span>
+          <span>{inboxText.loading}</span>
         </div>
       ) : items.length === 0 ? (
         <div className="mt-5 rounded-2xl border border-dashed border-[var(--infx-border-subtle)] px-4 py-10 text-center">
           <Bell className="mx-auto h-7 w-7 text-[var(--infx-text-muted)]" />
-          <p className="mt-2 text-sm font-bold text-[var(--infx-text-primary)]">{t('emptyTitle')}</p>
-          <p className="mt-1 text-xs text-[var(--infx-text-muted)]">{t('emptyBody')}</p>
+          <p className="mt-2 text-sm font-bold text-[var(--infx-text-primary)]">{inboxText.emptyTitle}</p>
+          <p className="mt-1 text-xs text-[var(--infx-text-muted)]">{inboxText.emptyBody}</p>
         </div>
       ) : (
         <ul className="mt-5 grid gap-3">
@@ -216,10 +269,10 @@ export function PortalInboxPanel({
                       ) : (
                         <Bell className="h-3 w-3" />
                       )}
-                      {isAction ? t('badgeActionRequest') : t('badgeNotification')}
+                      {isAction ? inboxText.badgeActionRequest : inboxText.badgeNotification}
                     </span>
                     {unread && (
-                      <span className="h-2 w-2 rounded-full bg-[#FF6B00]" aria-label={t('unread')} />
+                      <span className="h-2 w-2 rounded-full bg-[#FF6B00]" aria-label={inboxText.unread} />
                     )}
                     <h3 className="text-sm font-extrabold text-[var(--infx-text-primary)]">{title}</h3>
                   </div>
@@ -234,12 +287,12 @@ export function PortalInboxPanel({
                 <p className="mt-2 text-xs leading-relaxed text-[var(--infx-text-secondary)]">{body}</p>
 
                 <div className="mt-3 flex flex-wrap items-center gap-2">
-                  {isAction && isSafeInternalPath(item.actionPath) && (
+                  {isAction && isSafeInternalActionPath(item.actionPath) && (
                     <Link
                       href={`/${locale}${item.actionPath}`}
                       className="inline-flex items-center gap-1 rounded-xl bg-[#F5C400] px-3 py-1.5 text-xs font-black text-black hover:bg-[#ffcf1a]"
                     >
-                      <span>{t('openAction')}</span>
+                      <span>{inboxText.openAction}</span>
                       <ArrowUpRight className="h-3.5 w-3.5" />
                     </Link>
                   )}
@@ -255,12 +308,12 @@ export function PortalInboxPanel({
                       ) : (
                         <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
                       )}
-                      <span>{t('markRead')}</span>
+                      <span>{inboxText.markRead}</span>
                     </button>
                   ) : (
                     <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-400">
                       <CheckCircle2 className="h-3.5 w-3.5" />
-                      <span>{t('read')}</span>
+                      <span>{inboxText.read}</span>
                     </span>
                   )}
                 </div>

@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import {
   Bell,
   ClipboardCheck,
@@ -13,8 +13,10 @@ import {
   UserCog,
   Users,
 } from 'lucide-react';
+import { NotificationPopUpListener } from '@/components/notifications/NotificationPopUpListener';
 import { useLocale, type SupportedLocale } from '@/lib/i18n/locale-context';
 import { PortalShellFrame, type PortalNavItem } from '@/portals/shared/PortalAuthCore';
+import { instructorsApi } from './api';
 import { useInstructorAuth } from './auth-context';
 
 export function InstructorShell({
@@ -26,6 +28,13 @@ export function InstructorShell({
 }) {
   const { messages } = useLocale();
   const auth = useInstructorAuth();
+  const [unreadCount, setUnreadCount] = useState(0);
+
+  const fetchUnread = useCallback(
+    () => instructorsApi.listNotifications({ filter: 'UNREAD', page: 1, limit: 20 }),
+    [],
+  );
+  const markNotificationRead = useCallback((id: string) => instructorsApi.markNotificationRead(id), []);
 
   const navItems: PortalNavItem[] = useMemo(
     () => [
@@ -38,6 +47,7 @@ export function InstructorShell({
         href: `/${locale}/instructors/notifications`,
         label: messages.inbox?.title || 'الإشعارات وطلبات الإجراء',
         icon: Bell,
+        badgeCount: unreadCount > 0 ? unreadCount : undefined,
       },
       {
         href: `/${locale}/instructors/courses`,
@@ -80,7 +90,7 @@ export function InstructorShell({
         icon: UserCog,
       },
     ],
-    [locale, messages],
+    [locale, messages, unreadCount],
   );
 
   return (
@@ -92,9 +102,21 @@ export function InstructorShell({
       navItems={navItems}
       auth={auth}
       mfaHref={`/${locale}/instructors/security`}
+      notificationsHref={`/${locale}/instructors/notifications`}
+      unreadCount={unreadCount}
       rootPath={`/${locale}/instructors`}
     >
       {children}
+      {auth.user?.id ? (
+        <NotificationPopUpListener
+          userId={auth.user.id}
+          locale={locale}
+          inboxHref={`/${locale}/instructors/notifications`}
+          fetchUnread={fetchUnread}
+          markRead={markNotificationRead}
+          onUnreadCountChange={setUnreadCount}
+        />
+      ) : null}
     </PortalShellFrame>
   );
 }

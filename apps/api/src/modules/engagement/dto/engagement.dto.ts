@@ -280,3 +280,118 @@ export class ListNotificationsQueryDto extends PaginationQueryDto {
   filter?: 'ALL' | 'UNREAD' | 'ACTION_REQUEST' | 'NOTIFICATION';
 }
 
+export class PushSubscribeKeysDto {
+  @ApiProperty({ maxLength: 256 })
+  @IsString()
+  @MinLength(40)
+  @MaxLength(256)
+  @Matches(/^[A-Za-z0-9_-]+={0,2}$/)
+  p256dh!: string;
+
+  @ApiProperty({ maxLength: 128 })
+  @IsString()
+  @MinLength(12)
+  @MaxLength(128)
+  @Matches(/^[A-Za-z0-9_-]+={0,2}$/)
+  auth!: string;
+}
+
+export class PushSubscribeDto {
+  @ApiProperty({ maxLength: 2048 })
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @MinLength(12)
+  @MaxLength(2048)
+  endpoint!: string;
+
+  @ApiProperty({ type: PushSubscribeKeysDto })
+  keys!: PushSubscribeKeysDto;
+}
+
+export class PushUnsubscribeDto {
+  @ApiProperty({ maxLength: 2048 })
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @MinLength(12)
+  @MaxLength(2048)
+  endpoint!: string;
+}
+
+export class BroadcastAudienceDto {
+  @ApiProperty({ enum: ['SINGLE', 'ALL_STUDENTS', 'BY_TIER', 'BY_COURSE', 'ALL_INSTRUCTORS'] })
+  @IsIn(['SINGLE', 'ALL_STUDENTS', 'BY_TIER', 'BY_COURSE', 'ALL_INSTRUCTORS'])
+  audience!: 'SINGLE' | 'ALL_STUDENTS' | 'BY_TIER' | 'BY_COURSE' | 'ALL_INSTRUCTORS';
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsUUID('4')
+  userId?: string;
+
+  @ApiPropertyOptional({ enum: AccountTierCode })
+  @IsOptional()
+  @IsEnum(AccountTierCode)
+  tierCode?: AccountTierCode;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsUUID('4')
+  courseId?: string;
+}
+
+export class BroadcastNotificationDto extends BroadcastAudienceDto {
+  @ApiProperty({ enum: ['NOTIFICATION', 'ACTION_REQUEST'] })
+  @IsIn(['NOTIFICATION', 'ACTION_REQUEST'])
+  kind!: 'NOTIFICATION' | 'ACTION_REQUEST';
+
+  @ApiPropertyOptional({ enum: NotificationType, default: NotificationType.ANNOUNCEMENT })
+  @IsOptional()
+  @IsEnum(NotificationType)
+  type?: NotificationType;
+
+  @ApiProperty({ minLength: 2, maxLength: 200 })
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @MinLength(2)
+  @MaxLength(200)
+  titleAr!: string;
+
+  @ApiProperty({ minLength: 2, maxLength: 200 })
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @MinLength(2)
+  @MaxLength(200)
+  titleEn!: string;
+
+  @ApiProperty({ minLength: 3, maxLength: 2000 })
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @MinLength(3)
+  @MaxLength(2000)
+  bodyAr!: string;
+
+  @ApiProperty({ minLength: 3, maxLength: 2000 })
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @MinLength(3)
+  @MaxLength(2000)
+  bodyEn!: string;
+
+  @ApiPropertyOptional({ nullable: true })
+  @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() || null : value))
+  @IsString()
+  @MaxLength(255)
+  @Matches(/^\/(?!\/)[a-zA-Z0-9/_-]{1,250}$/, {
+    message: 'actionPath must be a safe relative internal path starting with a single /.',
+  })
+  actionPath?: string | null;
+
+  @ApiPropertyOptional({ default: true })
+  @IsOptional()
+  @IsBoolean()
+  sendPush?: boolean;
+}
+
+export class ListBroadcastHistoryQueryDto extends PaginationQueryDto {}
+
+

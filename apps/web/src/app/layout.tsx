@@ -46,6 +46,7 @@ export const viewport: Viewport = {
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
+  manifest: '/manifest.webmanifest',
   title: {
     default: 'أكاديمية INFINOX التعليمية | INFINOX Trading Academy',
     template: '%s | أكاديمية INFINOX التعليمية',

@@ -2,6 +2,7 @@ import { Injectable, Optional } from '@nestjs/common';
 import {
   BookingStatus,
   KycStatus,
+  PublishStatus,
   QuizAttemptStatus,
   ReviewStatus,
   TicketStatus,
@@ -18,10 +19,18 @@ export class AdminAnalyticsService {
 
   async getOverview() {
     const now = new Date();
+    const sevenDaysAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+    const thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+
     const [
       totalStudents,
+      active7d,
+      active30d,
       totalEnrollments,
       completedEnrollments,
+      totalCompletedLessons,
+      publishedCourses,
+      totalLessonsReady,
       totalAttempts,
       passedAttempts,
       pendingEssayReviews,
@@ -36,11 +45,21 @@ export class AdminAnalyticsService {
       openSupportTickets,
       ratingAggregate,
       latestBackupJob,
+      topCoursesRaw,
       fxboDualStatus,
     ] = await Promise.all([
       this.prisma.user.count({ where: { role: { code: 'STUDENT' } } }),
+      this.prisma.user.count({
+        where: { role: { code: 'STUDENT' }, lastLoginAt: { gte: sevenDaysAgo } },
+      }),
+      this.prisma.user.count({
+        where: { role: { code: 'STUDENT' }, lastLoginAt: { gte: thirtyDaysAgo } },
+      }),
       this.prisma.enrollment.count(),
       this.prisma.enrollment.count({ where: { completedAt: { not: null } } }),
+      this.prisma.lessonProgress.count({ where: { isCompleted: true } }),
+      this.prisma.course.count({ where: { publishStatus: PublishStatus.PUBLISHED } }),
+      this.prisma.lesson.count({ where: { publishStatus: PublishStatus.PUBLISHED } }),
       this.prisma.quizAttempt.count({ where: { status: QuizAttemptStatus.SUBMITTED } }),
       this.prisma.quizAttempt.count({ where: { status: QuizAttemptStatus.SUBMITTED, passed: true } }),
       this.prisma.quizAttempt.count({
@@ -92,6 +111,18 @@ export class AdminAnalyticsService {
           finishedAt: true,
         },
       }),
+      this.prisma.course.findMany({
+        take: 5,
+        orderBy: { enrollments: { _count: 'desc' } },
+        select: {
+          id: true,
+          slug: true,
+          titleAr: true,
+          titleEn: true,
+          publishStatus: true,
+          _count: { select: { enrollments: true, certificates: true } },
+        },
+      }),
       this.fxboService ? this.fxboService.getAdminStatus() : Promise.resolve(null),
     ]);
 
@@ -116,6 +147,8 @@ export class AdminAnalyticsService {
     return {
       students: {
         total: totalStudents,
+        active7d,
+        active30d,
         byTier: tierGroups.map((tier) => ({
           tierCode: tier.code,
           nameAr: tier.nameAr,
@@ -126,10 +159,22 @@ export class AdminAnalyticsService {
       learning: {
         totalEnrollments,
         completedEnrollments,
+        totalCompletedLessons,
+        publishedCourses,
+        totalLessonsReady,
         courseCompletionRate,
         quizAttemptsSubmitted: totalAttempts,
         pendingEssayReviews,
         quizPassRate,
+        topCourses: topCoursesRaw.map((c) => ({
+          id: c.id,
+          slug: c.slug,
+          titleAr: c.titleAr,
+          titleEn: c.titleEn,
+          publishStatus: c.publishStatus,
+          enrollmentsCount: c._count.enrollments,
+          certificatesCount: c._count.certificates,
+        })),
       },
       certificates: {
         issued: totalCertificatesIssued,

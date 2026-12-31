@@ -31,9 +31,39 @@ export type BackupStatusCode = 'QUEUED' | 'RUNNING' | 'SUCCEEDED' | 'FAILED';
 export type TicketPriorityCode = 'LOW' | 'MEDIUM' | 'HIGH' | 'URGENT';
 export type TicketStatusCode = 'OPEN' | 'IN_PROGRESS' | 'WAITING_USER' | 'RESOLVED' | 'CLOSED';
 
+export interface AdminUserAcademicSummary {
+  enrolledCoursesCount: number;
+  completedLessonsCount: number;
+  totalEnrolledLessonsCount: number;
+  overallProgressPercent: number;
+  certificatesCount: number;
+  quizAttemptsCount: number;
+  liveBookingsCount: number;
+  instructorCoursesCount?: number;
+  instructorStudentsCount?: number;
+}
+
+export interface AdminTopCourseRecord {
+  id: string;
+  slug: string;
+  titleAr: string;
+  titleEn: string;
+  publishStatus: PublishStatusCode;
+  enrollmentsCount: number;
+  certificatesCount: number;
+}
+
 export type AdminExtendedAnalyticsOverview = AdminAnalyticsOverview & {
+  students: AdminAnalyticsOverview['students'] & {
+    active7d?: number;
+    active30d?: number;
+  };
   learning: AdminAnalyticsOverview['learning'] & {
     pendingEssayReviews?: number;
+    totalCompletedLessons?: number;
+    publishedCourses?: number;
+    totalLessonsReady?: number;
+    topCourses?: AdminTopCourseRecord[];
   };
   kycSummary?: Record<KycStatusCode, number>;
   support?: {
@@ -56,6 +86,46 @@ export type AdminExtendedAnalyticsOverview = AdminAnalyticsOverview & {
     } | null;
   };
   fxboDualStatus?: FxboDualStatusRecord | null;
+};
+
+export interface AdminPushStatsResponse {
+  configured: boolean;
+  unavailableReason: 'missing_env' | 'missing_dependency' | null;
+  totalSubscriptions: number;
+}
+
+export interface AdminBroadcastAudiencePayload {
+  audience: 'SINGLE' | 'ALL_STUDENTS' | 'BY_TIER' | 'BY_COURSE' | 'ALL_INSTRUCTORS';
+  userId?: string;
+  tierCode?: 'GUEST' | AccountTierCode;
+  courseId?: string;
+}
+
+export interface AdminBroadcastHistoryItem {
+  id: string;
+  action: string;
+  actorRoleCode: string | null;
+  entityId: string | null;
+  severity: string;
+  metadataJson: Record<string, unknown> | null;
+  createdAt: string;
+  actor?: {
+    id: string;
+    fullName: string;
+    academyId: string;
+  } | null;
+}
+
+export type AdminUserExtendedRecord = UserProfileRecord & {
+  tierSource?: string | null;
+  fxboLink?: {
+    fxboClientId?: string | null;
+    accountType?: string;
+    tradingAccountType?: TradingAccountSubtype;
+    accountStatus?: string;
+    lastSyncedAt?: string | null;
+  } | null;
+  academicSummary?: AdminUserAcademicSummary;
 };
 
 export interface FxboAdapterStatusSnapshot {
@@ -127,6 +197,7 @@ export interface AdminClientExtendedRecord extends Omit<ClientRecord, 'email' | 
     sessionBookings: number;
     quizAttempts: number;
   };
+  academicSummary?: AdminUserAcademicSummary;
 }
 
 export interface AdminKycRecord {

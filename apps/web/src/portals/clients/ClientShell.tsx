@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   Award,
   Bell,
@@ -19,6 +19,7 @@ import {
   Star,
   Trophy,
 } from 'lucide-react';
+import { NotificationPopUpListener } from '@/components/notifications/NotificationPopUpListener';
 import { PortalShellFrame, type PortalNavItem } from '@/portals/shared/PortalAuthCore';
 import type { SupportedLocale } from '@/lib/i18n/locale-context';
 import { clientsApi } from './api';
@@ -34,6 +35,13 @@ export function ClientShell({
   const auth = useClientAuth();
   const isAr = locale === 'ar';
   const [announcementsCount, setAnnouncementsCount] = useState(0);
+  const [unreadCount, setUnreadCount] = useState(0);
+
+  const fetchUnread = useCallback(
+    () => clientsApi.listNotifications({ filter: 'UNREAD', page: 1, limit: 20 }),
+    [],
+  );
+  const markNotificationRead = useCallback((id: string) => clientsApi.markNotificationRead(id), []);
 
   useEffect(() => {
     let active = true;
@@ -66,6 +74,7 @@ export function ClientShell({
       href: `${base}/notifications`,
       label: isAr ? 'الإشعارات وطلبات الإجراء' : 'Inbox & Actions',
       icon: Bell,
+      badgeCount: unreadCount > 0 ? unreadCount : undefined,
     },
     {
       href: `${base}/courses`,
@@ -148,9 +157,21 @@ export function ClientShell({
       navItems={navItems}
       auth={auth}
       mfaHref={`${base}/settings`}
+      notificationsHref={`${base}/notifications`}
+      unreadCount={unreadCount}
       rootPath={base}
     >
       {children}
+      {auth.user?.id ? (
+        <NotificationPopUpListener
+          userId={auth.user.id}
+          locale={locale}
+          inboxHref={`${base}/notifications`}
+          fetchUnread={fetchUnread}
+          markRead={markNotificationRead}
+          onUnreadCountChange={setUnreadCount}
+        />
+      ) : null}
     </PortalShellFrame>
   );
 }

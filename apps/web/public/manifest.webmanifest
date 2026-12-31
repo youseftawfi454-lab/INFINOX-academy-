@@ -1,0 +1,19 @@
+{
+  "name": "أكاديمية INFINOX التعليمية",
+  "short_name": "INFINOX Academy",
+  "description": "منصة التعليم والتدريب لمتداولي INFINOX مع تنبيهات فورية وحماية متقدمة للمحتوى.",
+  "start_url": "/ar/clients",
+  "display": "standalone",
+  "background_color": "#000000",
+  "theme_color": "#000000",
+  "dir": "rtl",
+  "lang": "ar",
+  "icons": [
+    {
+      "src": "/images/infinox-q-hero.webp",
+      "sizes": "512x512",
+      "type": "image/webp",
+      "purpose": "any"
+    }
+  ]
+}

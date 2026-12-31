@@ -14,14 +14,24 @@ import { PrismaService } from '../../common/prisma/prisma.service';
 import type { AuthenticatedUser } from '../auth/interfaces/auth-user.interface';
 import type {
   AdminAdjustLoyaltyDto,
+  BroadcastAudienceDto,
+  BroadcastNotificationDto,
   CreateAnnouncementDto,
   CreateDirectNotificationDto,
   ListAnnouncementsQueryDto,
+  ListBroadcastHistoryQueryDto,
   ListLoyaltyLedgerQueryDto,
   ListNotificationsQueryDto,
+  PushSubscribeDto,
   UpdateAnnouncementDto,
   UpdateLoyaltySettingDto,
 } from './dto/engagement.dto';
+import {
+  isAllowedPushEndpoint,
+  isValidPushKey,
+  PUSH_SECURITY_CONSTANTS,
+} from './push-security';
+import { WebPushService } from './web-push.service';
 
 export interface AwardLoyaltyPointsInput {
   userId: string;
@@ -50,6 +60,7 @@ export class EngagementService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly auditLog: AuditLogService,
+    private readonly webPush: WebPushService,
   ) {}
 
   // ============================================================================
@@ -618,6 +629,366 @@ export class EngagementService {
     return {
       ...created,
       kind: created.actionPath ? 'ACTION_REQUEST' : 'NOTIFICATION',
+    };
+  }
+
+  // ============================================================================
+  // WEB PUSH SUBSCRIPTIONS (ONE-WAY, STRICT SSRF & OWNERSHIP GUARDS)
+  // ============================================================================
+
+  getPushPublicKey() {
+    return this.webPush.getPublicKeyInfo();
+  }
+
+  async getMyPushStatus(actor: AuthenticatedUser) {
+    const keyInfo = this.webPush.getPublicKeyInfo();
+    const activeDevicesCount = await this.prisma.pushSubscription.count({
+      where: { userId: actor.userId },
+    });
+    return {
+      configured: keyInfo.configured,
+      activeDevicesCount,
+    };
+  }
+
+  async subscribePush(dto: PushSubscribeDto, actor: AuthenticatedUser, userAgent?: string) {
+    const endpoint = dto.endpoint.trim();
+    if (!isAllowedPushEndpoint(endpoint)) {
+      throw new AppException({
+        code: 'PUSH_ENDPOINT_REJECTED',
+        title: 'Invalid Push Endpoint',
+        detail: 'Push subscription endpoint must use HTTPS on a supported push provider.',
+        status: HttpStatus.BAD_REQUEST,
+      });
+    }
+
+    if (
+      !isValidPushKey(
+        dto.keys?.p256dh,
+        PUSH_SECURITY_CONSTANTS.P256DH_MIN_LEN,
+        PUSH_SECURITY_CONSTANTS.P256DH_MAX_LEN,
+      ) ||
+      !isValidPushKey(
+        dto.keys?.auth,
+        PUSH_SECURITY_CONSTANTS.AUTH_MIN_LEN,
+        PUSH_SECURITY_CONSTANTS.AUTH_MAX_LEN,
+      )
+    ) {
+      throw new AppException({
+        code: 'PUSH_KEYS_INVALID',
+        title: 'Invalid Push Keys',
+        detail: 'Push subscription cryptographic keys are invalid.',
+        status: HttpStatus.BAD_REQUEST,
+      });
+    }
+
+    const existing = await this.prisma.pushSubscription.findUnique({
+      where: { endpoint },
+      select: { id: true, userId: true },
+    });
+
+    // Prevent hijacking another user's push subscription endpoint
+    if (existing && existing.userId !== actor.userId) {
+      throw new ForbiddenException('Push endpoint is already registered to another account.');
+    }
+
+    const safeUserAgent = userAgent ? userAgent.slice(0, 300) : null;
+
+    if (existing) {
+      await this.prisma.pushSubscription.update({
+        where: { id: existing.id },
+        data: {
+          p256dh: dto.keys.p256dh.trim(),
+          auth: dto.keys.auth.trim(),
+          userAgent: safeUserAgent,
+          lastUsedAt: new Date(),
+        },
+      });
+      return { subscribed: true, updated: true };
+    }
+
+    const currentCount = await this.prisma.pushSubscription.count({
+      where: { userId: actor.userId },
+    });
+    if (currentCount >= PUSH_SECURITY_CONSTANTS.MAX_DEVICES_PER_USER) {
+      // Remove oldest subscription for this user to keep device list strictly capped
+      const oldest = await this.prisma.pushSubscription.findFirst({
+        where: { userId: actor.userId },
+        orderBy: { createdAt: 'asc' },
+        select: { id: true },
+      });
+      if (oldest) {
+        await this.prisma.pushSubscription.delete({ where: { id: oldest.id } });
+      }
+    }
+
+    await this.prisma.pushSubscription.create({
+      data: {
+        userId: actor.userId,
+        endpoint,
+        p256dh: dto.keys.p256dh.trim(),
+        auth: dto.keys.auth.trim(),
+        userAgent: safeUserAgent,
+        lastUsedAt: new Date(),
+      },
+    });
+
+    return { subscribed: true, updated: false };
+  }
+
+  async unsubscribePush(endpoint: string, actor: AuthenticatedUser) {
+    const trimmed = endpoint.trim();
+    const deleted = await this.prisma.pushSubscription.deleteMany({
+      where: { userId: actor.userId, endpoint: trimmed },
+    });
+    return { unsubscribed: true, removedCount: deleted.count };
+  }
+
+  async getAdminPushStats() {
+    return this.webPush.getStats();
+  }
+
+  // ============================================================================
+  // ADMIN ONE-WAY BROADCASTS (SINGLE / ALL_STUDENTS / BY_TIER / BY_COURSE / ALL_INSTRUCTORS)
+  // ============================================================================
+
+  private async resolveBroadcastRecipientIds(
+    dto: BroadcastAudienceDto,
+    actor: AuthenticatedUser,
+  ): Promise<{ userIds: string[]; targetRoleHint: 'STUDENT' | 'INSTRUCTOR' | 'MIXED' }> {
+    if (dto.audience === 'SINGLE') {
+      if (!dto.userId) {
+        throw new AppException({
+          code: 'BROADCAST_TARGET_REQUIRED',
+          title: 'Target User Required',
+          detail: 'userId is required for SINGLE audience.',
+          status: HttpStatus.BAD_REQUEST,
+        });
+      }
+      const target = await this.prisma.user.findUnique({
+        where: { id: dto.userId },
+        select: { id: true, status: true, role: { select: { code: true } } },
+      });
+      if (!target) {
+        throw new AppException({
+          code: 'USER_NOT_FOUND',
+          title: 'User Not Found',
+          detail: 'Target user does not exist.',
+          status: HttpStatus.NOT_FOUND,
+        });
+      }
+      if (target.role.code === 'SUPER_ADMIN' && actor.roleCode !== 'SUPER_ADMIN') {
+        throw new ForbiddenException('Only SUPER_ADMIN can send direct notifications to a SUPER_ADMIN.');
+      }
+      return {
+        userIds: [target.id],
+        targetRoleHint: target.role.code === 'INSTRUCTOR' ? 'INSTRUCTOR' : 'STUDENT',
+      };
+    }
+
+    if (dto.audience === 'ALL_STUDENTS') {
+      const users = await this.prisma.user.findMany({
+        where: { role: { code: 'STUDENT' }, status: 'ACTIVE' },
+        select: { id: true },
+      });
+      return { userIds: users.map((u) => u.id), targetRoleHint: 'STUDENT' };
+    }
+
+    if (dto.audience === 'ALL_INSTRUCTORS') {
+      const users = await this.prisma.user.findMany({
+        where: { role: { code: 'INSTRUCTOR' }, status: 'ACTIVE' },
+        select: { id: true },
+      });
+      return { userIds: users.map((u) => u.id), targetRoleHint: 'INSTRUCTOR' };
+    }
+
+    if (dto.audience === 'BY_TIER') {
+      if (!dto.tierCode) {
+        throw new AppException({
+          code: 'BROADCAST_TIER_REQUIRED',
+          title: 'Account Tier Required',
+          detail: 'tierCode is required for BY_TIER audience.',
+          status: HttpStatus.BAD_REQUEST,
+        });
+      }
+      const users = await this.prisma.user.findMany({
+        where: {
+          role: { code: 'STUDENT' },
+          status: 'ACTIVE',
+          accountTier: { code: dto.tierCode },
+        },
+        select: { id: true },
+      });
+      return { userIds: users.map((u) => u.id), targetRoleHint: 'STUDENT' };
+    }
+
+    // BY_COURSE
+    if (!dto.courseId) {
+      throw new AppException({
+        code: 'BROADCAST_COURSE_REQUIRED',
+        title: 'Course Required',
+        detail: 'courseId is required for BY_COURSE audience.',
+        status: HttpStatus.BAD_REQUEST,
+      });
+    }
+    const enrollments = await this.prisma.enrollment.findMany({
+      where: {
+        courseId: dto.courseId,
+        user: { status: 'ACTIVE' },
+      },
+      select: { userId: true },
+    });
+    return {
+      userIds: Array.from(new Set(enrollments.map((e) => e.userId))),
+      targetRoleHint: 'STUDENT',
+    };
+  }
+
+  async previewBroadcastCount(dto: BroadcastAudienceDto, actor: AuthenticatedUser) {
+    const { userIds } = await this.resolveBroadcastRecipientIds(dto, actor);
+    const pushSubscribedDevices =
+      userIds.length > 0
+        ? await this.prisma.pushSubscription.count({
+            where: { userId: { in: userIds } },
+          })
+        : 0;
+    return {
+      recipientsCount: userIds.length,
+      pushSubscribedDevices,
+      pushConfigured: this.webPush.getPublicKeyInfo().configured,
+    };
+  }
+
+  async broadcastNotification(dto: BroadcastNotificationDto, actor: AuthenticatedUser) {
+    const { userIds, targetRoleHint } = await this.resolveBroadcastRecipientIds(dto, actor);
+    if (userIds.length === 0) {
+      throw new AppException({
+        code: 'BROADCAST_EMPTY_AUDIENCE',
+        title: 'No Recipients',
+        detail: 'No active users match the selected audience.',
+        status: HttpStatus.BAD_REQUEST,
+      });
+    }
+
+    const defaultActionPath =
+      targetRoleHint === 'INSTRUCTOR' ? '/instructors/notifications' : '/clients/notifications';
+    const resolvedActionPath =
+      dto.kind === 'ACTION_REQUEST' ? dto.actionPath || defaultActionPath : null;
+    const notifType = dto.type ?? NotificationType.ANNOUNCEMENT;
+
+    const CHUNK_SIZE = 500;
+    let insertedCount = 0;
+    for (let i = 0; i < userIds.length; i += CHUNK_SIZE) {
+      const slice = userIds.slice(i, i + CHUNK_SIZE);
+      const result = await this.prisma.notification.createMany({
+        data: slice.map((userId) => ({
+          userId,
+          type: notifType,
+          titleAr: dto.titleAr,
+          titleEn: dto.titleEn,
+          bodyAr: dto.bodyAr,
+          bodyEn: dto.bodyEn,
+          actionPath: resolvedActionPath,
+        })),
+      });
+      insertedCount += result.count;
+    }
+
+    const auditAction =
+      dto.audience === 'SINGLE'
+        ? 'ADMIN_NOTIFICATION_SENT'
+        : 'ADMIN_NOTIFICATION_BROADCAST';
+
+    const pushRequested = dto.sendPush !== false;
+    const pushPath = resolvedActionPath
+      ? `/ar${resolvedActionPath}`
+      : targetRoleHint === 'INSTRUCTOR'
+        ? '/ar/instructors/notifications'
+        : '/ar/clients/notifications';
+
+    // Dispatch push asynchronously without blocking the HTTP response
+    if (pushRequested) {
+      void this.webPush
+        .sendToUsers(userIds, {
+          title: dto.titleAr,
+          body: dto.bodyAr,
+          actionPath: pushPath,
+          tag: `infx-${dto.audience.toLowerCase()}-${Date.now()}`,
+        })
+        .catch(() => undefined);
+    }
+
+    await this.auditLog.record({
+      actorId: actor.userId,
+      actorRoleCode: actor.roleCode,
+      action: auditAction,
+      entityType: 'notification_broadcast',
+      entityId: dto.userId ?? dto.courseId ?? dto.tierCode ?? dto.audience,
+      severity: dto.audience === 'SINGLE' ? SecuritySeverity.MEDIUM : SecuritySeverity.HIGH,
+      metadata: {
+        audience: dto.audience,
+        kind: dto.kind,
+        type: notifType,
+        tierCode: dto.tierCode ?? null,
+        courseId: dto.courseId ?? null,
+        targetUserId: dto.userId ?? null,
+        recipientsCount: insertedCount,
+        sendPush: pushRequested,
+        titleAr: dto.titleAr.slice(0, 120),
+        titleEn: dto.titleEn.slice(0, 120),
+        hasActionPath: Boolean(resolvedActionPath),
+      },
+    });
+
+    return {
+      sentCount: insertedCount,
+      audience: dto.audience,
+      pushQueued: pushRequested && this.webPush.getPublicKeyInfo().configured,
+    };
+  }
+
+  async listBroadcastHistory(query: ListBroadcastHistoryQueryDto) {
+    const where: Prisma.AuditLogWhereInput = {
+      action: {
+        in: [
+          'ADMIN_NOTIFICATION_BROADCAST',
+          'ADMIN_NOTIFICATION_SENT',
+          'NOTIFICATION_SENT',
+          'ACTION_REQUEST_SENT',
+        ],
+      },
+    };
+    const skip = (query.page - 1) * query.limit;
+
+    const [items, total] = await this.prisma.$transaction([
+      this.prisma.auditLog.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+        skip,
+        take: query.limit,
+        select: {
+          id: true,
+          action: true,
+          actorRoleCode: true,
+          entityId: true,
+          severity: true,
+          metadataJson: true,
+          createdAt: true,
+          actor: {
+            select: {
+              id: true,
+              fullName: true,
+              academyId: true,
+            },
+          },
+        },
+      }),
+      this.prisma.auditLog.count({ where }),
+    ]);
+
+    return {
+      items,
+      meta: buildPaginatedMeta(total, query.page, query.limit),
     };
   }
 

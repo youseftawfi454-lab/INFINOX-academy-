@@ -293,6 +293,28 @@ export const instructorsApi = {
       body: { code },
     }),
 
+  getPushPublicKey: () =>
+    instructorHttpClient.request<{ configured: boolean; publicKey: string | null }>(
+      '/engagement/push/public-key',
+    ),
+
+  getPushStatus: () =>
+    instructorHttpClient.request<{ configured: boolean; activeDevicesCount: number }>(
+      '/engagement/push/status',
+    ),
+
+  subscribePush: (payload: { endpoint: string; keys: { p256dh: string; auth: string } }) =>
+    instructorHttpClient.request<{ subscribed: boolean }>('/engagement/push/subscribe', {
+      method: 'POST',
+      body: payload,
+    }),
+
+  unsubscribePush: (endpoint: string) =>
+    instructorHttpClient.request<{ unsubscribed: boolean }>('/engagement/push/unsubscribe', {
+      method: 'POST',
+      body: { endpoint },
+    }),
+
   disable2fa: (code: string) =>
     instructorHttpClient.request<{
       disabled: boolean;

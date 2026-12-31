@@ -297,6 +297,18 @@ export function getFriendlyErrorCopy(params: {
       };
     }
 
+    if (code === 'FXBO_LINK_NOT_FOUND') {
+      return {
+        title: isAr ? 'الحساب غير مرتبط بـ FXBackOffice' : 'Account not linked to FXBackOffice',
+        detail: isAr
+          ? 'هذا العميل غير مرتبط بحساب FXBO حاليًا، لذلك لا يمكن تنفيذ المزامنة.'
+          : 'This client does not have an FXBackOffice link yet, so sync cannot run.',
+        showLoginCta: false,
+        isRateLimited: false,
+        fieldErrors: [],
+      };
+    }
+
     if (error.status === 404) {
       return {
         title: isAr ? 'المحتوى غير موجود' : 'Content not found',

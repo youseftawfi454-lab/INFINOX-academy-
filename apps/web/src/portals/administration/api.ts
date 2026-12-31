@@ -4,14 +4,18 @@ import type {
   AccountTierCode,
   AccountTierRecord,
   AdminAnnouncementRecord,
+  AdminBroadcastAudiencePayload,
+  AdminBroadcastHistoryItem,
   AdminClientExtendedRecord,
   AdminDirectNotificationRecord,
   AdminExtendedAnalyticsOverview,
   AdminInstructorRecord,
   AdminKycRecord,
   AdminLoyaltySettingsRecord,
+  AdminPushStatsResponse,
   AdminReviewsBundle,
   AdminSupportTicketRecord,
+  AdminUserExtendedRecord,
   AdminUserOverviewRecord,
   AuditLogRecord,
   BackupJobRecord,
@@ -65,14 +69,18 @@ export const administrationApi = {
     search?: string;
     roleCode?: string;
     status?: UserStatusCode | '';
+    accountTierCode?: 'GUEST' | AccountTierCode | '';
+    activity?: 'active_7d' | 'inactive_30d' | 'never_logged_in' | '';
   }) =>
-    adminHttpClient.request<PaginatedResponse<UserProfileRecord>>(
+    adminHttpClient.request<PaginatedResponse<AdminUserExtendedRecord>>(
       `/users${qs({
         page: query.page ?? 1,
         limit: query.limit ?? 20,
         search: query.search,
         roleCode: query.roleCode,
         status: query.status || undefined,
+        accountTierCode: query.accountTierCode || undefined,
+        activity: query.activity || undefined,
       })}`,
     ),
 
@@ -153,6 +161,44 @@ export const administrationApi = {
   listUserNotifications: (userId: string) =>
     adminHttpClient.request<{ items: AdminDirectNotificationRecord[] }>(
       `/engagement/admin/notifications/user/${encodeURIComponent(userId)}`,
+    ),
+
+  getAdminPushStats: () =>
+    adminHttpClient.request<AdminPushStatsResponse>('/engagement/admin/notifications/push-stats'),
+
+  previewBroadcastCount: (payload: AdminBroadcastAudiencePayload) =>
+    adminHttpClient.request<{
+      recipientsCount: number;
+      pushSubscribedDevices: number;
+      pushConfigured: boolean;
+    }>('/engagement/admin/notifications/preview-count', {
+      method: 'POST',
+      body: payload,
+    }),
+
+  broadcastNotification: (
+    payload: AdminBroadcastAudiencePayload & {
+      kind: 'NOTIFICATION' | 'ACTION_REQUEST';
+      type?: string;
+      titleAr: string;
+      titleEn: string;
+      bodyAr: string;
+      bodyEn: string;
+      actionPath?: string | null;
+      sendPush?: boolean;
+    },
+  ) =>
+    adminHttpClient.request<{ sentCount: number; audience: string; pushQueued: boolean }>(
+      '/engagement/admin/notifications/broadcast',
+      {
+        method: 'POST',
+        body: payload,
+      },
+    ),
+
+  listBroadcastHistory: (page = 1, limit = 20) =>
+    adminHttpClient.request<PaginatedResponse<AdminBroadcastHistoryItem>>(
+      `/engagement/admin/notifications/history${qs({ page, limit })}`,
     ),
 
   changeOwnPassword: (payload: { currentPassword: string; newPassword: string }) =>

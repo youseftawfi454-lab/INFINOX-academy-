@@ -179,6 +179,17 @@ export class UsersService {
     const where: Prisma.UserWhereInput = {};
     if (query.status) where.status = query.status;
     if (query.roleCode) where.role = { code: query.roleCode };
+    if (query.accountTierCode) where.accountTier = { code: query.accountTierCode };
+    if (query.activity === 'active_7d') {
+      const since = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+      where.lastLoginAt = { gte: since };
+    } else if (query.activity === 'inactive_30d') {
+      const before = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+      where.lastLoginAt = { lt: before };
+    } else if (query.activity === 'never_logged_in') {
+      where.lastLoginAt = null;
+    }
+
     if (query.search) {
       where.OR = [
         { fullName: { contains: query.search, mode: 'insensitive' } },
@@ -194,7 +205,29 @@ export class UsersService {
     const [items, total] = await this.prisma.$transaction([
       this.prisma.user.findMany({
         where,
-        select: SAFE_USER_SELECT,
+        select: {
+          ...SAFE_USER_SELECT,
+          fxboLink: {
+            select: {
+              fxboClientId: true,
+              accountType: true,
+              tradingAccountType: true,
+              accountStatus: true,
+              lastSyncedAt: true,
+            },
+          },
+          instructorProfile: {
+            select: { id: true },
+          },
+          _count: {
+            select: {
+              enrollments: true,
+              certificates: true,
+              quizAttempts: true,
+              sessionBookings: true,
+            },
+          },
+        },
         orderBy,
         skip,
         take: query.limit,
@@ -202,8 +235,103 @@ export class UsersService {
       this.prisma.user.count({ where }),
     ]);
 
+    const userIds = items.map((u) => u.id);
+    const instructorIds = items
+      .map((u) => u.instructorProfile?.id)
+      .filter((id): id is string => Boolean(id));
+
+    const [completedLessonGroups, enrollmentRows, instructorCourses] =
+      userIds.length > 0
+        ? await Promise.all([
+            this.prisma.lessonProgress.groupBy({
+              by: ['userId'],
+              where: { userId: { in: userIds }, isCompleted: true },
+              _count: { _all: true },
+            }),
+            this.prisma.enrollment.findMany({
+              where: { userId: { in: userIds } },
+              select: { userId: true, courseId: true, progressPercent: true },
+            }),
+            instructorIds.length > 0
+              ? this.prisma.course.findMany({
+                  where: { instructorId: { in: instructorIds } },
+                  select: {
+                    id: true,
+                    instructorId: true,
+                    _count: { select: { enrollments: true } },
+                  },
+                })
+              : Promise.resolve([]),
+          ])
+        : [[], [], []];
+
+    const completedMap = new Map<string, number>();
+    for (const row of completedLessonGroups) {
+      completedMap.set(row.userId, row._count._all);
+    }
+
+    const courseIds = Array.from(new Set(enrollmentRows.map((e) => e.courseId)));
+    const lessonsByCourse = new Map<string, number>();
+    if (courseIds.length > 0) {
+      const lessonRows = await this.prisma.lesson.findMany({
+        where: { module: { courseId: { in: courseIds } } },
+        select: { module: { select: { courseId: true } } },
+      });
+      for (const lr of lessonRows) {
+        const cid = lr.module.courseId;
+        lessonsByCourse.set(cid, (lessonsByCourse.get(cid) ?? 0) + 1);
+      }
+    }
+
+    const totalLessonsMap = new Map<string, number>();
+    const progressSumMap = new Map<string, { sum: number; count: number }>();
+    for (const enr of enrollmentRows) {
+      totalLessonsMap.set(
+        enr.userId,
+        (totalLessonsMap.get(enr.userId) ?? 0) + (lessonsByCourse.get(enr.courseId) ?? 0),
+      );
+      const cur = progressSumMap.get(enr.userId) ?? { sum: 0, count: 0 };
+      cur.sum += enr.progressPercent ?? 0;
+      cur.count += 1;
+      progressSumMap.set(enr.userId, cur);
+    }
+
+    const instStatsMap = new Map<string, { coursesCount: number; studentsCount: number }>();
+    for (const c of instructorCourses) {
+      const cur = instStatsMap.get(c.instructorId) ?? { coursesCount: 0, studentsCount: 0 };
+      cur.coursesCount += 1;
+      cur.studentsCount += c._count.enrollments;
+      instStatsMap.set(c.instructorId, cur);
+    }
+
+    const enriched = items.map((item) => {
+      const completedLessonsCount = completedMap.get(item.id) ?? 0;
+      const totalEnrolledLessonsCount = totalLessonsMap.get(item.id) ?? 0;
+      const pStats = progressSumMap.get(item.id);
+      const overallProgressPercent =
+        pStats && pStats.count > 0 ? Math.round(pStats.sum / pStats.count) : 0;
+      const instStats = item.instructorProfile?.id
+        ? instStatsMap.get(item.instructorProfile.id)
+        : undefined;
+
+      return {
+        ...item,
+        academicSummary: {
+          enrolledCoursesCount: item._count.enrollments,
+          completedLessonsCount,
+          totalEnrolledLessonsCount,
+          overallProgressPercent,
+          certificatesCount: item._count.certificates,
+          quizAttemptsCount: item._count.quizAttempts,
+          liveBookingsCount: item._count.sessionBookings,
+          instructorCoursesCount: instStats?.coursesCount ?? 0,
+          instructorStudentsCount: instStats?.studentsCount ?? 0,
+        },
+      };
+    });
+
     return {
-      items,
+      items: enriched,
       meta: buildPaginatedMeta(total, query.page, query.limit),
     };
   }
@@ -956,6 +1084,10 @@ export class UsersService {
             revokedReason: dto.status === UserStatus.LOCKED ? 'ADMIN_DEACTIVATED' : 'ADMIN_SUSPENDED',
           },
         });
+        // Privacy hygiene: stop delivering Web Push alerts to suspended/locked accounts immediately
+        await tx.pushSubscription.deleteMany({
+          where: { userId: targetId },
+        });
       }
 
       return row;
@@ -1079,10 +1211,16 @@ export class UsersService {
       throw new ForbiddenException('Only SUPER_ADMIN can force-logout a SUPER_ADMIN account.');
     }
 
-    const result = await this.prisma.refreshToken.updateMany({
-      where: { userId: targetId, revokedAt: null },
-      data: { revokedAt: new Date(), revokedReason: 'ADMIN_FORCE_LOGOUT' },
-    });
+    const [result] = await this.prisma.$transaction([
+      this.prisma.refreshToken.updateMany({
+        where: { userId: targetId, revokedAt: null },
+        data: { revokedAt: new Date(), revokedReason: 'ADMIN_FORCE_LOGOUT' },
+      }),
+      // Privacy hygiene: clear registered Web Push devices when sessions are forcibly revoked
+      this.prisma.pushSubscription.deleteMany({
+        where: { userId: targetId },
+      }),
+    ]);
 
     await this.auditLog.record({
       actorId: actor.userId,

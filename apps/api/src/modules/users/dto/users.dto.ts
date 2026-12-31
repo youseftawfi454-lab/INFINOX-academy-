@@ -74,6 +74,16 @@ export class AdminListUsersQueryDto extends PaginationQueryDto {
   @IsOptional()
   @IsEnum(UserStatus)
   status?: UserStatus;
+
+  @ApiPropertyOptional({ enum: AccountTierCode })
+  @IsOptional()
+  @IsEnum(AccountTierCode)
+  accountTierCode?: AccountTierCode;
+
+  @ApiPropertyOptional({ enum: ['active_7d', 'inactive_30d', 'never_logged_in'] })
+  @IsOptional()
+  @IsIn(['active_7d', 'inactive_30d', 'never_logged_in'])
+  activity?: 'active_7d' | 'inactive_30d' | 'never_logged_in';
 }
 
 export class AdminUpdateUserStatusDto {

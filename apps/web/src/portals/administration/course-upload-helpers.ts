@@ -85,7 +85,7 @@ export function buildCourseCreatePayload(input: {
   const summaryAr = input.summaryAr?.trim() || titleAr;
   const summaryEn = input.summaryEn?.trim() || titleEn;
   const descriptionAr =
-    input.descriptionAr?.trim() || `${summaryAr} — دورة تعليمية ضمن أكاديمية إنفينوكس`;
+    input.descriptionAr?.trim() || `${summaryAr} — كورس تعليمي ضمن أكاديمية إنفينوكس`;
   const descriptionEn =
     input.descriptionEn?.trim() || `${summaryEn} — INFINOX Trading Academy educational course`;
   const cleanThumb = input.thumbnailKey?.trim() || '';

@@ -231,6 +231,88 @@ export default function AdministrationExecutiveOverviewPage({
             />
           </div>
 
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <KpiCard
+              label={messages.admin.kpiActive7d}
+              value={analytics.students.active7d ?? 0}
+              hint={`${messages.admin.kpiActive30d}: ${analytics.students.active30d ?? 0}`}
+              icon={Users}
+              accent="emerald"
+              ltrValue
+              entranceIndex={8}
+              countUp
+            />
+            <KpiCard
+              label={messages.admin.kpiLessonsCompleted}
+              value={analytics.learning.totalCompletedLessons ?? 0}
+              hint={`${analytics.learning.completedEnrollments} / ${analytics.learning.totalEnrollments}`}
+              icon={ShieldCheck}
+              accent="gold"
+              ltrValue
+              entranceIndex={9}
+              countUp
+            />
+            <KpiCard
+              label={messages.admin.kpiPublishedCourses}
+              value={analytics.learning.publishedCourses ?? 0}
+              hint={`${messages.admin.kpiLessonsReady}: ${analytics.learning.totalLessonsReady ?? 0}`}
+              icon={FileCheck2}
+              accent="copper"
+              ltrValue
+              entranceIndex={10}
+              countUp
+            />
+            <KpiCard
+              label={messages.admin.kpiLessonsReady}
+              value={analytics.learning.totalLessonsReady ?? 0}
+              hint={messages.admin.encryptedHlsTag}
+              icon={Radio}
+              accent="neutral"
+              ltrValue
+              entranceIndex={11}
+              countUp
+            />
+          </div>
+
+          {analytics.learning.topCourses && analytics.learning.topCourses.length > 0 ? (
+            <ChartContainer
+              title={messages.admin.topCoursesTitle}
+              subtitle={`${analytics.learning.topCourses.length}`}
+              entranceIndex={3}
+            >
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs">
+                  <thead>
+                    <tr className="border-b border-portal-border text-portal-muted">
+                      <th className="py-2 text-start font-semibold">{messages.admin.navCourses}</th>
+                      <th className="py-2 text-center font-semibold">{locale === 'ar' ? 'المسجلون' : 'Enrollments'}</th>
+                      <th className="py-2 text-center font-semibold">{messages.admin.navCertificates}</th>
+                      <th className="py-2 text-end font-semibold">{messages.dashboard.statusCol}</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-portal-border/60">
+                    {analytics.learning.topCourses.map((course) => (
+                      <tr key={course.id}>
+                        <td className="py-2.5 font-semibold text-portal-ink">
+                          {locale === 'ar' ? course.titleAr : course.titleEn}
+                        </td>
+                        <td dir="ltr" className="py-2.5 text-center font-mono text-gold-cta">
+                          {course.enrollmentsCount}
+                        </td>
+                        <td dir="ltr" className="py-2.5 text-center font-mono text-portal-secondary">
+                          {course.certificatesCount}
+                        </td>
+                        <td className="py-2.5 text-end">
+                          <StatusBadge status={course.publishStatus} />
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </ChartContainer>
+          ) : null}
+
           <div className="grid gap-6 lg:grid-cols-3">
             <ChartContainer
               title={messages.admin.chartCompletionTitle}

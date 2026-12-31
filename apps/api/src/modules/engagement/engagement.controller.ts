@@ -9,9 +9,12 @@ import {
   Post,
   Put,
   Query,
+  Req,
 } from '@nestjs/common';
+import type { Request } from 'express';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { PortalType } from '@prisma/client';
+import { RateLimit } from '../../common/throttler/redis-throttler.guard';
 import {
   AllowedPortals,
   CurrentUser,
@@ -21,11 +24,16 @@ import {
 import type { AuthenticatedUser } from '../auth/interfaces/auth-user.interface';
 import {
   AdminAdjustLoyaltyDto,
+  BroadcastAudienceDto,
+  BroadcastNotificationDto,
   CreateAnnouncementDto,
   CreateDirectNotificationDto,
   ListAnnouncementsQueryDto,
+  ListBroadcastHistoryQueryDto,
   ListLoyaltyLedgerQueryDto,
   ListNotificationsQueryDto,
+  PushSubscribeDto,
+  PushUnsubscribeDto,
   UpdateAnnouncementDto,
   UpdateLoyaltySettingDto,
 } from './dto/engagement.dto';
@@ -183,6 +191,89 @@ export class EngagementController {
     @CurrentUser() user: AuthenticatedUser,
   ) {
     return this.engagementService.listUserNotificationsForAdmin(userId, user);
+  }
+
+  @Get('push/public-key')
+  @AllowedPortals(PortalType.CLIENTS, PortalType.INSTRUCTORS, PortalType.ADMINISTRATION)
+  @ApiOperation({ summary: 'Fetch public VAPID key (never exposes private key)' })
+  getPushPublicKey() {
+    return this.engagementService.getPushPublicKey();
+  }
+
+  @Get('push/status')
+  @AllowedPortals(PortalType.CLIENTS, PortalType.INSTRUCTORS, PortalType.ADMINISTRATION)
+  @ApiOperation({ summary: 'Get Web Push configuration status and caller active devices count' })
+  getMyPushStatus(@CurrentUser() user: AuthenticatedUser) {
+    return this.engagementService.getMyPushStatus(user);
+  }
+
+  @Post('push/subscribe')
+  @AllowedPortals(PortalType.CLIENTS, PortalType.INSTRUCTORS, PortalType.ADMINISTRATION)
+  @RateLimit({ limit: 15, windowSeconds: 60, scope: 'user' })
+  @ApiOperation({ summary: 'Register or refresh a validated Web Push subscription for caller' })
+  subscribePush(
+    @Body() dto: PushSubscribeDto,
+    @CurrentUser() user: AuthenticatedUser,
+    @Req() req: Request,
+  ) {
+    const userAgent =
+      typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'] : undefined;
+    return this.engagementService.subscribePush(dto, user, userAgent);
+  }
+
+  @Post('push/unsubscribe')
+  @AllowedPortals(PortalType.CLIENTS, PortalType.INSTRUCTORS, PortalType.ADMINISTRATION)
+  @RateLimit({ limit: 20, windowSeconds: 60, scope: 'user' })
+  @ApiOperation({ summary: 'Remove a Web Push subscription owned by caller' })
+  unsubscribePush(
+    @Body() dto: PushUnsubscribeDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.engagementService.unsubscribePush(dto.endpoint, user);
+  }
+
+  @Post('admin/notifications/preview-count')
+  @AllowedPortals(PortalType.ADMINISTRATION)
+  @Roles('SUPER_ADMIN', 'ACADEMY_MANAGER')
+  @RequirePermissions('engagement:manage')
+  @RateLimit({ limit: 30, windowSeconds: 60, scope: 'user' })
+  @ApiOperation({ summary: 'Preview exact recipient count and push devices for an audience' })
+  previewBroadcastCount(
+    @Body() dto: BroadcastAudienceDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.engagementService.previewBroadcastCount(dto, user);
+  }
+
+  @Post('admin/notifications/broadcast')
+  @AllowedPortals(PortalType.ADMINISTRATION)
+  @Roles('SUPER_ADMIN', 'ACADEMY_MANAGER')
+  @RequirePermissions('engagement:manage')
+  @RateLimit({ limit: 6, windowSeconds: 60, scope: 'user' })
+  @ApiOperation({ summary: 'Broadcast a one-way notification or action request + optional Web Push' })
+  broadcastNotification(
+    @Body() dto: BroadcastNotificationDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.engagementService.broadcastNotification(dto, user);
+  }
+
+  @Get('admin/notifications/history')
+  @AllowedPortals(PortalType.ADMINISTRATION)
+  @Roles('SUPER_ADMIN', 'ACADEMY_MANAGER')
+  @RequirePermissions('engagement:manage')
+  @ApiOperation({ summary: 'Read immutable audit history of sent admin broadcasts and alerts' })
+  listBroadcastHistory(@Query() query: ListBroadcastHistoryQueryDto) {
+    return this.engagementService.listBroadcastHistory(query);
+  }
+
+  @Get('admin/notifications/push-stats')
+  @AllowedPortals(PortalType.ADMINISTRATION)
+  @Roles('SUPER_ADMIN', 'ACADEMY_MANAGER')
+  @RequirePermissions('engagement:manage')
+  @ApiOperation({ summary: 'Read server Web Push readiness and total active device subscriptions' })
+  getAdminPushStats() {
+    return this.engagementService.getAdminPushStats();
   }
 }
 

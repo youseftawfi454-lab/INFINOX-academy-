@@ -255,6 +255,14 @@ export function usePortalAuthController(
 
   const logout = useCallback(async () => {
     try {
+      const { bestEffortUnsubscribePush } = await import('@/lib/notifications/push-client');
+      await bestEffortUnsubscribePush((endpoint) =>
+        client.request<void>('/engagement/push/unsubscribe', {
+          method: 'POST',
+          body: { endpoint },
+          skipAuthRefresh: true,
+        }),
+      );
       await client.request<void>(`${authPrefix}/logout`, {
         method: 'POST',
         skipAuthRefresh: true,
@@ -555,6 +563,8 @@ export function PortalShellFrame({
   navItems,
   auth,
   mfaHref,
+  notificationsHref,
+  unreadCount = 0,
   rootPath,
   children,
 }: {
@@ -565,6 +575,8 @@ export function PortalShellFrame({
   navItems: PortalNavItem[];
   auth: PortalAuthState;
   mfaHref?: string;
+  notificationsHref?: string;
+  unreadCount?: number;
   rootPath: string;
   children: React.ReactNode;
 }) {
@@ -723,12 +735,17 @@ export function PortalShellFrame({
                 className="relative inline-flex h-9 w-9 items-center justify-center rounded-cta border border-portal-border bg-portal-card text-portal-secondary hover:border-gold-cta hover:text-gold-cta"
               >
                 <Bell className="h-4 w-4" />
-                {auth.user && !auth.user.mfaEnabled ? (
-                  <span className="absolute -top-0.5 -end-0.5 h-2.5 w-2.5 rounded-full bg-copper-glow" />
+                {unreadCount > 0 ? (
+                  <span
+                    dir="ltr"
+                    className="absolute -top-1 -end-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-copper-glow px-1 font-mono text-[9px] font-black text-white"
+                  >
+                    {unreadCount > 99 ? '99+' : unreadCount}
+                  </span>
                 ) : null}
               </button>
               {notifOpen ? (
-                <div className="absolute end-0 z-40 mt-2 w-72 rounded-card border border-portal-border bg-portal-card p-4 shadow-2xl space-y-2">
+                <div className="absolute end-0 z-40 mt-2 w-72 rounded-card border border-portal-border bg-portal-card p-4 shadow-2xl space-y-2.5">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-bold text-portal-ink">{messages.dashboard.notificationsLabel}</span>
                     <button
@@ -739,6 +756,26 @@ export function PortalShellFrame({
                       <X className="h-3.5 w-3.5" />
                     </button>
                   </div>
+                  {unreadCount > 0 ? (
+                    <p className="rounded-lg border border-gold-cta/40 bg-gold-cta/10 p-2.5 text-[11px] font-semibold text-portal-ink">
+                      {locale === 'ar'
+                        ? `لديك ${unreadCount} إشعار غير مقروء.`
+                        : `You have ${unreadCount} unread notification(s).`}
+                    </p>
+                  ) : (
+                    <p className="py-2 text-center text-[11px] text-portal-muted">
+                      {messages.dashboard.noNotifications}
+                    </p>
+                  )}
+                  {notificationsHref ? (
+                    <Link
+                      href={notificationsHref}
+                      onClick={() => setNotifOpen(false)}
+                      className="block rounded-lg bg-gold-cta px-3 py-2 text-center text-[11px] font-bold text-ink-onGold hover:brightness-105"
+                    >
+                      {messages.inbox.viewAll}
+                    </Link>
+                  ) : null}
                   {auth.user && !auth.user.mfaEnabled && mfaHref ? (
                     <Link
                       href={mfaHref}
@@ -747,11 +784,7 @@ export function PortalShellFrame({
                     >
                       {messages.dashboard.mfaRecommendBanner}
                     </Link>
-                  ) : (
-                    <p className="py-3 text-center text-[11px] text-portal-muted">
-                      {messages.dashboard.noNotifications}
-                    </p>
-                  )}
+                  ) : null}
                 </div>
               ) : null}
             </div>

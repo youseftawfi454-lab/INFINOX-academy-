@@ -4,6 +4,7 @@ import { useMemo } from 'react';
 import {
   Activity,
   Award,
+  Bell,
   BookOpen,
   ClipboardCheck,
   DatabaseBackup,
@@ -153,6 +154,12 @@ export function AdminShell({
         label: messages.admin.navSupport,
         icon: LifeBuoy,
         allowedRoles: ['SUPER_ADMIN', 'ACADEMY_MANAGER', 'SUPPORT_AGENT'],
+      },
+      {
+        href: `/${locale}/administration/notifications`,
+        label: messages.admin.navNotifications,
+        icon: Bell,
+        allowedRoles: ['SUPER_ADMIN', 'ACADEMY_MANAGER'],
       },
       {
         href: `/${locale}/administration/announcements`,

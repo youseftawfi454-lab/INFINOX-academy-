@@ -2,13 +2,19 @@
 
 import { use, useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { Lock, LogOut, ShieldAlert, UserCheck } from 'lucide-react';
-import { ProblemAlert } from '@/components/ui/StateBlocks';
+import { Bell, Eye, Lock, LogOut, ShieldAlert, UserCheck } from 'lucide-react';
+import { SendQuickNotificationModal } from '@/components/admin/SendQuickNotificationModal';
+import { ProblemAlert, TierBadge } from '@/components/ui/StateBlocks';
 import { useLocale, type SupportedLocale } from '@/lib/i18n/locale-context';
 import { AdminGuard } from '@/portals/administration/AdminGuard';
 import { administrationApi } from '@/portals/administration/api';
 import { useAdminAuth } from '@/portals/administration/auth-context';
-import type { RoleRecord, UserProfileRecord, UserStatusCode } from '@/portals/administration/types';
+import type {
+  AccountTierCode,
+  AdminUserExtendedRecord,
+  RoleRecord,
+  UserStatusCode,
+} from '@/portals/administration/types';
 import {
   ConfirmActionModal,
   FilterBar,
@@ -28,11 +34,15 @@ export default function AdministrationUsersPage({
   const { messages } = useLocale();
   const { user: currentUser } = useAdminAuth();
 
-  const [users, setUsers] = useState<UserProfileRecord[]>([]);
+  const [users, setUsers] = useState<AdminUserExtendedRecord[]>([]);
   const [roles, setRoles] = useState<RoleRecord[]>([]);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<UserStatusCode | ''>('');
   const [roleFilter, setRoleFilter] = useState('');
+  const [tierFilter, setTierFilter] = useState<'GUEST' | AccountTierCode | ''>('');
+  const [activityFilter, setActivityFilter] = useState<
+    'active_7d' | 'inactive_30d' | 'never_logged_in' | ''
+  >('');
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
 
@@ -40,14 +50,21 @@ export default function AdministrationUsersPage({
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<unknown>(null);
+  const [notifyTarget, setNotifyTarget] = useState<AdminUserExtendedRecord | null>(null);
 
   const [confirmState, setConfirmState] = useState<{
     type: 'status' | 'logout' | 'role';
-    target: UserProfileRecord;
+    target: AdminUserExtendedRecord;
     nextStatus?: UserStatusCode;
     nextRoleId?: string;
     nextRoleCode?: string;
   } | null>(null);
+
+  const formatTierSource = (source?: string): string => {
+    if (source === 'FXBO_SYNC') return messages.admin.tierSourceFxbo;
+    if (source === 'MANUAL_OVERRIDE') return messages.admin.tierSourceManual;
+    return messages.admin.tierSourceSystem;
+  };
 
   const fetchUsersData = useCallback(async () => {
     const [uRes, rRes] = await Promise.all([
@@ -57,6 +74,8 @@ export default function AdministrationUsersPage({
         search: search || undefined,
         status: statusFilter,
         roleCode: roleFilter || undefined,
+        accountTierCode: tierFilter,
+        activity: activityFilter,
       }),
       administrationApi.listRoles().catch(() => [] as RoleRecord[]),
     ]);
@@ -65,7 +84,7 @@ export default function AdministrationUsersPage({
       totalPages: Math.max(1, uRes.meta?.totalPages ?? 1),
       roles: Array.isArray(rRes) ? rRes : [],
     };
-  }, [page, roleFilter, search, statusFilter]);
+  }, [activityFilter, page, roleFilter, search, statusFilter, tierFilter]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -126,7 +145,7 @@ export default function AdministrationUsersPage({
     }
   };
 
-  const columns: DataColumn<UserProfileRecord>[] = [
+  const columns: DataColumn<AdminUserExtendedRecord>[] = [
     {
       key: 'user',
       header: messages.admin.userCol,
@@ -185,18 +204,94 @@ export default function AdministrationUsersPage({
       },
     },
     {
-      key: 'status',
-      header: messages.dashboard.statusCol,
-      render: (row) => <StatusBadge status={row.status} />,
+      key: 'tier',
+      header: messages.admin.tierCol,
+      render: (row) => (
+        <div className="space-y-1">
+          {String(row.accountTier?.code) === 'GUEST' ? (
+            <StatusBadge status="PENDING" label={messages.tiers.GUEST} />
+          ) : row.accountTier?.code ? (
+            <TierBadge tier={row.accountTier.code} />
+          ) : (
+            <span className="text-[11px] text-portal-muted">—</span>
+          )}
+          {row.tierSource ? (
+            <p className="text-[10px] text-portal-muted">{formatTierSource(row.tierSource)}</p>
+          ) : null}
+        </div>
+      ),
     },
     {
-      key: 'mfa',
-      header: '2FA',
+      key: 'progress',
+      header: messages.admin.progressCol,
+      render: (row) => {
+        const s = row.academicSummary;
+        const roleCode = row.role?.code ?? row.roleCode;
+        if (roleCode === 'INSTRUCTOR' && s) {
+          return (
+            <div className="text-[11px] text-portal-secondary space-y-0.5">
+              <p className="font-semibold text-portal-ink">
+                <span dir="ltr" className="font-mono">
+                  {s.instructorCoursesCount ?? 0}
+                </span>{' '}
+                {messages.admin.coursesShort}
+              </p>
+              <p className="text-[10px] text-portal-muted">
+                <span dir="ltr" className="font-mono">
+                  {s.instructorStudentsCount ?? 0}
+                </span>{' '}
+                {locale === 'ar' ? 'طالب' : 'students'}
+              </p>
+            </div>
+          );
+        }
+        if (!s) return <span className="text-[11px] text-portal-muted">—</span>;
+        return (
+          <div className="space-y-0.5 text-[11px] text-portal-secondary">
+            <p className="font-semibold text-portal-ink">
+              <span dir="ltr" className="font-mono">
+                {s.enrolledCoursesCount}
+              </span>{' '}
+              {messages.admin.coursesShort} •{' '}
+              <span dir="ltr" className="font-mono">
+                {s.certificatesCount}
+              </span>{' '}
+              {messages.admin.certsShort}
+            </p>
+            <p className="text-[10px] text-portal-muted">
+              <span dir="ltr" className="font-mono">
+                {s.completedLessonsCount}
+                {s.totalEnrolledLessonsCount > 0 ? `/${s.totalEnrolledLessonsCount}` : ''}
+              </span>{' '}
+              {messages.admin.lessonsWatchedShort} (
+              <span dir="ltr" className="font-mono">
+                {s.overallProgressPercent}%
+              </span>
+              )
+            </p>
+          </div>
+        );
+      },
+    },
+    {
+      key: 'lastLogin',
+      header: messages.admin.lastLoginCol,
       render: (row) => (
-        <StatusBadge
-          status={row.mfaEnabled ? 'ACTIVE' : 'PENDING'}
-          label={row.mfaEnabled ? '2FA ON' : '2FA OFF'}
-        />
+        <div className="space-y-1">
+          <StatusBadge status={row.status} />
+          <p className="text-[10px] text-portal-muted">
+            {row.lastLoginAt ? (
+              <span dir="ltr" className="font-mono">
+                {new Date(row.lastLoginAt).toLocaleString(locale === 'ar' ? 'ar-AE' : 'en-US', {
+                  dateStyle: 'short',
+                  timeStyle: 'short',
+                })}
+              </span>
+            ) : (
+              messages.admin.neverLoggedIn
+            )}
+          </p>
+        </div>
       ),
     },
     {
@@ -210,6 +305,23 @@ export default function AdministrationUsersPage({
         const actionDisabled = isSelf || isProtectedSuperAdmin;
         return (
           <div className="flex flex-wrap items-center gap-1.5">
+            <Link
+              href={`/${locale}/administration/users/${row.id}`}
+              className="inline-flex h-7 items-center gap-1 rounded border border-gold-cta/50 bg-gold-cta/10 px-2 text-[10px] font-bold text-gold-cta hover:bg-gold-cta hover:text-ink-onGold"
+            >
+              <Eye className="h-3 w-3" />
+              <span>{messages.admin.viewFull360}</span>
+            </Link>
+            {!isProtectedSuperAdmin ? (
+              <button
+                type="button"
+                onClick={() => setNotifyTarget(row)}
+                className="inline-flex h-7 items-center gap-1 rounded border border-copper-glow/50 px-2 text-[10px] font-semibold text-portal-accentInk hover:bg-portal-accentSurface"
+              >
+                <Bell className="h-3 w-3" />
+                <span>{messages.admin.sendNotificationBtn}</span>
+              </button>
+            ) : null}
             {row.status === 'ACTIVE' ? (
               <>
                 <button
@@ -230,7 +342,7 @@ export default function AdministrationUsersPage({
                   className="inline-flex h-7 items-center gap-1 rounded border border-portal-border px-2 text-[10px] font-semibold text-portal-secondary hover:border-copper-glow hover:text-portal-ink disabled:opacity-40"
                 >
                   <Lock className="h-3 w-3" />
-                  <span>LOCK</span>
+                  <span>{locale === 'ar' ? 'إغلاق' : 'LOCK'}</span>
                 </button>
               </>
             ) : (
@@ -297,15 +409,44 @@ export default function AdministrationUsersPage({
               setPage(1);
               setRoleFilter(e.target.value);
             }}
-            dir="ltr"
-            className="h-10 rounded-cta border border-portal-border bg-portal-input px-3 font-mono text-xs text-portal-ink focus:border-gold-cta focus:outline-none"
+            className="h-10 rounded-cta border border-portal-border bg-portal-input px-3 text-xs text-portal-ink focus:border-gold-cta focus:outline-none"
           >
-            <option value="">ALL ROLES</option>
+            <option value="">{messages.admin.allRoles}</option>
             {roles.map((r) => (
               <option key={r.id} value={r.code}>
-                {r.code}
+                {locale === 'ar' ? r.nameAr || r.code : r.nameEn || r.code}
               </option>
             ))}
+          </select>
+          <select
+            value={tierFilter}
+            onChange={(e) => {
+              setPage(1);
+              setTierFilter(e.target.value as 'GUEST' | AccountTierCode | '');
+            }}
+            className="h-10 rounded-cta border border-portal-border bg-portal-input px-3 text-xs text-portal-ink focus:border-gold-cta focus:outline-none"
+          >
+            <option value="">{messages.admin.allTiers}</option>
+            <option value="GUEST">{messages.tiers.GUEST}</option>
+            <option value="ACADEMY_FREE">{messages.tiers.ACADEMY_FREE}</option>
+            <option value="DEMO_TRADER">{messages.tiers.DEMO_TRADER}</option>
+            <option value="LIVE_CLIENT">{messages.tiers.LIVE_CLIENT}</option>
+            <option value="VIP_CLIENT">{messages.tiers.VIP_CLIENT}</option>
+          </select>
+          <select
+            value={activityFilter}
+            onChange={(e) => {
+              setPage(1);
+              setActivityFilter(
+                e.target.value as 'active_7d' | 'inactive_30d' | 'never_logged_in' | '',
+              );
+            }}
+            className="h-10 rounded-cta border border-portal-border bg-portal-input px-3 text-xs text-portal-ink focus:border-gold-cta focus:outline-none"
+          >
+            <option value="">{messages.admin.allActivity}</option>
+            <option value="active_7d">{messages.admin.activityActive7d}</option>
+            <option value="inactive_30d">{messages.admin.activityInactive30d}</option>
+            <option value="never_logged_in">{messages.admin.activityNeverLoggedIn}</option>
           </select>
         </FilterBar>
 
@@ -367,19 +508,30 @@ export default function AdministrationUsersPage({
           }
           description={
             confirmState
-              ? confirmState.type === 'role'
-                ? `${confirmState.target.email}: ${confirmState.target.role?.code ?? confirmState.target.roleCode} → ${confirmState.nextRoleCode ?? ''}`
-                : confirmState.nextStatus
-                  ? `${confirmState.target.email}: ${confirmState.target.status} → ${confirmState.nextStatus}`
-                  : confirmState.target.email
+              ? `${confirmState.target.academyId} — ${confirmState.target.fullName}${
+                  confirmState.nextRoleCode ? ` → ${confirmState.nextRoleCode}` : ''
+                }${confirmState.nextStatus ? ` → ${confirmState.nextStatus}` : ''}`
               : ''
           }
           confirmLabel={messages.dashboard.confirmAction}
-          requireReason
           busy={busy}
-          danger={confirmState?.nextStatus !== 'ACTIVE'}
           onCancel={() => setConfirmState(null)}
           onConfirm={(reason) => void handleConfirm(reason)}
+        />
+
+        <SendQuickNotificationModal
+          recipient={
+            notifyTarget
+              ? {
+                  id: notifyTarget.id,
+                  fullName: notifyTarget.fullName,
+                  academyId: notifyTarget.academyId,
+                  roleCode: notifyTarget.role?.code ?? notifyTarget.roleCode,
+                }
+              : null
+          }
+          onClose={() => setNotifyTarget(null)}
+          onSent={() => setNotice(messages.user360.notificationSent)}
         />
       </div>
     </AdminGuard>

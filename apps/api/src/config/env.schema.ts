@@ -103,6 +103,11 @@ const baseEnvSchema = z.object({
   ZOOM_SDK_SECRET: z.string().optional().default(''),
   LIVEKIT_API_SECRET: z.string().optional().default(''),
 
+  // Optional Web Push (VAPID) credentials — server never crashes if unset
+  VAPID_PUBLIC_KEY: z.string().optional().default(''),
+  VAPID_PRIVATE_KEY: z.string().optional().default(''),
+  VAPID_SUBJECT: z.string().optional().default(''),
+
   RATE_LIMIT_GLOBAL_PER_MIN: z.coerce.number().int().min(10).max(10000).default(120),
   RATE_LIMIT_AUTH_PER_MIN: z.coerce.number().int().min(2).max(100).default(8),
   RATE_LIMIT_RESET_PER_15MIN: z.coerce.number().int().min(1).max(50).default(5),
